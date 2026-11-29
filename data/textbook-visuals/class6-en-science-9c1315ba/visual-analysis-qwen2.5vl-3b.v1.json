@@ -462,8 +462,8 @@
       "human_review_required": true,
       "publication_allowed": false,
       "prompt_version": "visual-analysis-prompt-v2",
-      "run_id": "46321001612",
-      "checkpointed_at": "2026-11-29T23:11:35Z"
+      "run_id": "46324417104",
+      "checkpointed_at": "2026-11-29T23:48:27Z"
     },
     {
       "asset_id": "97ceae5bb864ee396480d916",
@@ -20146,8 +20146,8 @@
       "human_review_required": true,
       "publication_allowed": false,
       "prompt_version": "visual-analysis-prompt-v2",
-      "run_id": "46321001612",
-      "checkpointed_at": "2026-11-29T23:14:09Z"
+      "run_id": "46324417104",
+      "checkpointed_at": "2026-11-29T23:51:06Z"
     },
     {
       "asset_id": "c53fbbad74b3a968450f36d5",
@@ -23888,8 +23888,8 @@
       "human_review_required": true,
       "publication_allowed": false,
       "prompt_version": "visual-analysis-prompt-v2",
-      "run_id": "46321001612",
-      "checkpointed_at": "2026-11-29T23:16:33Z"
+      "run_id": "46324417104",
+      "checkpointed_at": "2026-11-29T23:53:33Z"
     },
     {
       "asset_id": "2e0851af998c4de66b11d196",
@@ -37558,7 +37558,7 @@
       "model_provider": "ollama_local",
       "model": "qwen2.5vl:3b",
       "prompt_version": "visual-analysis-prompt-v2",
-      "run_id": "46321001612",
+      "run_id": "46324417104",
       "analysis_status": "ANALYSIS_ERROR",
       "error": "Vision model did not return valid JSON.",
       "human_review_required": true,
@@ -38248,8 +38248,8 @@
       "human_review_required": true,
       "publication_allowed": false,
       "prompt_version": "visual-analysis-prompt-v2",
-      "run_id": "46321001612",
-      "checkpointed_at": "2026-11-29T23:21:54Z"
+      "run_id": "46324417104",
+      "checkpointed_at": "2026-11-29T23:59:02Z"
     },
     {
       "asset_id": "514bb1f7241e92bcb07ac121",
