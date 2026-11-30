@@ -3,7 +3,7 @@
   "source_book_id": "ncert-c7-english-gecu1",
   "source_pdf_sha256": "040de505bafd8bf53cbec0b75115cb6175c6f6336016f64259cb201ccd1cdf7a",
   "raw_analysis_path": "data/textbook-visuals/class7-en-science-93a8f46e/visual-analysis-qwen2.5vl-3b.v1.json",
-  "raw_analysis_sha256": "95c286dfb88e13d4e71e307fb079bcf73ae78a51cf5af5640f942c8f4b4ffd8a",
+  "raw_analysis_sha256": "3e1a0171e3c79db32e3f902355b4839f02b556877cd9f1143808b135b8a36bbb",
   "model": "qwen2.5vl:3b",
   "prompt_version": "visual-analysis-prompt-v2",
   "corrections_path": "data/textbook-content-pipeline/class-7/books/class7-en-science-93a8f46e/visual-analysis-corrections.v1.json",
@@ -15061,7 +15061,7 @@
       "model": "qwen2.5vl:3b",
       "analysis_status": "DRAFT_REQUIRES_REVIEW",
       "analysis": {
-        "visual_summary": "A page from a textbook discussing the nature of science and its exploration of deeper questions.",
+        "visual_summary": "A page from a textbook discussing the nature of science and its exploration of natural phenomena.",
         "visual_type": "page_with_multiple_visuals",
         "visible_text": [
           "Exploration, of course, isn’t just about discovering new facts or learning about different things in nature. Science, as we said in Grade 6, is a process, so it is about a way of thinking that welcomes curiosity, asks questions, and is open to the unknown. In Grade 7, we will try to ask deeper quest",
@@ -15073,6 +15073,7 @@
           "science",
           "curiosity",
           "questions",
+          "unknown",
           "process",
           "environment",
           "responsibility",
@@ -15086,7 +15087,7 @@
           "discovery",
           "interconnectedness"
         ],
-        "context_relation": "exploration and understanding of science",
+        "context_relation": "exploration and understanding of natural phenomena",
         "limitations": [
           "The text does not provide specific examples or questions for exploration."
         ]
@@ -15105,10 +15106,10 @@
       "human_review_required": true,
       "publication_allowed": false,
       "prompt_version": "visual-analysis-prompt-v2",
-      "run_id": "46337150543",
-      "checkpointed_at": "2026-11-30T03:42:01Z",
+      "run_id": "46349663542",
+      "checkpointed_at": "2026-11-30T04:01:15Z",
       "effective_analysis": {
-        "visual_summary": "A page from a textbook discussing the nature of science and its exploration of deeper questions.",
+        "visual_summary": "A page from a textbook discussing the nature of science and its exploration of natural phenomena.",
         "visual_type": "page_with_multiple_visuals",
         "visible_text": [
           "Exploration, of course, isn’t just about discovering new facts or learning about different things in nature. Science, as we said in Grade 6, is a process, so it is about a way of thinking that welcomes curiosity, asks questions, and is open to the unknown. In Grade 7, we will try to ask deeper quest",
@@ -15120,6 +15121,7 @@
           "science",
           "curiosity",
           "questions",
+          "unknown",
           "process",
           "environment",
           "responsibility",
@@ -15133,7 +15135,7 @@
           "discovery",
           "interconnectedness"
         ],
-        "context_relation": "exploration and understanding of science",
+        "context_relation": "exploration and understanding of natural phenomena",
         "limitations": [
           "The text does not provide specific examples or questions for exploration."
         ]
@@ -20264,7 +20266,7 @@
       "model": "qwen2.5vl:3b",
       "analysis_status": "DRAFT_REQUIRES_REVIEW",
       "analysis": {
-        "visual_summary": "Page from a textbook discussing the understanding of the universe through light and shadows, and the importance of understanding Earth's rotation and the Moon's orbit for phenomena like eclipses and day-night cycles.",
+        "visual_summary": "Page from a textbook discussing the understanding of light and its effects on the Earth and Moon, including eclipses and the Earth's rotation.",
         "visual_type": "page_with_multiple_visuals",
         "visible_text": [
           "Even the Earth and the Moon can cast shadows, leading to the fascinating phenomena of eclipses. And of course, we have day and night that depend on receiving light from the Sun. To understand all of this, we need to know how the Earth rotates around its axis, how the Moon goes around the Earth, and ",
@@ -20274,17 +20276,16 @@
           "In school or during tests, you're usually given questions and expected to find the answers. But let's turn that around! To think"
         ],
         "concepts": [
-          "light and shadows",
+          "light and its effects",
           "eclipses",
-          "day and night",
           "Earth's rotation",
           "Moon's orbit",
-          "day-night cycle",
+          "day and night",
           "scientific thinking"
         ],
-        "context_relation": "The page discusses the importance of understanding the Earth's rotation and the Moon's orbit to comprehend phenomena like eclipses and day-night cycles, and encourages readers to think like scientists.",
+        "context_relation": "The page discusses the understanding of light and its effects on the Earth and Moon, including eclipses and the Earth's rotation.",
         "limitations": [
-          "The page does not provide specific examples or experiments to illustrate the concepts discussed."
+          "The page does not provide specific examples or experiments to illustrate the concepts."
         ]
       },
       "vision_input": {
@@ -20301,10 +20302,10 @@
       "human_review_required": true,
       "publication_allowed": false,
       "prompt_version": "visual-analysis-prompt-v2",
-      "run_id": "46337150543",
-      "checkpointed_at": "2026-11-30T03:42:45Z",
+      "run_id": "46349663542",
+      "checkpointed_at": "2026-11-30T04:03:19Z",
       "effective_analysis": {
-        "visual_summary": "Page from a textbook discussing the understanding of the universe through light and shadows, and the importance of understanding Earth's rotation and the Moon's orbit for phenomena like eclipses and day-night cycles.",
+        "visual_summary": "Page from a textbook discussing the understanding of light and its effects on the Earth and Moon, including eclipses and the Earth's rotation.",
         "visual_type": "page_with_multiple_visuals",
         "visible_text": [
           "Even the Earth and the Moon can cast shadows, leading to the fascinating phenomena of eclipses. And of course, we have day and night that depend on receiving light from the Sun. To understand all of this, we need to know how the Earth rotates around its axis, how the Moon goes around the Earth, and ",
@@ -20314,17 +20315,16 @@
           "In school or during tests, you're usually given questions and expected to find the answers. But let's turn that around! To think"
         ],
         "concepts": [
-          "light and shadows",
+          "light and its effects",
           "eclipses",
-          "day and night",
           "Earth's rotation",
           "Moon's orbit",
-          "day-night cycle",
+          "day and night",
           "scientific thinking"
         ],
-        "context_relation": "The page discusses the importance of understanding the Earth's rotation and the Moon's orbit to comprehend phenomena like eclipses and day-night cycles, and encourages readers to think like scientists.",
+        "context_relation": "The page discusses the understanding of light and its effects on the Earth and Moon, including eclipses and the Earth's rotation.",
         "limitations": [
-          "The page does not provide specific examples or experiments to illustrate the concepts discussed."
+          "The page does not provide specific examples or experiments to illustrate the concepts."
         ]
       },
       "checkpoint_fingerprint_status": "MATCHED",
@@ -78995,7 +78995,7 @@
       "model_provider": "ollama_local",
       "model": "qwen2.5vl:3b",
       "prompt_version": "visual-analysis-prompt-v2",
-      "run_id": "46337150543",
+      "run_id": "46349663542",
       "analysis_status": "ANALYSIS_ERROR",
       "error": "Vision model did not return valid JSON.",
       "human_review_required": true,
@@ -115279,7 +115279,7 @@
       "model_provider": "ollama_local",
       "model": "qwen2.5vl:3b",
       "prompt_version": "visual-analysis-prompt-v2",
-      "run_id": "46337150543",
+      "run_id": "46349663542",
       "analysis_status": "ANALYSIS_ERROR",
       "error": "Vision model did not return valid JSON.",
       "human_review_required": true,
@@ -124733,7 +124733,7 @@
       "model": "qwen2.5vl:3b",
       "analysis_status": "DRAFT_REQUIRES_REVIEW",
       "analysis": {
-        "visual_summary": "A page from a textbook discussing the properties of coal, sulfur, wood, and iron, and their impact on the progress of civilization.",
+        "visual_summary": "Page from a textbook discussing the properties of coal, sulfur, wood, and iron, and their impact on the progress of civilization.",
         "visual_type": "page_with_multiple_visuals",
         "visible_text": [
           "A piece of coal or a lump of sulfur does not show this behaviour. They break into pieces and are said to be brittle. On the other hand, wood neither gets flattened into a sheet nor breaks into pieces. Therefore, wood is neither malleable nor brittle.",
@@ -124760,9 +124760,10 @@
           "agricultural tools",
           "musical instruments"
         ],
-        "context_relation": "The page discusses the properties of different materials and their impact on the progress of civilization, specifically focusing on the role of iron in the development of civilization.",
+        "context_relation": "The page discusses the properties of different materials and their impact on the progress of civilization, specifically focusing on the role of iron in the development of India's civilization.",
         "limitations": [
-          "The text does not provide specific examples or evidence for the claims made."
+          "The page does not provide specific examples or evidence for the claims made about the impact of iron on the progress of civilization.",
+          "The page does not provide a detailed explanation of the properties of ductility or the reasons why copper was discovered earlier than iron."
         ]
       },
       "vision_input": {
@@ -124779,10 +124780,10 @@
       "human_review_required": true,
       "publication_allowed": false,
       "prompt_version": "visual-analysis-prompt-v2",
-      "run_id": "46337150543",
-      "checkpointed_at": "2026-11-30T03:43:44Z",
+      "run_id": "46349663542",
+      "checkpointed_at": "2026-11-30T04:12:06Z",
       "effective_analysis": {
-        "visual_summary": "A page from a textbook discussing the properties of coal, sulfur, wood, and iron, and their impact on the progress of civilization.",
+        "visual_summary": "Page from a textbook discussing the properties of coal, sulfur, wood, and iron, and their impact on the progress of civilization.",
         "visual_type": "page_with_multiple_visuals",
         "visible_text": [
           "A piece of coal or a lump of sulfur does not show this behaviour. They break into pieces and are said to be brittle. On the other hand, wood neither gets flattened into a sheet nor breaks into pieces. Therefore, wood is neither malleable nor brittle.",
@@ -124809,9 +124810,10 @@
           "agricultural tools",
           "musical instruments"
         ],
-        "context_relation": "The page discusses the properties of different materials and their impact on the progress of civilization, specifically focusing on the role of iron in the development of civilization.",
+        "context_relation": "The page discusses the properties of different materials and their impact on the progress of civilization, specifically focusing on the role of iron in the development of India's civilization.",
         "limitations": [
-          "The text does not provide specific examples or evidence for the claims made."
+          "The page does not provide specific examples or evidence for the claims made about the impact of iron on the progress of civilization.",
+          "The page does not provide a detailed explanation of the properties of ductility or the reasons why copper was discovered earlier than iron."
         ]
       },
       "checkpoint_fingerprint_status": "MATCHED",
