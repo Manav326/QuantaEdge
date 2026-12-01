@@ -23,12 +23,15 @@ import tempfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
-from urllib.parse import urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from tre_source_corrections import apply_source_question_corrections, load_source_corrections
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ARCHIVE = REPO_ROOT / "data" / "TRE-4_PYQ.zip"
 DEFAULT_REGISTER = REPO_ROOT / "data" / "TRE-Papres" / "source-register.json"
 DEFAULT_ANSWER_KEYS = REPO_ROOT / "data" / "TRE-Papres" / "answer-keys.json"
+DEFAULT_SOURCE_CORRECTIONS = REPO_ROOT / "data" / "TRE-Papres" / "question-corrections.json"
 EXPECTED_ANSWER_KEY_SERIES = {"TRE 1.0": "A", "TRE 2.0": "A", "TRE 3.0": "E"}
 EXPECTED_ANSWER_KEY_IDENTITIES = {
     "TRE 1.0": {str(number) for number in range(1, 121)},
@@ -572,6 +575,7 @@ def build_paper_plan(cycle: str, record: dict[str, Any], register: dict[str, Any
         )
     answer_key_registry = load_answer_key_registry()
     answer_key_registry_sha256 = hashlib.sha256(DEFAULT_ANSWER_KEYS.read_bytes()).hexdigest()
+    _, source_corrections_sha256 = load_source_corrections(DEFAULT_SOURCE_CORRECTIONS)
     key_paper = next(item for item in answer_key_registry["cycles"] if item["cycle"] == cycle)
     snapshots = []
     for question in questions:
@@ -594,6 +598,7 @@ def build_paper_plan(cycle: str, record: dict[str, Any], register: dict[str, Any
         "source_file_path": pdf_path,
         "source_file_sha256": source_hash,
         "answer_key_registry_sha256": answer_key_registry_sha256,
+        "source_corrections_sha256": source_corrections_sha256,
         "answer_key_document_title": key_paper["answer_key_document_title"],
         "answer_key_source_url": key_paper["answer_key_source_url"],
         "booklet_series": booklet_series,
@@ -618,6 +623,7 @@ def build_paper_plan(cycle: str, record: dict[str, Any], register: dict[str, Any
         "source_file_path": pdf_path,
         "source_file_sha256": source_hash,
         "answer_key_registry_sha256": answer_key_registry_sha256,
+        "source_corrections_sha256": source_corrections_sha256,
         "answer_key_document_title": key_paper["answer_key_document_title"],
         "answer_key_source_url": key_paper["answer_key_source_url"],
         "booklet_series": booklet_series,
@@ -663,6 +669,10 @@ def load_inventory(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, 
             inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
     if inventory.get("schema") != "quantaedge.tre-question-source-inventory.v1":
         raise ImportErrorSafe("Unsupported TRE inventory schema.")
+    try:
+        inventory = apply_source_question_corrections(inventory, DEFAULT_SOURCE_CORRECTIONS)
+    except (ValueError, OSError) as exc:
+        raise ImportErrorSafe(f"Source question correction validation failed: {exc}") from exc
     register_path = args.register.resolve()
     if not register_path.is_file():
         raise ImportErrorSafe(f"Source register not found: {register_path}")
