@@ -24,6 +24,7 @@ public class BpscTre2026ScoringPolicy implements AssessmentScoringPolicy {
   public static final BigDecimal LANGUAGE_MINIMUM_PERCENT = new BigDecimal("30");
   public static final int EXAM_QUESTION_COUNT = 150;
   public static final int EXAM_DURATION_MINUTES = 150;
+  public static final BigDecimal MERIT_MAXIMUM_MARKS = new BigDecimal("120");
 
   @Override public String code() { return CODE; }
   @Override public int version() { return 1; }
@@ -62,9 +63,9 @@ public class BpscTre2026ScoringPolicy implements AssessmentScoringPolicy {
   }
 
   /**
-   * The advertisement publishes category percentages, but does not state in this table whether
-   * they are to be converted against the full 150-mark paper or only the Part-II + Part-III merit
-   * total. Keep the percentages visible, but never invent a raw cutoff or a candidate pass/fail.
+   * The advertisement makes Part I qualifying-only and the Parts II + III merit maximum 120.
+   * Category percentages therefore apply to the merit-bearing 120 marks, not to the 150 marks
+   * that include the qualifying Language part. A candidate category is never inferred here.
    */
   public List<Map<String, Object>> categoryMinimums() {
     List<Map<String, Object>> result = new ArrayList<>();
@@ -78,9 +79,17 @@ public class BpscTre2026ScoringPolicy implements AssessmentScoringPolicy {
   private void addCategory(List<Map<String, Object>> result, String code, String label,
                            BigDecimal percent) {
     Map<String, Object> row = new LinkedHashMap<>();
+    BigDecimal marks = MERIT_MAXIMUM_MARKS.multiply(percent)
+        .divide(new BigDecimal("100"));
     row.put("category_code", code);
     row.put("label", label);
     row.put("minimum_percent", percent);
+    row.put("minimum_marks", marks.stripTrailingZeros());
+    row.put("denominator_marks", MERIT_MAXIMUM_MARKS);
+    if ("SC_ST_WOMEN_DIVYANG".equals(code)) {
+      row.put("domicile_note",
+          "The 32% women/Divyang reservation-linked concession applies only to Bihar-domiciled candidates; verify the candidate's applicable category and domicile before treating this as their personal threshold.");
+    }
     result.add(row);
   }
 
