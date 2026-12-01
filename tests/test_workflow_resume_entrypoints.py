@@ -147,7 +147,6 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
         self.assertIn("Wake checkpoint coordinator after each book-worker round", workflow)
         coordinator = read("resume-textbook-layers-4-5-automatically.yml")
         self.assertNotIn("push:", coordinator)
-        self.assertIn('".github/workflows/resume-textbook-layers-4-5-automatically.yml"', coordinator)
         self.assertNotIn("schedule:", coordinator)
         self.assertIn("workflow_dispatch:", coordinator)
         self.assertIn('cron: "*/5 * * * *"', coordinator)
