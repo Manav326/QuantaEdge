@@ -3552,7 +3552,8 @@ public class AssessmentController {
     attempt.put("language_qualifies",languageMaximum.signum()>0 && languageScore.compareTo(minimumLanguageScore)>=0);
     attempt.put("merit_score",attempt.get("final_score"));
     attempt.put("merit_max_score",meritMaximum);
-    attempt.put("category_minimums",policy.categoryMinimums(meritMaximum));
+    attempt.put("category_minimums",policy.categoryMinimums());
+    attempt.put("category_minimums_basis_note","The notification states the percentages for the written examination but does not specify a raw-mark denominator in this provision; do not auto-classify a candidate from this display.");
     attempt.put("result_policy_note","Language must reach 30% separately; only General Studies and Computer Science contribute to merit score.");
   }
 
