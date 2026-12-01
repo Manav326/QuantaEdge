@@ -61,24 +61,26 @@ public class BpscTre2026ScoringPolicy implements AssessmentScoringPolicy {
         .divide(new BigDecimal("100"), 0, RoundingMode.CEILING);
   }
 
-  /** Published minimum-category thresholds are shown as guidance; no candidate category is inferred. */
-  public List<Map<String, Object>> categoryMinimums(BigDecimal meritMaximum) {
+  /**
+   * The advertisement publishes category percentages, but does not state in this table whether
+   * they are to be converted against the full 150-mark paper or only the Part-II + Part-III merit
+   * total. Keep the percentages visible, but never invent a raw cutoff or a candidate pass/fail.
+   */
+  public List<Map<String, Object>> categoryMinimums() {
     List<Map<String, Object>> result = new ArrayList<>();
-    addCategory(result, "GENERAL", "General", new BigDecimal("40"), meritMaximum);
-    addCategory(result, "BC", "Backward Class", new BigDecimal("36.5"), meritMaximum);
-    addCategory(result, "EBC", "Extremely Backward Class", new BigDecimal("34"), meritMaximum);
-    addCategory(result, "SC_ST_WOMEN_DIVYANG", "SC / ST / Women / Divyang", new BigDecimal("32"), meritMaximum);
+    addCategory(result, "GENERAL", "General / unreserved", new BigDecimal("40"));
+    addCategory(result, "BC", "Backward Class", new BigDecimal("36.5"));
+    addCategory(result, "EBC", "Extremely Backward Class", new BigDecimal("34"));
+    addCategory(result, "SC_ST_WOMEN_DIVYANG", "SC / ST / Women / Divyang", new BigDecimal("32"));
     return result;
   }
 
   private void addCategory(List<Map<String, Object>> result, String code, String label,
-                           BigDecimal percent, BigDecimal maximum) {
+                           BigDecimal percent) {
     Map<String, Object> row = new LinkedHashMap<>();
     row.put("category_code", code);
     row.put("label", label);
     row.put("minimum_percent", percent);
-    row.put("minimum_marks", maximum.multiply(percent)
-        .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP));
     result.add(row);
   }
 
