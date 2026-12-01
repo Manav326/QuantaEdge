@@ -55,8 +55,8 @@ type Attempt = {
   category_minimums_basis_note?:string;result_policy_note?:string;
   section_results?:SectionResult[];qualifying_sections?:SectionResult[];practice_only_sections?:SectionResult[];
 };
-type ResultAttempt = {attempt_id:number;attempt_number:number;status:string;submitted_at?:string|null;released_at?:string|null;final_score:number|string;max_score:number|string};
-type Result = {attempt_id:number;assessment_id:number;test_id?:string|null;attempt_number:number;status:string;submitted_at:string;released_at:string;final_score:number|string;max_score:number|string;best_score?:number|string;attempt_count?:number;attempts?:ResultAttempt[];assessment_title:string;assessment_type?:string;subject_name:string;chapter_name?:string|null;question_count:number};
+type ResultAttempt = {attempt_id:number;attempt_number:number;status:string;submitted_at?:string|null;released_at?:string|null;final_score:number|string;max_score:number|string;scoring_policy_code?:string|null};
+type Result = {attempt_id:number;assessment_id:number;test_id?:string|null;attempt_number:number;status:string;submitted_at:string;released_at:string;final_score:number|string;max_score:number|string;scoring_policy_code?:string|null;best_score?:number|string;attempt_count?:number;attempts?:ResultAttempt[];assessment_title:string;assessment_type?:string;subject_name:string;chapter_name?:string|null;question_count:number};
 type IncorrectPracticeProgress = {attempt_question_id:number;practiceable:boolean;practice_count:number|string;last_correct?:boolean|null;ever_correct?:boolean;last_practiced_at?:string|null};
 type TopicMetric = {topic:string;question_count:number;correct_count:number;incorrect_count:number;unanswered_count:number;unscored_count:number;max_marks:number;earned_marks:number;penalty_marks:number;net_marks:number;accuracy_percent:number|null};
 type CertificateEligibility = {
@@ -880,7 +880,8 @@ export default function TestsClient(){
           {loading?<div className={styles.empty}>{translateUi(locale, 'legacy.web.loading.saved.results.0ba7f16c')}</div>:error?null:results.length===0?<StudentEmptyState icon="tests" title={translateUi(locale, 'legacy.web.no.released.results.yet.c64adf39')} message={translateUi(locale, 'legacy.web.when.you.finish.a.test.your.score.and..9b05ae07')} onRetry={() => void loadOverview()} retryLabel={translateUi(locale, 'legacy.web.refresh.944128d0')} retryDisabled={loading}/>:<div className={styles.resultList}>{results.map(result=>{
              const latestAttempts=Array.isArray(result.attempts)&&result.attempts.length?result.attempts.slice(0,3):[{attempt_id:result.attempt_id,attempt_number:result.attempt_number,status:result.status,submitted_at:result.submitted_at,released_at:result.released_at,final_score:result.final_score,max_score:result.max_score}];
              const bestScore=Number(result.best_score??Math.max(...latestAttempts.map(item=>Number(item.final_score??0))));
-             const bestPercent=Number(result.max_score)>0?Math.round(bestScore/Number(result.max_score)*100):0;
+             const resultMax=Number(result.max_score)||0;
+             const bestPercent=resultMax>0?Math.round(bestScore/resultMax*100):0;
              const attemptsInHistory=Number(result.attempt_count??latestAttempts.length);
              return <article key={result.assessment_id} className={styles.resultCard}>
                <span className={styles.resultIcon}>✓</span>
@@ -889,14 +890,14 @@ export default function TestsClient(){
                  <p>{assessmentTypeLabel(result.assessment_type)} · {result.subject_name}{result.chapter_name?' · '+result.chapter_name:''}</p>
                  <small>{attemptsInHistory} {translateUi(locale, attemptsInHistory === 1 ? 'legacy.web.released.attempt.a2ac0123' : 'web.count.releasedAttemptsPlural')} · {result.question_count} {translateUi(locale, 'legacy.web.questions.fa34dc08')} · {translateUi(locale, 'legacy.web.latest.397aaf9b')} {fmtDate(result.released_at)}</small>
                </div>
-               <div className={styles.score} aria-label={'Best score among latest attempts: '+bestScore+' out of '+result.max_score}>
-                 <b>{bestScore} <small>/ {result.max_score}</small></b><span>{bestPercent}%</span><small>Best of last {Math.min(3,latestAttempts.length)}</small>
+               <div className={styles.score} aria-label={'Best score among latest attempts: '+bestScore+' out of '+resultMax}>
+                 <b>{bestScore} <small>/ {resultMax}</small></b><span>{bestPercent}%</span><small>Best of last {Math.min(3,latestAttempts.length)}</small>
                </div>
                <div className={styles.resultAttemptPicker}>
                  <span>{translateUi(locale, 'legacy.web.open.attempt.feedback.b3629ab0')} <small>· {translateUi(locale, 'legacy.web.newest.first.8fc54e8c')}</small></span>
                  <div>{latestAttempts.map((item,attemptIndex)=>{
                    const positionLabel=attemptIndex===0?'Latest':attemptIndex===1?'Previous':'Earlier';
-                   const scoreLabel=Number(item.final_score??0)+' / '+Number(item.max_score??result.max_score);
+                   const scoreLabel=Number(item.final_score??0)+' / '+Number(item.max_score??resultMax);
                    const attemptId=Number(item.attempt_id);
                    const certificate=certificateEligibility[attemptId];
                    const certificateId=Number(certificate?.certificate_id||0);
