@@ -25,7 +25,9 @@ The three papers have the following inventory:
 - General Studies and Computer Science are scored; qualifying-language questions are stored but excluded from the aggregate scored result.
 - Shared passages/stimuli stay on their child question snapshots with a stable group ID.
 
-No official answer key or explanation is guessed. Questions are imported with unresolved answer payloads and `PENDING_HUMAN_REVIEW` statuses. Import success is not content approval and does not make tests visible to learners.
+The adopted final-key mapping is stored in `data/TRE-Papres/answer-keys.json`. QuantaEdge uses the final Series-A/Set-E answers for this PYQ series and preserves each document's title, published status, source URL, booklet series and exact question number. The mapping is exact-ID based, not positional: TRE 1.0 Series A covers questions 1–120; TRE 2.0 Series A covers 1–150; TRE 3.0 Set E preserves E-1..E-8, H-9..H-30 and 31–150. The registry records deleted questions explicitly (TRE 1.0 Q84, TRE 2.0 Q104, TRE 3.0 GS Q52 and Q69).
+  
+For non-deleted questions, the answer payload and correct option are imported from the adopted final key and the answer-review status is marked approved with key provenance. The question wording remains `PENDING_HUMAN_REVIEW`; explanations remain `PENDING_HUMAN_REVIEW` until a concise, simple explanation is written from the actual question and options. The importer never invents an explanation from an answer letter. Deleted questions keep an unresolved answer and are flagged for an explicit scoring-policy decision; they are not assigned a guessed option or silently included as ordinary questions. Import success does not publish a test or make it visible to learners.
 
 ## Inspect and import
 
