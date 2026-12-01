@@ -261,6 +261,9 @@ class AssessmentScoringPolicyTest {
         new AssessmentScoringPolicyResolver(List.of(legacy, bpsc));
     assertEquals(LegacyFractionalScoringPolicy.CODE, resolver.resolve(null).code());
     assertEquals(BpscTre2026ScoringPolicy.CODE, resolver.resolve("bpsc_tre_4_2026").code());
+    assertEquals(1,resolver.resolve("bpsc_tre_4_2026",1).version());
+    assertThrows(IllegalArgumentException.class, () -> resolver.resolve("bpsc_tre_4_2026",2),
+        "An attempt pinned to an unavailable policy version must fail closed, not be rescored with the current version.");
     assertThrows(IllegalArgumentException.class, () -> resolver.resolve("UNKNOWN"));
   }
 
