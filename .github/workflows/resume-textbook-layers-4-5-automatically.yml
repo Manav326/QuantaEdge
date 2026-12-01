@@ -1,19 +1,7 @@
 name: Resume Class 6–8 Layer 4–5 checkpoints
 
 on:
-  push:
-    paths:
-      - ".github/workflows/resume-textbook-layers-4-5-automatically.yml"
-      - "data/textbook-content-pipeline/resume-control.v1.json"
-  schedule:
-    - cron: "*/5 * * * *"
-  workflow_run:
-    workflows:
-      - "Process Class 6–8 Textbooks in English and Hindi"
-      - "Prepare textbook visual candidates v3 (additive)"
-      - "Mirror verified textbook extraction artifact to main"
-    types: [completed]
-    branches: [main]
+  # Automatic continuation is paused. Keep only an explicit manual entrypoint.
   workflow_dispatch:
 
 permissions:
