@@ -30,6 +30,19 @@ public class AssessmentScoringPolicyResolver {
     return policy;
   }
 
+  /**
+   * Resolves the exact policy version frozen into an assessment/attempt snapshot.
+   * Never silently apply a newer implementation to an older attempt.
+   */
+  public AssessmentScoringPolicy resolve(String code,int version) {
+    AssessmentScoringPolicy policy=resolve(code);
+    if(version<1 || policy.version()!=version) {
+      throw new IllegalArgumentException("Unsupported assessment scoring policy version: "
+          + policy.code() + " v" + version);
+    }
+    return policy;
+  }
+
   public String normalize(String code) {
     return code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
   }
