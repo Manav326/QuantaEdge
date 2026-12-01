@@ -2827,8 +2827,8 @@ public class AssessmentController {
         """, answerStatus, correct, awarded, questionPenalty, answerStatus, row.get("answer_id"));
     }
     String next = needsReview ? "AWAITING_REVIEW" : "RELEASED";
-    // Aggregate before rounding: three one-third penalties must equal exactly one mark.
-    if(!needsReview) penaltyScore=penaltyScore.setScale(2,RoundingMode.HALF_UP);
+    // Keep the exact aggregate through persistence; result views round only for display.
+    // This preserves one wrong answer as 0.333333333333 marks rather than 0.33.
     BigDecimal finalScore = needsReview ? null : scoringPolicy.finalScore(autoScore,penaltyScore);
     jdbc.update("""
       update student_assessment_attempt set status=?,submitted_at=now(),auto_score=?,penalty_score=?,final_score=?,
