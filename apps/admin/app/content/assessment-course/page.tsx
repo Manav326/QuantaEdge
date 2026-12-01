@@ -655,19 +655,19 @@ export default function AssessmentCourseStudioPage() {
                         </div>
                         <div>
                           <label htmlFor={'duration-' + index}>Duration (minutes)</label>
-                          <input id={'duration-' + index} type="number" min={1} max={240} value={String(config.duration_minutes ?? '')} onChange={event => updatePackageField(index, 'configuration', 'duration_minutes', event.target.value)} placeholder="120" />
+                          <input id={'duration-' + index} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'} type="number" min={1} max={240} value={String(config.duration_minutes ?? '')} onChange={event => updatePackageField(index, 'configuration', 'duration_minutes', event.target.value)} placeholder="120" />
                         </div>
                         <div>
                           <label htmlFor={'marks-' + index}>Marks per question</label>
-                          <input id={'marks-' + index} type="number" min={0} max={1000} step="any" value={String(config.marks_per_question ?? '')} onChange={event => updatePackageField(index, 'configuration', 'marks_per_question', event.target.value)} placeholder="1" />
+                          <input id={'marks-' + index} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'} type="number" min={0} max={1000} step="any" value={String(config.marks_per_question ?? '')} onChange={event => updatePackageField(index, 'configuration', 'marks_per_question', event.target.value)} placeholder="1" />
                         </div>
                         <div>
                           <label htmlFor={'negative-' + index}>Negative-marking fraction (0–1)</label>
-                          <input id={'negative-' + index} type="number" min={0} max={1} step="any" value={String(config.negative_marking_fraction ?? '')} onChange={event => updatePackageField(index, 'configuration', 'negative_marking_fraction', event.target.value)} placeholder="0.25" />
+                          <input id={'negative-' + index} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'} type="number" min={0} max={1} step="any" value={String(config.negative_marking_fraction ?? '')} onChange={event => updatePackageField(index, 'configuration', 'negative_marking_fraction', event.target.value)} placeholder="0.25" />
                         </div>
                         <div>
                           <label htmlFor={'unanswered-' + index}>Unanswered mark</label>
-                          <input id={'unanswered-' + index} type="number" step="any" value={String(config.unanswered_mark ?? '')} onChange={event => updatePackageField(index, 'configuration', 'unanswered_mark', event.target.value)} placeholder="0" />
+                          <input id={'unanswered-' + index} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'} type="number" step="any" value={String(config.unanswered_mark ?? '')} onChange={event => updatePackageField(index, 'configuration', 'unanswered_mark', event.target.value)} placeholder="0" />
                         </div>
                         <div>
                           <label htmlFor={'attempts-' + index}>Maximum attempts</label>
