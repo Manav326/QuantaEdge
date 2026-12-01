@@ -20,6 +20,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from tre_source_corrections import apply_source_question_corrections
+
 try:
     import pymupdf as fitz
 except ImportError:
@@ -1324,6 +1326,10 @@ def build_inventory(zip_path: Path, output_dir: Path, repo_root: Path) -> dict[s
         "papers":records,
         "publication_state":"SOURCE_INVENTORY_ONLY_NOT_READY_FOR_STUDENT_DELIVERY",
     }
+    inventory=apply_source_question_corrections(
+        inventory,
+        repo_root/"data"/"TRE-Papres"/"question-corrections.json"
+    )
     out_path=output_dir/"tre-question-inventory.json"
     out_path.write_text(json.dumps(inventory,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
 
