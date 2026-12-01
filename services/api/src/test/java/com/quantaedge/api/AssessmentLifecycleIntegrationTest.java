@@ -389,6 +389,15 @@ class AssessmentLifecycleIntegrationTest {
     assertFalse(result.containsKey("category_passed"),
         "The service must not infer a candidate's category or declare a category result without that verified profile.");
 
+    Map<String,Object> history=controller.studentResults("hi",fixture.courseId(),25,0,
+        fixture.student(),fixture.tenant());
+    Map<String,Object> historyItem=((List<Map<String,Object>>)history.get("items")).getFirst();
+    assertEquals(new BigDecimal("120"),new BigDecimal(String.valueOf(historyItem.get("max_score"))),
+        "The result history must use the 120-mark merit denominator, not the 150-mark paper total.");
+    assertEquals("BPSC_TRE_4_2026",historyItem.get("scoring_policy_code"));
+    List<Map<String,Object>> historyAttempts=(List<Map<String,Object>>)historyItem.get("attempts");
+    assertEquals(new BigDecimal("120"),new BigDecimal(String.valueOf(historyAttempts.getFirst().get("max_score"))));
+
     List<Map<String,Object>> scored=(List<Map<String,Object>>)result.get("section_results");
     Map<String,Object> gs=scored.stream().filter(s->"GENERAL_STUDIES".equals(s.get("section_code"))).findFirst().orElseThrow();
     Map<String,Object> cs=scored.stream().filter(s->"COMPUTER_SCIENCE".equals(s.get("section_code"))).findFirst().orElseThrow();
