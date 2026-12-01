@@ -458,6 +458,7 @@ def build_question_snapshot(
             "source_url": answer_key.get("source_url"),
             "adopted_as_final": answer_key.get("adopted_as_final") is True,
             "source_question_number": answer_key.get("question_number"),
+            "publisher_note": answer_key.get("note", ""),
         }
         if key_provenance["adopted_as_final"] is not True:
             raise ImportErrorSafe(f"{cycle} question {source_number} key is not adopted as final.")
