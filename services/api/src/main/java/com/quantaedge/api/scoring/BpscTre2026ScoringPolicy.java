@@ -84,7 +84,7 @@ public class BpscTre2026ScoringPolicy implements AssessmentScoringPolicy {
     row.put("category_code", code);
     row.put("label", label);
     row.put("minimum_percent", percent);
-    row.put("minimum_marks", marks.stripTrailingZeros());
+    row.put("minimum_marks", marks.setScale(2, RoundingMode.HALF_UP));
     row.put("denominator_marks", MERIT_MAXIMUM_MARKS);
     if ("SC_ST_WOMEN_DIVYANG".equals(code)) {
       row.put("domicile_note",
