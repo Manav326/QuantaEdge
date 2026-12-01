@@ -600,6 +600,10 @@ class Tre4ImporterTests(unittest.TestCase):
                 )
                 self.assertTrue(row["answer_key_source_url"].startswith("https://"))
 
+        self.assertEqual(by_cycle["TRE 2.0"]["answers"]["76"], "D")
+        self.assertEqual(by_cycle["TRE 2.0"]["answers"]["94"], "D")
+        self.assertEqual(by_cycle["TRE 2.0"]["answers"]["99"], "D")
+        self.assertEqual(by_cycle["TRE 2.0"]["answers"]["118"], "D")
         self.assertEqual(by_cycle["TRE 3.0"]["answers"]["E-4"], "D")
         self.assertEqual(by_cycle["TRE 3.0"]["answers"]["H-9"], "C")
         self.assertEqual(by_cycle["TRE 3.0"]["answers"]["71"], "D")
