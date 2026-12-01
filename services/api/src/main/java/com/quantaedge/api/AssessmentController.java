@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.quantaedge.api.scoring.AssessmentScoringPolicy;
 import com.quantaedge.api.scoring.AssessmentScoringPolicyResolver;
 import com.quantaedge.api.scoring.BpscTre2026ScoringPolicy;
@@ -105,6 +106,7 @@ public class AssessmentController {
   private final AssessmentCatalogService assessmentCatalog;
   private final AssessmentScoringPolicyResolver scoringPolicyResolver;
 
+  @Autowired
   public AssessmentController(JdbcTemplate jdbc, AuthorizationService authorization,
       QuestionHistoryService questionHistory, QuestionAnswerService answerService,
       StaffAuditService staffAudit, ObjectMapper mapper,AssessmentCatalogService assessmentCatalog,
@@ -117,6 +119,15 @@ public class AssessmentController {
     this.mapper = mapper;
     this.assessmentCatalog=assessmentCatalog;
     this.scoringPolicyResolver=scoringPolicyResolver;
+  }
+
+  /** Compatibility constructor for focused unit tests and legacy direct instantiation. */
+  AssessmentController(JdbcTemplate jdbc, AuthorizationService authorization,
+      QuestionHistoryService questionHistory, QuestionAnswerService answerService,
+      StaffAuditService staffAudit, ObjectMapper mapper,AssessmentCatalogService assessmentCatalog) {
+    this(jdbc,authorization,questionHistory,answerService,staffAudit,mapper,assessmentCatalog,
+        new AssessmentScoringPolicyResolver(List.of(
+            new LegacyFractionalScoringPolicy(),new BpscTre2026ScoringPolicy())));
   }
 
   // ---------- Admin: assessment authoring and publication ----------
@@ -2775,13 +2786,13 @@ public class AssessmentController {
           correct = evaluation.correct();
           awarded = Boolean.TRUE.equals(correct) ? maxMarks : BigDecimal.ZERO;
           answerStatus = "AUTO_GRADED";
-          if(includeInScoredTotal) {
-            if(Boolean.TRUE.equals(correct)) {
-              autoScore = autoScore.add(awarded);
-            } else if(Boolean.FALSE.equals(correct)) {
-              questionPenalty=scoringPolicy.incorrectPenalty(snapshot,maxMarks,negativeFraction);
-              penaltyScore=penaltyScore.add(questionPenalty);
-            }
+          if(Boolean.TRUE.equals(correct) && includeInScoredTotal) {
+            autoScore = autoScore.add(awarded);
+          } else if(Boolean.FALSE.equals(correct)) {
+            // Qualifying sections are not part of the merit total, but their own result must
+            // still reflect the notification's negative-marking rule.
+            questionPenalty=scoringPolicy.incorrectPenalty(snapshot,maxMarks,negativeFraction);
+            if(includeInScoredTotal) penaltyScore=penaltyScore.add(questionPenalty);
           }
         }
       } else {
@@ -2798,6 +2809,8 @@ public class AssessmentController {
         """, answerStatus, correct, awarded, questionPenalty, answerStatus, row.get("answer_id"));
     }
     String next = needsReview ? "AWAITING_REVIEW" : "RELEASED";
+    // Aggregate before rounding: three one-third penalties must equal exactly one mark.
+    if(!needsReview) penaltyScore=penaltyScore.setScale(2,RoundingMode.HALF_UP);
     BigDecimal finalScore = needsReview ? null : scoringPolicy.finalScore(autoScore,penaltyScore);
     jdbc.update("""
       update student_assessment_attempt set status=?,submitted_at=now(),auto_score=?,penalty_score=?,final_score=?,
@@ -3162,6 +3175,11 @@ public class AssessmentController {
       List<Map<String,Object>> practiceOnlySections=new ArrayList<>();
       for(Map<String,Object> section:sectionSummary.values()) {
         BigDecimal sectionNet=((BigDecimal)section.get("earned_marks")).subtract((BigDecimal)section.get("penalty_marks"));
+        if(BpscTre2026ScoringPolicy.CODE.equals(scoringPolicy.code())) {
+          section.put("earned_marks",((BigDecimal)section.get("earned_marks")).setScale(2,RoundingMode.HALF_UP));
+          section.put("penalty_marks",((BigDecimal)section.get("penalty_marks")).setScale(2,RoundingMode.HALF_UP));
+          sectionNet=sectionNet.setScale(2,RoundingMode.HALF_UP);
+        }
         section.put("net_score",sectionNet);
         String policy=String.valueOf(section.get("result_policy"));
         if("SCORED".equals(policy)) scoredSections.add(section);
