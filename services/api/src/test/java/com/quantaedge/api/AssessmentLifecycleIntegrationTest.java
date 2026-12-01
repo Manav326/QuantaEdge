@@ -85,7 +85,7 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals("RELEASED", submitted.get("status"));
     assertEquals(true, submitted.get("resultReleased"));
     List<Map<String,Object>> releasedQuestions=(List<Map<String,Object>>)submitted.get("questions");
-    assertEquals("Option B is correct.", releasedQuestions.getFirst().get("explanation"),
+    assertEquals("The keyed answer is B.", releasedQuestions.getFirst().get("explanation"),
         "Question explanations should be returned for the released answer-review flow.");
 
     Map<String,Object> savedAnswer = jdbc.queryForMap("""
@@ -392,11 +392,11 @@ class AssessmentLifecycleIntegrationTest {
     Map<String,Object> history=controller.studentResults("hi",fixture.courseId(),25,0,
         fixture.student(),fixture.tenant());
     Map<String,Object> historyItem=((List<Map<String,Object>>)history.get("items")).getFirst();
-    assertEquals(new BigDecimal("120"),new BigDecimal(String.valueOf(historyItem.get("max_score"))),
+    assertEquals(0,new BigDecimal(String.valueOf(historyItem.get("max_score"))).compareTo(new BigDecimal("120")),
         "The result history must use the 120-mark merit denominator, not the 150-mark paper total.");
     assertEquals("BPSC_TRE_4_2026",historyItem.get("scoring_policy_code"));
     List<Map<String,Object>> historyAttempts=(List<Map<String,Object>>)historyItem.get("attempts");
-    assertEquals(new BigDecimal("120"),new BigDecimal(String.valueOf(historyAttempts.getFirst().get("max_score"))));
+    assertEquals(0,new BigDecimal(String.valueOf(historyAttempts.getFirst().get("max_score"))).compareTo(new BigDecimal("120")));
 
     List<Map<String,Object>> scored=(List<Map<String,Object>>)result.get("section_results");
     Map<String,Object> gs=scored.stream().filter(s->"GENERAL_STUDIES".equals(s.get("section_code"))).findFirst().orElseThrow();
