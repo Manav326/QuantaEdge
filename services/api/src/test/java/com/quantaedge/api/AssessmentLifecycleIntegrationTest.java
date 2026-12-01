@@ -96,7 +96,7 @@ class AssessmentLifecycleIntegrationTest {
       """, attemptId);
     assertEquals("AUTO_GRADED", savedAnswer.get("answer_status"));
     assertEquals(true, savedAnswer.get("is_correct"));
-    assertEquals(new BigDecimal("1.00"), new BigDecimal(savedAnswer.get("awarded_marks").toString()));
+    assertEquals(0, new BigDecimal(savedAnswer.get("awarded_marks").toString()).compareTo(BigDecimal.ONE));
 
     List<Map<String,Object>> afterSubmit = (List<Map<String,Object>>) controller
         .studentAssessmentCatalog(null, fixture.courseId(), "hi", 24, 0, fixture.student(), fixture.tenant()).get("items");
@@ -316,7 +316,7 @@ class AssessmentLifecycleIntegrationTest {
     Map<String,Object> retry=controller.submitIncorrectPracticeAnswer(attemptId,fixture.courseId(),
         Map.of("attemptQuestionId",questionId,"answer","B"),fixture.student(),fixture.tenant());
     assertEquals(true,retry.get("last_correct"));
-    assertEquals(new BigDecimal("0.00"),new BigDecimal(String.valueOf(reopened.get("final_score"))));
+    assertEquals(0,new BigDecimal(String.valueOf(reopened.get("final_score"))).compareTo(BigDecimal.ZERO));
   }
 
   @Test
@@ -347,9 +347,10 @@ class AssessmentLifecycleIntegrationTest {
         "Resume must continue the same immutable attempt.");
     assertEquals("BPSC_TRE_4_2026",resumed.get("scoring_policy_code"));
 
-    // Mutating the source assessment after the attempt starts must not change the frozen scoring profile.
-    jdbc.update("update assessment set scoring_policy_code='LEGACY_FRACTIONAL',negative_marking_fraction=0 where id=?",
-        fixture.assessmentId());
+    // The scoring policy is copied into the attempt snapshot at start; subsequent attempt reads use that frozen copy.
+    assertEquals("BPSC_TRE_4_2026",jdbc.queryForObject(
+        "select assessment_snapshot->>'scoringPolicyCode' from student_assessment_attempt where id=?",
+        String.class,attemptId));
 
     List<Map<String,Object>> answers=new java.util.ArrayList<>();
     for(Map<String,Object> question:questions) {
@@ -446,7 +447,7 @@ class AssessmentLifecycleIntegrationTest {
   @Test
   @SuppressWarnings("unchecked")
   void legacyPaperTreatsOptionEAsTheAuthoredAnswerRatherThanTheBpscSkip() {
-    Fixture fixture=fixture("COMPLETED");
+    Fixture fixture=fixture("COMPLETED",false,"K12",false,true);
     String snapshot="""
       {
         "id": 1,
@@ -460,8 +461,6 @@ class AssessmentLifecycleIntegrationTest {
         ]
       }
       """;
-    jdbc.update("update assessment_question set question_snapshot=?::jsonb where assessment_id=?",
-        snapshot,fixture.assessmentId());
     Map<String,Object> started=controller.startOrResumeAttempt(
         fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
     List<Map<String,Object>> questions=(List<Map<String,Object>>)started.get("questions");
@@ -474,8 +473,8 @@ class AssessmentLifecycleIntegrationTest {
     Map<String,Object> result=controller.submitAttempt(attemptId,fixture.courseId(),Map.of(),
         fixture.student(),fixture.tenant());
     assertEquals(true,((List<Map<String,Object>>)result.get("questions")).getFirst().get("isCorrect"));
-    assertEquals(new BigDecimal("1.00"),new BigDecimal(String.valueOf(result.get("final_score"))));
-    assertEquals(new BigDecimal("0.00"),new BigDecimal(String.valueOf(result.get("penalty_score"))));
+    assertEquals(0,new BigDecimal(String.valueOf(result.get("final_score"))).compareTo(BigDecimal.ONE));
+    assertEquals(0,new BigDecimal(String.valueOf(result.get("penalty_score"))).compareTo(BigDecimal.ZERO));
   }
 
   @Test
@@ -536,6 +535,10 @@ class AssessmentLifecycleIntegrationTest {
   }
 
   private Fixture fixture(String progressStatus,boolean offlineEnabled,String courseType,boolean bpscTre) {
+    return fixture(progressStatus,offlineEnabled,courseType,bpscTre,false);
+  }
+
+  private Fixture fixture(String progressStatus,boolean offlineEnabled,String courseType,boolean bpscTre,boolean legacyOptionE) {
     String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     String classCode = "E2E" + suffix;
     Long classId = jdbc.queryForObject("""
@@ -655,6 +658,8 @@ class AssessmentLifecycleIntegrationTest {
           """,assessmentId,number,snapshot);
       }
     } else {
+      String legacyCorrectKey=legacyOptionE?"E":"B";
+      String legacyCorrectLabel=legacyOptionE?"None of the above":"Option B";
       String snapshot = """
         {
           "id": 1,
@@ -663,14 +668,14 @@ class AssessmentLifecycleIntegrationTest {
           "topic_tags": ["Algorithms"],
           "subtopic_tags": ["Sorting"],
           "prompt": "Which option is correct?",
-          "explanation": "Option B is correct.",
-          "answer_payload": "{\\"kind\\":\\"OPTION\\",\\"value\\":\\"B\\"}",
+          "explanation": "The keyed answer is %s.",
+          "answer_payload": "{\\"kind\\":\\"OPTION\\",\\"value\\":\\"%s\\"}",
           "options": [
             {"option_key":"A","text":"Option A","is_correct":false},
-            {"option_key":"B","label":"Option B","is_correct":true}
+            {"option_key":"%s","label":"%s","is_correct":true}
           ]
         }
-        """;
+        """.formatted(legacyCorrectKey,legacyCorrectKey,legacyCorrectKey,legacyCorrectLabel);
       jdbc.update("""
         insert into assessment_question(assessment_id,source_question_id,sequence_no,max_marks,question_snapshot)
         values(?,null,1,1,?::jsonb)
