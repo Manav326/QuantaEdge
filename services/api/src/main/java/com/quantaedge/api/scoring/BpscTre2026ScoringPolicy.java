@@ -112,6 +112,12 @@ public class BpscTre2026ScoringPolicy implements AssessmentScoringPolicy {
       if (!List.of("LANGUAGE_QUALIFYING", "GENERAL_STUDIES", "COMPUTER_SCIENCE").contains(section)) {
         throw new IllegalArgumentException("BPSC TRE-4 mock question " + (index + 1) + " has an unsupported section.");
       }
+      String expectedSection = index < 30 ? "LANGUAGE_QUALIFYING"
+          : index < 70 ? "GENERAL_STUDIES" : "COMPUTER_SCIENCE";
+      if (!expectedSection.equals(section)) {
+        throw new IllegalArgumentException("BPSC TRE-4 question " + (index + 1)
+            + " must belong to " + expectedSection + " in notification order.");
+      }
       sectionCounts.merge(section, 1, Integer::sum);
       String resultPolicy = String.valueOf(question.getOrDefault("section_result_policy", "")).trim().toUpperCase(Locale.ROOT);
       String expectedPolicy = "LANGUAGE_QUALIFYING".equals(section) ? "QUALIFYING_ONLY" : "SCORED";
