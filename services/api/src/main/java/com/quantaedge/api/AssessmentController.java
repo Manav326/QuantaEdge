@@ -2793,7 +2793,7 @@ public class AssessmentController {
         questionPenalty=scoringPolicy.unansweredPenalty(maxMarks);
         if(includeInScoredTotal) penaltyScore=penaltyScore.add(questionPenalty);
       } else if (isAutoGradedType(questionType)) {
-        String answerPayload = String.valueOf(snapshot.getOrDefault("answer_payload", "{}"));
+        Object answerPayload = snapshot.getOrDefault("answer_payload", "{}");
         QuestionAnswerService.Evaluation evaluation = answerService.evaluate(answerPayload, response);
         if (!evaluation.autoGraded()) {
           correct = null;
