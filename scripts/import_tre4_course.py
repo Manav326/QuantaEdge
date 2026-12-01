@@ -2026,6 +2026,8 @@ def main() -> int:
                     "durationMinutes": paper["duration_minutes"],
                     "negativeMarkingFraction": paper["negative_marking_fraction"],
                     "sourceFileSha256": paper["source_file_sha256"],
+                    "explanationProposedCount": paper["explanation_proposed_count"],
+                    "explanationPendingCount": paper["explanation_pending_count"],
                     "packageSha256": paper["package_sha256"],
                     "draftOnly": True,
                     "answersReviewed": False,
