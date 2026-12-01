@@ -87,8 +87,8 @@ The dry-run JSON reports the course type, delivery mode, hierarchy, each pack co
 
 ### Operator sequence
 
-1. **Import:** run the dry-run, then apply. New questions, assessments, packs and release stay in draft/review-pending states.
-2. **Review and publish tests:** review every question, option and authoritative answer; publish each assessment through the supported assessment lifecycle. Confirm the related pack becomes `PUBLISHED` only through the server gate.
+1. **Import:** run the dry-run, then apply. Final-key answers are attached with provenance; questions, explanations, deleted-question treatment, assessments, packs and release remain gated.
+2. **Review and publish tests:** verify every question/option and Hindi reconstruction, prepare a crisp explanation for each non-deleted answer, explicitly decide the void/deleted scoring policy, then publish through the supported assessment lifecycle. Confirm the related pack becomes `PUBLISHED` only through the server gate.
 3. **Submit release:** use Institution Operations → Course Releases, or re-run the importer with `--apply --submit-for-review` for an existing `DRAFT` release. The script/server validate test publication/readiness and move it to `IN_QUALITY_REVIEW`. A first import always commits `DRAFT` first; the first run cannot also submit it.
 4. **HRMS quality review:** HRMS reviews the frozen submitted fingerprint and either rejects it or advances it to `QUALITY_APPROVED`.
 5. **Origin approval:** the QuantaEdge source-institution approver reviews the quality-approved release and advances it to `SHAREABLE`. Rejection/withdrawal are terminal for that release; edits require a new release/version through the supported workflow.
