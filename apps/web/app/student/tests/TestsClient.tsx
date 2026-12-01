@@ -596,7 +596,7 @@ export default function TestsClient(){
   const correctCount=scoredQuestions.filter(q=>q.isCorrect===true).length;
   const incorrectCount=scoredQuestions.filter(q=>q.isCorrect===false).length;
   const unansweredCount=scoredQuestions.filter(q=>isEmpty(q.answer)).length;
-  const notAttemptedCount=scoredQuestions.filter(q=>q.isNotAttempted===true).length;
+  const notAttemptedCount=(attempt?.questions||[]).filter(q=>q.isNotAttempted===true).length;
   const topicPerformance=released?buildTopicMetrics(scoredQuestions):[];
   const microTopicPerformance=released?buildTopicMetrics(scoredQuestions,true):[];
   const incorrectQuestions=released?(attempt?.questions||[]).filter(q=>q.isCorrect===false):[];
