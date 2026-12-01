@@ -121,7 +121,12 @@ class AssessmentScoringPolicyTest {
     assertEquals(new BigDecimal("36.5"), thresholds.get(1).get("minimum_percent"));
     assertEquals(new BigDecimal("34"), thresholds.get(2).get("minimum_percent"));
     assertEquals(new BigDecimal("32"), thresholds.get(3).get("minimum_percent"));
-    assertFalse(thresholds.get(0).containsKey("minimum_marks"));
+    assertEquals(new BigDecimal("48.00"), thresholds.get(0).get("minimum_marks"));
+    assertEquals(new BigDecimal("43.80"), thresholds.get(1).get("minimum_marks"));
+    assertEquals(new BigDecimal("40.80"), thresholds.get(2).get("minimum_marks"));
+    assertEquals(new BigDecimal("38.40"), thresholds.get(3).get("minimum_marks"));
+    assertEquals(new BigDecimal("120"), thresholds.get(0).get("denominator_marks"));
+    assertTrue(String.valueOf(thresholds.get(3).get("domicile_note")).contains("Bihar-domiciled"));
   }
 
   @Test
@@ -242,8 +247,12 @@ class AssessmentScoringPolicyTest {
     assertEquals(new BigDecimal("36.5"), thresholds.get(1).get("minimum_percent"));
     assertEquals(new BigDecimal("34"), thresholds.get(2).get("minimum_percent"));
     assertEquals(new BigDecimal("32"), thresholds.get(3).get("minimum_percent"));
-    assertFalse(thresholds.get(0).containsKey("minimum_marks"));
+    assertEquals(new BigDecimal("48.00"), thresholds.get(0).get("minimum_marks"));
+    assertEquals(new BigDecimal("43.80"), thresholds.get(1).get("minimum_marks"));
+    assertEquals(new BigDecimal("40.80"), thresholds.get(2).get("minimum_marks"));
+    assertEquals(new BigDecimal("38.40"), thresholds.get(3).get("minimum_marks"));
     assertFalse(thresholds.get(0).containsKey("qualified"));
+    assertFalse(thresholds.get(0).containsKey("candidate_category"));
   }
 
   @Test
