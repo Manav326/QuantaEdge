@@ -1326,10 +1326,10 @@ def build_inventory(zip_path: Path, output_dir: Path, repo_root: Path) -> dict[s
         "papers":records,
         "publication_state":"SOURCE_INVENTORY_ONLY_NOT_READY_FOR_STUDENT_DELIVERY",
     }
-    inventory=apply_source_question_corrections(
-        inventory,
-        repo_root/"data"/"TRE-Papres"/"question-corrections.json"
-    )
+    # Resolve the reviewed correction registry from the checked-out application repository.
+    # The importer may invoke this extractor with a temporary output/repo-root directory.
+    correction_registry=Path(__file__).resolve().parents[1]/"data"/"TRE-Papres"/"question-corrections.json"
+    inventory=apply_source_question_corrections(inventory,correction_registry)
     out_path=output_dir/"tre-question-inventory.json"
     out_path.write_text(json.dumps(inventory,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
 
