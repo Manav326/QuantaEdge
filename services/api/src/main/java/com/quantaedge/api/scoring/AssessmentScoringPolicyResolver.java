@@ -9,36 +9,47 @@ import org.springframework.stereotype.Component;
 /** Resolves a named immutable scoring strategy while keeping callers independent of concrete policies. */
 @Component
 public class AssessmentScoringPolicyResolver {
-  private final Map<String, AssessmentScoringPolicy> policies;
+  private final Map<String,Map<Integer,AssessmentScoringPolicy>> policies;
 
   public AssessmentScoringPolicyResolver(List<AssessmentScoringPolicy> policies) {
-    Map<String, AssessmentScoringPolicy> indexed = new LinkedHashMap<>();
+    Map<String,Map<Integer,AssessmentScoringPolicy>> indexed = new LinkedHashMap<>();
     for (AssessmentScoringPolicy policy : policies) {
       String code = normalize(policy.code());
-      if (indexed.putIfAbsent(code, policy) != null) {
-        throw new IllegalStateException("Duplicate assessment scoring policy registered: " + code);
+      int version = policy.version();
+      if (version < 1) throw new IllegalStateException("Assessment scoring policy versions must be positive: " + code);
+      Map<Integer,AssessmentScoringPolicy> versions=indexed.computeIfAbsent(code,key->new LinkedHashMap<>());
+      if (versions.putIfAbsent(version,policy) != null) {
+        throw new IllegalStateException("Duplicate assessment scoring policy registered: " + code + " v" + version);
       }
     }
-    this.policies = Map.copyOf(indexed);
+    Map<String,Map<Integer,AssessmentScoringPolicy>> immutable = new LinkedHashMap<>();
+    indexed.forEach((code,versions)->immutable.put(code,Map.copyOf(versions)));
+    this.policies = Map.copyOf(immutable);
   }
 
+  /** Resolves the newest registered version for newly-created assessments. */
   public AssessmentScoringPolicy resolve(String code) {
     String selected = code == null || code.isBlank()
         ? LegacyFractionalScoringPolicy.CODE : normalize(code);
-    AssessmentScoringPolicy policy = policies.get(selected);
-    if (policy == null) throw new IllegalArgumentException("Unsupported assessment scoring policy: " + selected);
-    return policy;
+    Map<Integer,AssessmentScoringPolicy> versions=policies.get(selected);
+    if (versions == null || versions.isEmpty()) {
+      throw new IllegalArgumentException("Unsupported assessment scoring policy: " + selected);
+    }
+    return versions.entrySet().stream()
+        .max(Map.Entry.comparingByKey()).orElseThrow().getValue();
   }
 
   /**
    * Resolves the exact policy version frozen into an assessment/attempt snapshot.
-   * Never silently apply a newer implementation to an older attempt.
+   * Older implementations can remain registered alongside newer versions.
    */
   public AssessmentScoringPolicy resolve(String code,int version) {
-    AssessmentScoringPolicy policy=resolve(code);
-    if(version<1 || policy.version()!=version) {
+    String selected=code == null || code.isBlank()
+        ? LegacyFractionalScoringPolicy.CODE : normalize(code);
+    AssessmentScoringPolicy policy=policies.getOrDefault(selected,Map.of()).get(version);
+    if(policy==null) {
       throw new IllegalArgumentException("Unsupported assessment scoring policy version: "
-          + policy.code() + " v" + version);
+          + selected + " v" + version);
     }
     return policy;
   }
