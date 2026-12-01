@@ -20,6 +20,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from tre_source_corrections import apply_source_question_corrections
+
 try:
     import pymupdf as fitz
 except ImportError:
@@ -57,7 +59,7 @@ PAPERS = {
         "total_questions": 120,
         "duration_minutes": 120,
         "negative_marking_fraction": 0.25,
-        "exam_date": "2023-08-24",
+        "exam_date": "2023-08-26",
         "pdf_name": "BPSC_TRE1_0_COMPUTER_11_12 by csestudy247.pdf",
         "source_key": "TRE 1.0",
     },
@@ -1324,6 +1326,10 @@ def build_inventory(zip_path: Path, output_dir: Path, repo_root: Path) -> dict[s
         "papers":records,
         "publication_state":"SOURCE_INVENTORY_ONLY_NOT_READY_FOR_STUDENT_DELIVERY",
     }
+    # Resolve the reviewed correction registry from the checked-out application repository.
+    # The importer may invoke this extractor with a temporary output/repo-root directory.
+    correction_registry=Path(__file__).resolve().parents[1]/"data"/"TRE-Papres"/"question-corrections.json"
+    inventory=apply_source_question_corrections(inventory,correction_registry)
     out_path=output_dir/"tre-question-inventory.json"
     out_path.write_text(json.dumps(inventory,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
 

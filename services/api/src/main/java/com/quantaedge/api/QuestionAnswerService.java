@@ -26,9 +26,19 @@ public class QuestionAnswerService {
     }
   }
 
-  public Evaluation evaluate(String payload, Object submitted) {
+  public Evaluation evaluate(Object payload, Object submitted) {
     try {
-      JsonNode root=mapper.readTree(payload==null||payload.isBlank()?"{}":payload);
+      // Imported snapshots may store answer_payload as a JSON object; older snapshots often
+      // store the same value as an encoded JSON string. Normalize both shapes before grading.
+      String serializedPayload;
+      if (payload == null) {
+        serializedPayload = "{}";
+      } else if (payload instanceof String value) {
+        serializedPayload = value.isBlank() ? "{}" : value;
+      } else {
+        serializedPayload = mapper.writeValueAsString(payload);
+      }
+      JsonNode root=mapper.readTree(serializedPayload);
       String kind=root.path("kind").asText("");
       JsonNode expected=root.get("value");
       if(expected==null) return new Evaluation(false,null,kind);

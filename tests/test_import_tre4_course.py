@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 
@@ -574,6 +575,268 @@ class Tre4ImporterTests(unittest.TestCase):
         self.assertIn("Flyway V205 is required", importer)
         self.assertIn("Flyway V204 is required: the shared typed assessment", importer)
         self.assertNotIn('next="SUBMITTED"', offer_controller)
+
+
+    def test_final_answer_key_registry_covers_every_booklet_question_and_series(self):
+        registry = import_tre4_course.load_answer_key_registry()
+        import_tre4_course.validate_answer_key_registry(registry)
+        by_cycle = {row["cycle"]: row for row in registry["cycles"]}
+
+        expected = {
+            "TRE 1.0": (120, "A", {"84"}),
+            "TRE 2.0": (150, "A", {"104"}),
+            "TRE 3.0": (150, "E", {"52", "69"}),
+        }
+        for cycle, (count, series, deleted) in expected.items():
+            with self.subTest(cycle=cycle):
+                row = by_cycle[cycle]
+                self.assertEqual(row["booklet_series"], series)
+                self.assertEqual(len(row["answers"]), count)
+                self.assertEqual(row["adopted_as_final"], True)
+                self.assertIn("FINAL", row["answer_key_document_status"].upper())
+                self.assertEqual(
+                    {number for number, value in row["answers"].items() if value == "DELETED"},
+                    deleted,
+                )
+                self.assertTrue(row["answer_key_source_url"].startswith("https://"))
+
+        self.assertEqual(by_cycle["TRE 2.0"]["answers"]["76"], "D")
+        self.assertEqual(by_cycle["TRE 2.0"]["answers"]["94"], "D")
+        self.assertEqual(by_cycle["TRE 2.0"]["answers"]["99"], "D")
+        self.assertEqual(by_cycle["TRE 2.0"]["answers"]["118"], "D")
+        self.assertEqual(by_cycle["TRE 3.0"]["answers"]["E-4"], "D")
+        self.assertEqual(by_cycle["TRE 3.0"]["answers"]["H-9"], "C")
+        self.assertEqual(by_cycle["TRE 3.0"]["answers"]["71"], "D")
+        self.assertEqual(by_cycle["TRE 3.0"]["answers"]["91"], "E")
+
+    def test_all_adopted_final_key_values_match_the_final_series_tables(self):
+        registry = import_tre4_course.load_answer_key_registry()
+        papers = {paper["cycle"]: paper["answers"] for paper in registry["cycles"]}
+
+        def values(source):
+            return source.split()
+
+        # Transcribed from the final Series-A / Set-E tables. These assertions lock all
+        # 420 answer identities, including the explicit Deleted entries.
+        tre1 = values(
+            "A A A A B B C C C B A A A A D B B A C E A A A A C B B A C A "
+            "A C A A A C E B A C"
+        )
+        tre1 += values("C A E D B B A E A C C C D B B A A C C B")
+        tre1 += values("A C C B B B D C A A A A B D B B B A E B")
+        tre1 += values("C C A DELETED A C C A E B C A D C A B A A C B")
+        tre1 += values("B A D A E C A D C C B C D D A A A D A B")
+        self.assertEqual(len(tre1), 120)
+        self.assertEqual(
+            {str(index + 1): answer for index, answer in enumerate(tre1)},
+            papers["TRE 1.0"],
+        )
+
+        tre2 = values(
+            "B B D D A E D D A B C B A A A B C A B C D A E A A E C C B C"
+        )
+        tre2 += values(
+            "C B C B B D A A A C B B C C D A B A C A C C C A A B B B B A"
+        )
+        tre2 += values(
+            "B C C C B C C D B E A B A A A D C A B B C C B C B C C C B A"
+        )
+        tre2 += values(
+            "A A B D B A A B D B B B A DELETED E B C C C B A A A B C C A D B A"
+        )
+        tre2 += values(
+            "A B B B A C A B B B A C B C B A C C C B A B C A A B C A C B"
+        )
+        self.assertEqual(len(tre2), 150)
+        self.assertEqual(
+            {str(index + 1): answer for index, answer in enumerate(tre2)},
+            papers["TRE 2.0"],
+        )
+
+        tre3 = {}
+        for index, answer in enumerate(values("D C C D C C C E"), 1):
+            tre3[f"E-{index}"] = answer
+        for index, answer in enumerate(
+            values("C A D B C E A B B C E B D A C B E A C D B A"), 9
+        ):
+            tre3[f"H-{index}"] = answer
+        for index, answer in enumerate(
+            values(
+                "E B A E C A C B C E E C C C B B D C B A A DELETED B B "
+                "A A D B A E C B B B B D A E DELETED C"
+            ),
+            31,
+        ):
+            tre3[str(index)] = answer
+        for index, answer in enumerate(
+            values(
+                "D E D C A A A D B B A C D E E D A E C B E B E B E B C C B E "
+                "B B D C C A D C D B A B A A A B D A C C A B C C B E B B D "
+                "B D C C E B D A C A A E C B A C D A E B C"
+            ),
+            71,
+        ):
+            tre3[str(index)] = answer
+        self.assertEqual(len(tre3), 150)
+        self.assertEqual(tre3, papers["TRE 3.0"])
+
+    def test_tre1_exam_date_matches_the_final_key_and_source_booklet(self):
+        source_register = json.loads(
+            (SCRIPT.parents[1] / "data/TRE-Papres/source-register.json").read_text(encoding="utf-8")
+        )
+        tre1 = next(row for row in source_register["sources"] if row["cycle"] == "TRE 1.0")
+        extractor = SCRIPT.parents[1] / "scripts/extract_tre_source_questions.py"
+        self.assertEqual(tre1["exam_date"], "2023-08-26")
+        self.assertIn('"exam_date": "2023-08-26"', extractor.read_text(encoding="utf-8"))
+        self.assertNotIn('"exam_date": "2023-08-24"', extractor.read_text(encoding="utf-8"))
+
+    def test_final_answer_key_registry_rejects_a_wrong_booklet_series(self):
+        registry = import_tre4_course.load_answer_key_registry()
+        altered = json.loads(json.dumps(registry))
+        next(row for row in altered["cycles"] if row["cycle"] == "TRE 3.0")["booklet_series"] = "F"
+        with self.assertRaisesRegex(import_tre4_course.ImportErrorSafe, "requires 'E'"):
+            import_tre4_course.validate_answer_key_registry(altered)
+
+    def test_final_answer_key_registry_rejects_missing_question_and_unknown_value(self):
+        registry = import_tre4_course.load_answer_key_registry()
+        missing = json.loads(json.dumps(registry))
+        next(row for row in missing["cycles"] if row["cycle"] == "TRE 2.0")["answers"].pop("104")
+        with self.assertRaisesRegex(import_tre4_course.ImportErrorSafe, "does not cover the exact booklet"):
+            import_tre4_course.validate_answer_key_registry(missing)
+
+        invalid = json.loads(json.dumps(registry))
+        next(row for row in invalid["cycles"] if row["cycle"] == "TRE 1.0")["answers"]["1"] = "F"
+        with self.assertRaisesRegex(import_tre4_course.ImportErrorSafe, "invalid final-key value"):
+            import_tre4_course.validate_answer_key_registry(invalid)
+
+    def test_final_answer_key_resolution_uses_exact_source_id_not_array_position(self):
+        registry = import_tre4_course.load_answer_key_registry()
+        self.assertEqual(
+            import_tre4_course.final_answer_key_for(registry, "TRE 1.0", 84, "A")["answer"],
+            "DELETED",
+        )
+        self.assertEqual(
+            import_tre4_course.final_answer_key_for(registry, "TRE 2.0", 104, "A")["answer"],
+            "DELETED",
+        )
+        self.assertEqual(
+            import_tre4_course.final_answer_key_for(registry, "TRE 3.0", "E-4", "E")["answer"],
+            "D",
+        )
+        self.assertEqual(
+            import_tre4_course.final_answer_key_for(registry, "TRE 3.0", "H-9", "E")["answer"],
+            "C",
+        )
+        with self.assertRaisesRegex(import_tre4_course.ImportErrorSafe, "does not match final key series"):
+            import_tre4_course.final_answer_key_for(registry, "TRE 3.0", "H-9", "A")
+        with self.assertRaisesRegex(import_tre4_course.ImportErrorSafe, "has no final-key entry"):
+            import_tre4_course.final_answer_key_for(registry, "TRE 3.0", "H-31", "E")
+
+    def test_final_key_import_stores_E_as_an_authored_option_not_a_mock_skip(self):
+        key = {
+            "answer": "E",
+            "question_number": "17",
+            "cycle": "TRE 2.0",
+            "booklet_series": "A",
+            "document_title": "FINAL ANSWER KEY: Series-A",
+            "document_status": "FINAL ANSWER KEY",
+            "source_url": "https://example.test/final-key.pdf",
+            "adopted_as_final": True,
+            "note": "",
+        }
+        record = {
+            "source_question_number": 17,
+            "section_code": "COMPUTER_SCIENCE",
+            "source_variants": {
+                "en": {
+                    "prompt_i18n": "Which value is correct?",
+                    "options": [
+                        {"key": "A", "text_i18n": "First"},
+                        {"key": "E", "text_i18n": "None of the above"},
+                    ],
+                }
+            },
+        }
+        snapshot = import_tre4_course.build_question_snapshot(
+            record, "TRE 2.0", "data/TRE-Papres/sources/tre2.pdf", "a" * 64, key
+        )
+        self.assertEqual(snapshot["answer_payload"], {"kind": "OPTION", "value": "E"})
+        self.assertEqual(snapshot["answer_review_status"], "APPROVED")
+        self.assertEqual(snapshot["question_review_status"], "PENDING_HUMAN_REVIEW")
+        self.assertEqual(snapshot["explanation_review_status"], "PENDING_HUMAN_REVIEW")
+        self.assertTrue(next(option for option in snapshot["options"] if option["key"] == "E")["is_correct"])
+        self.assertFalse(next(option for option in snapshot["options"] if option["key"] == "A")["is_correct"])
+        self.assertEqual(snapshot["answer_key_status"], "FINAL")
+        self.assertEqual(snapshot["answer_key_provenance"]["booklet_series"], "A")
+        self.assertIn("EXPLANATION_REQUIRED", snapshot["review_flags"])
+
+    def test_final_deleted_question_remains_unresolved_and_never_marks_an_option_correct(self):
+        key = {
+            "answer": "DELETED",
+            "question_number": "104",
+            "cycle": "TRE 2.0",
+            "booklet_series": "A",
+            "document_title": "FINAL ANSWER KEY: Series-A",
+            "document_status": "FINAL ANSWER KEY",
+            "source_url": "https://example.test/final-key.pdf",
+            "adopted_as_final": True,
+            "note": "Question is deleted.",
+        }
+        record = {
+            "source_question_number": 104,
+            "section_code": "COMPUTER_SCIENCE",
+            "source_variants": {
+                "en": {
+                    "prompt_i18n": "Deleted question prompt.",
+                    "options": [
+                        {"key": "A", "text_i18n": "First"},
+                        {"key": "B", "text_i18n": "Second"},
+                    ],
+                }
+            },
+        }
+        snapshot = import_tre4_course.build_question_snapshot(
+            record, "TRE 2.0", "data/TRE-Papres/sources/tre2.pdf", "b" * 64, key
+        )
+        self.assertEqual(snapshot["answer_payload"], {"kind": "UNRESOLVED", "value": None})
+        self.assertEqual(snapshot["answer_key_status"], "DELETED")
+        self.assertEqual(snapshot["answer_review_status"], "PENDING_HUMAN_REVIEW")
+        self.assertEqual(snapshot["score_treatment"], "DELETED_QUESTION_POLICY_REVIEW_REQUIRED")
+        self.assertTrue(all(option["is_correct"] is False for option in snapshot["options"]))
+        self.assertIn("QUESTION_DELETED_IN_FINAL_KEY", snapshot["review_flags"])
+        self.assertIn("DELETED_QUESTION_POLICY_REVIEW_REQUIRED", snapshot["review_flags"])
+
+    def test_final_key_import_fails_when_the_key_option_is_absent_from_source_booklet(self):
+        key = {
+            "answer": "D",
+            "question_number": "71",
+            "cycle": "TRE 3.0",
+            "booklet_series": "E",
+            "document_title": "Final Answer Key, Set-E",
+            "document_status": "FINAL ANSWER KEY",
+            "source_url": "https://example.test/set-e.pdf",
+            "adopted_as_final": True,
+            "note": "",
+        }
+        record = {
+            "source_question_number": 71,
+            "section_code": "COMPUTER_SCIENCE",
+            "source_variants": {
+                "en": {
+                    "prompt_i18n": "Source question with three choices only.",
+                    "options": [
+                        {"key": "A", "text_i18n": "First"},
+                        {"key": "B", "text_i18n": "Second"},
+                        {"key": "C", "text_i18n": "Third"},
+                    ],
+                }
+            },
+        }
+        with self.assertRaisesRegex(import_tre4_course.ImportErrorSafe, "does not exist in the extracted booklet"):
+            import_tre4_course.build_question_snapshot(
+                record, "TRE 3.0", "data/TRE-Papres/sources/tre3.pdf", "c" * 64, key
+            )
+
 
 
 

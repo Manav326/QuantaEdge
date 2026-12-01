@@ -25,7 +25,9 @@ The three papers have the following inventory:
 - General Studies and Computer Science are scored; qualifying-language questions are stored but excluded from the aggregate scored result.
 - Shared passages/stimuli stay on their child question snapshots with a stable group ID.
 
-No official answer key or explanation is guessed. Questions are imported with unresolved answer payloads and `PENDING_HUMAN_REVIEW` statuses. Import success is not content approval and does not make tests visible to learners.
+The adopted final-key mapping is stored in `data/TRE-Papres/answer-keys.json`. QuantaEdge uses the final Series-A/Set-E answers for this PYQ series and preserves each document's title, published status, source URL, booklet series and exact question number. The mapping is exact-ID based, not positional: TRE 1.0 Series A covers questions 1–120; TRE 2.0 Series A covers 1–150; TRE 3.0 Set E preserves E-1..E-8, H-9..H-30 and 31–150. The registry records deleted questions explicitly (TRE 1.0 Q84, TRE 2.0 Q104, TRE 3.0 GS Q52 and Q69).
+  
+For non-deleted questions, the answer payload and correct option are imported from the adopted final key and the answer-review status is marked approved with key provenance. The question wording remains `PENDING_HUMAN_REVIEW`; explanations remain `PENDING_HUMAN_REVIEW` until a concise, simple explanation is written from the actual question and options. The importer never invents an explanation from an answer letter. Deleted questions keep an unresolved answer and are flagged for an explicit scoring-policy decision; they are not assigned a guessed option or silently included as ordinary questions. Import success does not publish a test or make it visible to learners.
 
 ## Inspect and import
 
@@ -75,7 +77,7 @@ The dry-run JSON reports the course type, delivery mode, hierarchy, each pack co
 | Object | Import-time state | Permitted next step | What must not happen |
 |---|---|---|---|
 | Course record | `ACTIVE` (the structural course record is addressable; this is not release publication) | Remains the course identity used by the assessment catalogue and release workflow | Do not interpret course-record `ACTIVE` as published Marketplace content |
-| Question snapshots | `question_review_status=PENDING_HUMAN_REVIEW` and `answer_review_status=PENDING_HUMAN_REVIEW`; answer payload is `UNRESOLVED` | The imported-question review action uses `PENDING_HUMAN_REVIEW`, `APPROVED` or `REJECTED`; approval requires an authoritative answer and explanation | Import does not approve question wording or infer an answer |
+| Question snapshots | Question wording `PENDING_HUMAN_REVIEW`; non-deleted answer `APPROVED` from the adopted final key with provenance; explanation `PENDING_HUMAN_REVIEW`; deleted key rows remain unresolved | Review exact question, options, Hindi reconstruction and a clear explanation; confirm the explicit scoring treatment of deleted questions | Do not infer an answer or explanation, change a final-key source mapping, or publish unresolved/deleted items |
 | Assessment/test | `DRAFT` | Use the assessment review/publish workflow; publish only after every question and answer has passed its gates | Import must not set assessment `PUBLISHED` |
 | Test pack | `DRAFT` | The API advances it to `PUBLISHED` only when every included assessment is published | Import must not set pack `PUBLISHED` |
 | Course release | `DRAFT` | Institution Operations submission, or the importer's explicit `--submit-for-review` after the canonical database readiness gate passes, advances an existing draft to `IN_QUALITY_REVIEW`; HRMS then decides `QUALITY_APPROVED`/`REJECTED`, and origin approval advances a quality-approved release to `SHAREABLE` | Default import never submits; the gated flag cannot approve, share, or publish a Marketplace offer |
@@ -85,8 +87,8 @@ The dry-run JSON reports the course type, delivery mode, hierarchy, each pack co
 
 ### Operator sequence
 
-1. **Import:** run the dry-run, then apply. New questions, assessments, packs and release stay in draft/review-pending states.
-2. **Review and publish tests:** review every question, option and authoritative answer; publish each assessment through the supported assessment lifecycle. Confirm the related pack becomes `PUBLISHED` only through the server gate.
+1. **Import:** run the dry-run, then apply. Final-key answers are attached with provenance; questions, explanations, deleted-question treatment, assessments, packs and release remain gated.
+2. **Review and publish tests:** verify every question/option and Hindi reconstruction, prepare a crisp explanation for each non-deleted answer, explicitly decide the void/deleted scoring policy, then publish through the supported assessment lifecycle. Confirm the related pack becomes `PUBLISHED` only through the server gate.
 3. **Submit release:** use Institution Operations → Course Releases, or re-run the importer with `--apply --submit-for-review` for an existing `DRAFT` release. The script/server validate test publication/readiness and move it to `IN_QUALITY_REVIEW`. A first import always commits `DRAFT` first; the first run cannot also submit it.
 4. **HRMS quality review:** HRMS reviews the frozen submitted fingerprint and either rejects it or advances it to `QUALITY_APPROVED`.
 5. **Origin approval:** the QuantaEdge source-institution approver reviews the quality-approved release and advances it to `SHAREABLE`. Rejection/withdrawal are terminal for that release; edits require a new release/version through the supported workflow.

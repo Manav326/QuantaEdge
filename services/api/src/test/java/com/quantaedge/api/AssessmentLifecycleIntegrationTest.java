@@ -85,7 +85,7 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals("RELEASED", submitted.get("status"));
     assertEquals(true, submitted.get("resultReleased"));
     List<Map<String,Object>> releasedQuestions=(List<Map<String,Object>>)submitted.get("questions");
-    assertEquals("Option B is correct.", releasedQuestions.getFirst().get("explanation"),
+    assertEquals("The keyed answer is B.", releasedQuestions.getFirst().get("explanation"),
         "Question explanations should be returned for the released answer-review flow.");
 
     Map<String,Object> savedAnswer = jdbc.queryForMap("""
@@ -96,7 +96,7 @@ class AssessmentLifecycleIntegrationTest {
       """, attemptId);
     assertEquals("AUTO_GRADED", savedAnswer.get("answer_status"));
     assertEquals(true, savedAnswer.get("is_correct"));
-    assertEquals(new BigDecimal("1.00"), new BigDecimal(savedAnswer.get("awarded_marks").toString()));
+    assertEquals(0, new BigDecimal(savedAnswer.get("awarded_marks").toString()).compareTo(BigDecimal.ONE));
 
     List<Map<String,Object>> afterSubmit = (List<Map<String,Object>>) controller
         .studentAssessmentCatalog(null, fixture.courseId(), "hi", 24, 0, fixture.student(), fixture.tenant()).get("items");
@@ -316,7 +316,174 @@ class AssessmentLifecycleIntegrationTest {
     Map<String,Object> retry=controller.submitIncorrectPracticeAnswer(attemptId,fixture.courseId(),
         Map.of("attemptQuestionId",questionId,"answer","B"),fixture.student(),fixture.tenant());
     assertEquals(true,retry.get("last_correct"));
-    assertEquals(new BigDecimal("0.00"),new BigDecimal(String.valueOf(reopened.get("final_score"))));
+    assertEquals(0,new BigDecimal(String.valueOf(reopened.get("final_score"))).compareTo(BigDecimal.ZERO));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void bpscTreMockScoresOneThirdAndKeepsLanguageAndMeritResultsSeparate() {
+    Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    List<Map<String,Object>> questions=(List<Map<String,Object>>)started.get("questions");
+    assertEquals(150,questions.size(),"The fixture must reproduce the notification's complete 150-question paper.");
+    assertEquals("BPSC_TRE_4_2026",started.get("scoring_policy_code"));
+    assertTrue(questions.stream().allMatch(q->!q.containsKey("correctAnswer")&&!q.containsKey("answerKey")&&!q.containsKey("explanation")),
+        "The correct answer and explanation must not leak during an active mock.");
+    assertTrue(questions.stream().allMatch(q->((List<Map<String,Object>>)q.get("options")).stream()
+        .noneMatch(option->option.containsKey("is_correct"))),
+        "Option correctness must be hidden while the mock is active.");
+    assertTrue(((List<Map<String,Object>>)questions.getFirst().get("options")).stream()
+        .anyMatch(option->"E".equals(option.get("key"))),
+        "BPSC's explicit Not Attempted response must be visible as option E.");
+    assertEquals(9000,jdbc.queryForObject("""
+        select extract(epoch from (deadline_at-started_at))::integer
+        from student_assessment_attempt where id=?
+        """,Integer.class,attemptId),"The stored timer must be 150 minutes.");
+    Map<String,Object> resumed=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
+    assertEquals(attemptId,((Number)resumed.get("attempt_id")).longValue(),
+        "Resume must continue the same immutable attempt.");
+    assertEquals("BPSC_TRE_4_2026",resumed.get("scoring_policy_code"));
+
+    // The scoring policy is copied into the attempt snapshot at start; subsequent attempt reads use that frozen copy.
+    assertEquals("BPSC_TRE_4_2026",jdbc.queryForObject(
+        "select assessment_snapshot->>'scoringPolicyCode' from student_assessment_attempt where id=?",
+        String.class,attemptId));
+
+    List<Map<String,Object>> answers=new java.util.ArrayList<>();
+    for(Map<String,Object> question:questions) {
+      int number=((Number)question.get("id")).intValue();
+      String response;
+      if(number<=10) response="A";                   // 10 correct language answers
+      else if(number<=12) response="B";              // two wrong language answers: -2/3
+      else if(number==13) response="";                // one blank language answer: -1/3
+      else if(number<=30) response="E";              // 17 deliberate skips: no penalty
+      else if(number<=33) response="B";              // three wrong GS answers: -1
+      else if(number==71) response="";                // one blank CS answer: -1/3
+      else if(number==72) response="E";              // one deliberate CS skip: no penalty
+      else response="A";
+      answers.add(Map.of("attemptQuestionId",question.get("attemptQuestionId"),"answer",response));
+    }
+    Map<String,Object> saved=controller.saveAnswers(attemptId,fixture.courseId(),
+        Map.of("answers",answers),fixture.student(),fixture.tenant());
+    assertEquals(150,saved.get("savedCount"));
+
+    Map<String,Object> result=controller.submitAttempt(attemptId,fixture.courseId(),Map.of(),
+        fixture.student(),fixture.tenant());
+    assertEquals("RELEASED",result.get("status"));
+    assertEquals(new BigDecimal("113.67"),new BigDecimal(String.valueOf(result.get("final_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(new BigDecimal("1.33"),new BigDecimal(String.valueOf(result.get("penalty_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(new BigDecimal("1.333333333333"),
+        jdbc.queryForObject("select penalty_score from student_assessment_attempt where id=?",BigDecimal.class,attemptId)
+            .setScale(12,java.math.RoundingMode.HALF_UP),
+        "The aggregate penalty must retain one-third precision in PostgreSQL; only the UI rounds it.");
+    assertEquals(new BigDecimal("120.00"),new BigDecimal(String.valueOf(result.get("merit_max_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(new BigDecimal("113.67"),new BigDecimal(String.valueOf(result.get("merit_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(true,result.get("language_qualifies"),
+        "Exactly 9 net marks out of 30 must satisfy the inclusive 30% language threshold.");
+    assertEquals(new BigDecimal("9.00"),new BigDecimal(String.valueOf(result.get("language_qualifying_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(new BigDecimal("9"),new BigDecimal(String.valueOf(result.get("language_minimum_score"))));
+    assertEquals("BPSC_TRE_4_2026",result.get("scoring_policy_code"));
+    assertFalse(result.containsKey("category_passed"),
+        "The service must not infer a candidate's category or declare a category result without that verified profile.");
+
+    Map<String,Object> history=controller.studentResults("hi",fixture.courseId(),25,0,
+        fixture.student(),fixture.tenant());
+    Map<String,Object> historyItem=((List<Map<String,Object>>)history.get("items")).getFirst();
+    assertEquals(0,new BigDecimal(String.valueOf(historyItem.get("max_score"))).compareTo(new BigDecimal("120")),
+        "The result history must use the 120-mark merit denominator, not the 150-mark paper total.");
+    assertEquals("BPSC_TRE_4_2026",historyItem.get("scoring_policy_code"));
+    List<Map<String,Object>> historyAttempts=(List<Map<String,Object>>)historyItem.get("attempts");
+    assertEquals(0,new BigDecimal(String.valueOf(historyAttempts.getFirst().get("max_score"))).compareTo(new BigDecimal("120")));
+
+    List<Map<String,Object>> scored=(List<Map<String,Object>>)result.get("section_results");
+    Map<String,Object> gs=scored.stream().filter(s->"GENERAL_STUDIES".equals(s.get("section_code"))).findFirst().orElseThrow();
+    Map<String,Object> cs=scored.stream().filter(s->"COMPUTER_SCIENCE".equals(s.get("section_code"))).findFirst().orElseThrow();
+    assertEquals(new BigDecimal("36.00"),new BigDecimal(String.valueOf(gs.get("net_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(3,((Number)gs.get("incorrect_count")).intValue());
+    assertEquals(new BigDecimal("77.67"),new BigDecimal(String.valueOf(cs.get("net_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    Map<String,Object> language=((List<Map<String,Object>>)result.get("qualifying_sections")).getFirst();
+    assertEquals(new BigDecimal("9.00"),new BigDecimal(String.valueOf(language.get("net_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(2,((Number)language.get("incorrect_count")).intValue());
+    assertEquals(1,((Number)language.get("blank_count")).intValue());
+    assertEquals(17,((Number)language.get("not_attempted_count")).intValue());
+    assertEquals(1,((Number)cs.get("blank_count")).intValue());
+    assertEquals(1,((Number)cs.get("not_attempted_count")).intValue());
+    assertEquals(1,((Number)cs.get("unanswered_count")).intValue());
+
+    List<Map<String,Object>> reviewQuestions=(List<Map<String,Object>>)result.get("questions");
+    Map<String,Object> explicitSkip=reviewQuestions.stream()
+        .filter(q->"E".equals(q.get("answer"))).findFirst().orElseThrow();
+    assertEquals(true,explicitSkip.get("isNotAttempted"));
+    assertEquals(false,explicitSkip.get("isBlank"));
+    assertEquals(new BigDecimal("0.000000000000"),
+        new BigDecimal(String.valueOf(explicitSkip.get("penaltyMarks"))));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void bpscTreAllBlankResponsesApplyNegativeMarksAndPersistANegativeNetResult() {
+    Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    List<Map<String,Object>> questions=(List<Map<String,Object>>)started.get("questions");
+    List<Map<String,Object>> answers=new java.util.ArrayList<>();
+    for(Map<String,Object> question:questions) {
+      answers.add(Map.of("attemptQuestionId",question.get("attemptQuestionId"),"answer",""));
+    }
+    controller.saveAnswers(attemptId,fixture.courseId(),Map.of("answers",answers),fixture.student(),fixture.tenant());
+
+    Map<String,Object> result=controller.submitAttempt(attemptId,fixture.courseId(),Map.of(),
+        fixture.student(),fixture.tenant());
+    assertEquals("RELEASED",result.get("status"));
+    assertEquals(new BigDecimal("-40.00"),
+        new BigDecimal(String.valueOf(result.get("final_score"))).setScale(2,java.math.RoundingMode.HALF_UP),
+        "A 120-mark merit paper left entirely blank must score -40, not be floored at zero.");
+    assertEquals(new BigDecimal("40.00"),
+        new BigDecimal(String.valueOf(result.get("penalty_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(new BigDecimal("-10.00"),
+        new BigDecimal(String.valueOf(result.get("language_qualifying_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(false,result.get("language_qualifies"));
+    assertEquals(new BigDecimal("-40.00"),jdbc.queryForObject(
+        "select final_score from student_assessment_attempt where id=?",BigDecimal.class,attemptId)
+        .setScale(2,java.math.RoundingMode.HALF_UP),
+        "The database must store, reload and return a negative BPSC score.");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void legacyPaperTreatsOptionEAsTheAuthoredAnswerRatherThanTheBpscSkip() {
+    Fixture fixture=fixture("COMPLETED",false,"K12",false,true);
+    String snapshot="""
+      {
+        "id": 1,
+        "question_type": "MCQ",
+        "prompt": "Select the authored E option.",
+        "explanation": "E is the correct authored option.",
+        "answer_payload": "{\\"kind\\":\\"OPTION\\",\\"value\\":\\"E\\"}",
+        "options": [
+          {"option_key":"A","key":"A","label":"Choice A","is_correct":false},
+          {"option_key":"E","key":"E","label":"None of the above","is_correct":true}
+        ]
+      }
+      """;
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
+    List<Map<String,Object>> questions=(List<Map<String,Object>>)started.get("questions");
+    assertEquals(2,((List<?>)questions.getFirst().get("options")).size(),
+        "Legacy papers must not receive a synthetic Not Attempted option.");
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    long questionId=((Number)questions.getFirst().get("attemptQuestionId")).longValue();
+    controller.saveAnswer(attemptId,questionId,fixture.courseId(),Map.of("answer","E"),
+        fixture.student(),fixture.tenant());
+    Map<String,Object> result=controller.submitAttempt(attemptId,fixture.courseId(),Map.of(),
+        fixture.student(),fixture.tenant());
+    assertEquals(true,((List<Map<String,Object>>)result.get("questions")).getFirst().get("isCorrect"));
+    assertEquals(0,new BigDecimal(String.valueOf(result.get("final_score"))).compareTo(BigDecimal.ONE));
+    assertEquals(0,new BigDecimal(String.valueOf(result.get("penalty_score"))).compareTo(BigDecimal.ZERO));
   }
 
   @Test
@@ -373,6 +540,14 @@ class AssessmentLifecycleIntegrationTest {
   private Fixture fixture(String progressStatus,boolean offlineEnabled) { return fixture(progressStatus,offlineEnabled,"K12"); }
 
   private Fixture fixture(String progressStatus,boolean offlineEnabled,String courseType) {
+    return fixture(progressStatus,offlineEnabled,courseType,false);
+  }
+
+  private Fixture fixture(String progressStatus,boolean offlineEnabled,String courseType,boolean bpscTre) {
+    return fixture(progressStatus,offlineEnabled,courseType,bpscTre,false);
+  }
+
+  private Fixture fixture(String progressStatus,boolean offlineEnabled,String courseType,boolean bpscTre,boolean legacyOptionE) {
     String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     String classCode = "E2E" + suffix;
     Long classId = jdbc.queryForObject("""
@@ -447,33 +622,74 @@ class AssessmentLifecycleIntegrationTest {
       insert into assessment(
         title,description,course_id,subject_id,chapter_id,lesson_id,duration_minutes,max_attempts,status,
         assessment_type,is_generated,is_current,generation_version,published_at,offline_enabled)
-      values('Assessment lifecycle test','CI fixture',?,?,?,?,15,2,'PUBLISHED',
+      values('Assessment lifecycle test','CI fixture',?,?,?,?,?,2,'PUBLISHED',
         ?,?,true,1,now(),?) returning id
       """, Long.class, courseId, subjectlessAssessment ? null : subjectId,
       subjectlessAssessment ? null : chapterId,
       offlineEnabled || subjectlessAssessment ? null : lessonId,
+      bpscTre ? 150 : 15,
       offlineEnabled || subjectlessAssessment ? "ADMIN_CREATED" : "TOPIC_END",
       !offlineEnabled && !subjectlessAssessment, offlineEnabled);
-    String snapshot = """
-      {
-        "id": 1,
-        "question_type": "MCQ",
-        "topic": "Algorithms",
-        "topic_tags": ["Algorithms"],
-        "subtopic_tags": ["Sorting"],
-        "prompt": "Which option is correct?",
-        "explanation": "Option B is correct.",
-        "answer_payload": "{\\"kind\\":\\"OPTION\\",\\"value\\":\\"B\\"}",
-        "options": [
-          {"option_key":"A","text":"Option A","is_correct":false},
-          {"option_key":"B","label":"Option B","is_correct":true}
-        ]
+    if(bpscTre) jdbc.update("""
+      update assessment
+      set scoring_policy_code='BPSC_TRE_4_2026',scoring_policy_version=1,
+          negative_marking_fraction=0.3333
+      where id=?
+      """,assessmentId);
+    if(bpscTre) {
+      for(int number=1;number<=150;number++) {
+        String section=number<=30?"LANGUAGE_QUALIFYING":number<=70?"GENERAL_STUDIES":"COMPUTER_SCIENCE";
+        String policy="LANGUAGE_QUALIFYING".equals(section)?"QUALIFYING_ONLY":"SCORED";
+        String sectionName="LANGUAGE_QUALIFYING".equals(section)?"Language":
+            "GENERAL_STUDIES".equals(section)?"General Studies":"Computer Science";
+        String snapshot="""
+          {
+            "id": %d,
+            "question_type": "MCQ",
+            "section_code": "%s",
+            "section_result_policy": "%s",
+            "section_name": "%s",
+            "topic": "TRE integration",
+            "prompt": "BPSC integration question %d",
+            "explanation": "Option A is correct.",
+            "answer_payload": "{\\"kind\\":\\"OPTION\\",\\"value\\":\\"A\\"}",
+            "options": [
+              {"option_key":"A","key":"A","text":"Option A","is_correct":true},
+              {"option_key":"B","key":"B","text":"Option B","is_correct":false},
+              {"option_key":"C","key":"C","text":"Option C","is_correct":false},
+              {"option_key":"D","key":"D","text":"Option D","is_correct":false}
+            ]
+          }
+          """.formatted(number,section,policy,sectionName,number);
+        jdbc.update("""
+          insert into assessment_question(assessment_id,source_question_id,sequence_no,max_marks,question_snapshot)
+          values(?,null,?,1,?::jsonb)
+          """,assessmentId,number,snapshot);
       }
-      """;
-    jdbc.update("""
-      insert into assessment_question(assessment_id,source_question_id,sequence_no,max_marks,question_snapshot)
-      values(?,null,1,1,?::jsonb)
-      """, assessmentId, snapshot);
+    } else {
+      String legacyCorrectKey=legacyOptionE?"E":"B";
+      String legacyCorrectLabel=legacyOptionE?"None of the above":"Option B";
+      String snapshot = """
+        {
+          "id": 1,
+          "question_type": "MCQ",
+          "topic": "Algorithms",
+          "topic_tags": ["Algorithms"],
+          "subtopic_tags": ["Sorting"],
+          "prompt": "Which option is correct?",
+          "explanation": "The keyed answer is %s.",
+          "answer_payload": "{\\"kind\\":\\"OPTION\\",\\"value\\":\\"%s\\"}",
+          "options": [
+            {"option_key":"A","text":"Option A","is_correct":false},
+            {"option_key":"%s","label":"%s","is_correct":true}
+          ]
+        }
+        """.formatted(legacyCorrectKey,legacyCorrectKey,legacyCorrectKey,legacyCorrectLabel);
+      jdbc.update("""
+        insert into assessment_question(assessment_id,source_question_id,sequence_no,max_marks,question_snapshot)
+        values(?,null,1,1,?::jsonb)
+        """, assessmentId, snapshot);
+    }
     // Use explicit reviewer and source-owner identities: SHAREABLE releases must carry
     // both quality-review and source-origin approval evidence under the production constraints.
     Long reviewerStaffId = jdbc.queryForObject("""

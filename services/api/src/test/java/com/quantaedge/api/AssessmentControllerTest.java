@@ -20,6 +20,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.quantaedge.api.scoring.AssessmentScoringPolicyResolver;
+import com.quantaedge.api.scoring.BpscTre2026ScoringPolicy;
+import com.quantaedge.api.scoring.LegacyFractionalScoringPolicy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,7 +51,9 @@ class AssessmentControllerTest {
   @BeforeEach
   void setUp() {
     controller = new AssessmentController(
-        jdbc, authorization, questionHistory, answerService, staffAudit, new ObjectMapper(), assessmentCatalog);
+        jdbc, authorization, questionHistory, answerService, staffAudit, new ObjectMapper(), assessmentCatalog,
+        new AssessmentScoringPolicyResolver(List.of(
+            new LegacyFractionalScoringPolicy(), new BpscTre2026ScoringPolicy())));
     // Existing controller tests exercise assessment eligibility/ownership independently of expiry.
     // Explicitly allow course access by default; access-denial scenarios stub this predicate false.
     lenient().when(jdbc.queryForObject(
