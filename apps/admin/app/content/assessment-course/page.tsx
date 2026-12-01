@@ -67,6 +67,7 @@ const EXAMPLE_PACKAGE = {
   configuration: {
     duration_minutes: 60,
     marks_per_question: 1,
+    scoring_policy_code: 'LEGACY_FRACTIONAL',
     negative_marking_fraction: 0,
     unanswered_mark: 0,
     max_attempts: 1
@@ -233,7 +234,16 @@ export default function AssessmentCourseStudioPage() {
           : area === 'configuration' && ['marks_per_question', 'negative_marking_fraction', 'unanswered_mark'].includes(key)
             ? (value.trim() ? Number(value) : value)
             : value;
-        pkg[rootKey] = { ...target, [key]: parsed };
+        const next = { ...target, [key]: parsed };
+        if (area === 'configuration' && key === 'scoring_policy_code'
+            && value === 'BPSC_TRE_4_2026') {
+          // Apply notification-mandated defaults; server validation remains authoritative.
+          next.duration_minutes = 150;
+          next.marks_per_question = 1;
+          next.negative_marking_fraction = 0.3333;
+          next.unanswered_mark = 0;
+        }
+        pkg[rootKey] = next;
       }
     });
   }
@@ -635,6 +645,15 @@ export default function AssessmentCourseStudioPage() {
                           </select>
                         </div>
                         <div>
+                          <label htmlFor={'scoring-profile-' + index}>Scoring profile</label>
+                          <select id={'scoring-profile-' + index}
+                            value={String(config.scoring_policy_code || 'LEGACY_FRACTIONAL')}
+                            onChange={event => updatePackageField(index, 'configuration', 'scoring_policy_code', event.target.value)}>
+                            <option value="LEGACY_FRACTIONAL">QuantaEdge standard / सामान्य</option>
+                            <option value="BPSC_TRE_4_2026">BPSC TRE-4.0 · Class 11–12 Computer Science</option>
+                          </select>
+                        </div>
+                        <div>
                           <label htmlFor={'duration-' + index}>Duration (minutes)</label>
                           <input id={'duration-' + index} type="number" min={1} max={240} value={String(config.duration_minutes ?? '')} onChange={event => updatePackageField(index, 'configuration', 'duration_minutes', event.target.value)} placeholder="120" />
                         </div>
@@ -655,6 +674,9 @@ export default function AssessmentCourseStudioPage() {
                           <input id={'attempts-' + index} type="number" min={1} max={10} value={String(config.max_attempts ?? '')} onChange={event => updatePackageField(index, 'configuration', 'max_attempts', event.target.value)} placeholder="1" />
                         </div>
                       </div>
+                      {config.scoring_policy_code === 'BPSC_TRE_4_2026' && <p role="note" style={{ margin: '8px 0 0', color: 'var(--admin-muted, #5b6472)' }}>
+                        BPSC profile locks the paper to 150 minutes, 150 one-mark MCQs, 30 Language qualifying questions (30%), 40 General Studies and 80 Computer Science. Source options must be A–D; option E (Not Attempted) is supplied by the student attempt screen. Completely blank responses receive the one-third deduction. Every source answer and explanation remains subject to human review before release.
+                      </p>}
                       {((!Array.isArray(pkg.sections) || !pkg.sections.length || !Array.isArray(pkg.questions) || !pkg.questions.length) || entry.editorOpen) && <section style={{ marginTop: 16, padding: 14, border: '1px solid var(--admin-border, #d8dce5)', borderRadius: 10 }}>
                         <h4>{missingQuestionContent(entry) ? 'Complete missing sections or questions' : 'Section and question editor'}</h4>
                         {!entry.questionEditorOpen && currentQuestions(pkg).length > 0 && <button className="button button-dark" type="button" onClick={() => setPackages(current => current.map((row, rowIndex) => rowIndex === index ? { ...row, editorOpen: true, questionEditorOpen: true, validation: undefined, validatedSignature: undefined } : row))}>Edit existing question rows</button>}
