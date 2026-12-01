@@ -1012,16 +1012,18 @@ export default function TestsClient(){
           </section>}
           {released&&attempt.scoring_policy_code==='BPSC_TRE_4_2026'&&Array.isArray(attempt.category_minimums)&&attempt.category_minimums.length>0&&<section className={styles.resultDetails}>
             <div className={styles.resultDetailsHeading}>
-              <h3>{t('BPSC category minimum qualifying percentages','BPSC श्रेणीवार न्यूनतम अर्हता प्रतिशत')}</h3>
-              <p>{t('These are notification percentages only. Your category-specific eligibility is not inferred here.','ये केवल अधिसूचना में दिए प्रतिशत हैं। यहाँ आपकी श्रेणी के आधार पर पात्रता का अनुमान नहीं लगाया गया है।')}</p>
+              <h3>{t('BPSC category minimum qualifying scores','BPSC श्रेणीवार न्यूनतम अर्हता अंक')}</h3>
+              <p>{t('Part I Language is qualifying only. These category thresholds apply to the 120-mark merit score from General Studies + Computer Science.','भाग-I भाषा केवल अर्हकारी है। ये श्रेणीवार सीमाएँ सामान्य अध्ययन + कंप्यूटर विज्ञान के 120 अंकों के मेरिट स्कोर पर लागू होती हैं।')}</p>
             </div>
             <div className={styles.resultScoreGrid}>
               {attempt.category_minimums.map(item=><article className={styles.resultMetric} key={item.category_code}>
                 <strong>{Number(item.minimum_percent).toLocaleString(undefined,{maximumFractionDigits:1})}%</strong>
                 <span>{item.label}</span>
+                <small>{t('Minimum','न्यूनतम')}: {Number(item.minimum_marks).toLocaleString(undefined,{maximumFractionDigits:2})} / {Number(item.denominator_marks).toLocaleString(undefined,{maximumFractionDigits:0})} {t('merit marks','मेरिट अंक')}</small>
               </article>)}
             </div>
             {attempt.category_minimums_basis_note&&<small>{attempt.category_minimums_basis_note}</small>}
+            {attempt.category_minimums.some(item=>item.domicile_note)&&<small>{t('The 32% women/Divyang concession is conditional on Bihar domicile. Do not treat this as your personal cutoff until your category and domicile are confirmed.','महिला/दिव्यांग अभ्यर्थियों के लिए 32% की छूट बिहार के मूल निवासी होने पर निर्भर है। श्रेणी और निवास की पुष्टि से पहले इसे अपना व्यक्तिगत कटऑफ न मानें।')}</small>}
           </section>}
           {released&&Array.isArray(attempt.practice_only_sections)&&attempt.practice_only_sections.length>0&&<section className={styles.resultDetails}>
             <div className={styles.resultDetailsHeading}>
