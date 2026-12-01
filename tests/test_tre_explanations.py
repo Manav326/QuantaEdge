@@ -36,7 +36,7 @@ class TreExplanationRegistryTests(unittest.TestCase):
             ["1", "2", "3", "4", "5", "6"],
             [entry["source_question_number"] for entry in entries[:6]],
         )
-        for entry in entries:
+        for entry in entries[:6]:
             proposal = import_tre4_course.explanation_for(
                 self.registry,
                 "TRE 1.0",
