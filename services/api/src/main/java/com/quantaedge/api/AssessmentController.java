@@ -715,6 +715,23 @@ public class AssessmentController {
     List<String> issues=new ArrayList<>((List<String>)target.get("issues"));
     Map<String,Object> pkg=stringMap(body.get("package"));
     issues.addAll(validatePortablePackage(pkg));
+    String selectedPolicyCode=LegacyFractionalScoringPolicy.CODE;
+    if(pkg!=null) {
+      Map<String,Object> config=stringMapOrEmpty(pkg.get("configuration"));
+      selectedPolicyCode=String.valueOf(config.getOrDefault("scoring_policy_code",LegacyFractionalScoringPolicy.CODE));
+      if(issues.isEmpty()) {
+        try {
+          AssessmentScoringPolicy selectedPolicy=scoringPolicyResolver.resolve(selectedPolicyCode);
+          List<?> rawQuestions=(List<?>)pkg.get("questions");
+          List<Map<String,Object>> policyQuestions=new ArrayList<>();
+          for(Object rawQuestion:rawQuestions) policyQuestions.add(stringMap(rawQuestion));
+          selectedPolicy.validateAssessment(policyQuestions,
+              integer(config.get("duration_minutes"),"Duration",1,240));
+        } catch(IllegalArgumentException ex) {
+          issues.add("$.package.configuration.scoring_policy_code: "+ex.getMessage());
+        }
+      }
+    }
     Map<String,Object> result=new LinkedHashMap<>();
     result.put("valid",issues.isEmpty());
     result.put("issues",issues);
@@ -727,6 +744,7 @@ public class AssessmentController {
     result.put("sectionCount",pkg!=null&&pkg.get("sections") instanceof List<?> ss?ss.size():0);
     result.put("title",pkg==null?"":String.valueOf(pkg.getOrDefault("title","")));
     result.put("assessmentType",pkg==null?"":String.valueOf(pkg.getOrDefault("assessment_type","")));
+    result.put("scoringPolicyCode",selectedPolicyCode);
     Map<String,Object> config=pkg==null?Map.of():stringMapOrEmpty(pkg.get("configuration"));
     result.put("durationMinutes",config.getOrDefault("duration_minutes",0));
     result.put("maxAttempts",config.getOrDefault("max_attempts",1));
