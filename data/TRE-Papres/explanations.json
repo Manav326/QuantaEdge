@@ -1,0 +1,109 @@
+{
+  "schema": "quantaedge.bpsc-pyq-explanations.v1",
+  "registry_version": 1,
+  "note": "Concise bilingual explanation proposals. Every entry is linked to its exact booklet question, source PDF hash and adopted final-key answer. PROPOSED_PENDING_HUMAN_REVIEW is not an approval or publication status.",
+  "entries": [
+    {
+      "cycle": "TRE 1.0",
+      "booklet_series": "A",
+      "source_question_number": "1",
+      "source_pdf_sha256": "dbe1ad2dec6ba8625911e2044361a6a5233b8fd80f39dd51e3fe1de38d7052b4",
+      "final_key_answer": "A",
+      "solution_mode": "STEPWISE",
+      "explanation": {
+        "en": "A three-digit number has 9 choices for the hundreds digit (1–9), 10 choices for the tens digit, and 2 choices for the last digit (0 or 5). Therefore, 9 × 10 × 2 = 180.",
+        "hi": "तीन अंकों की संख्या के सैकड़े वाले अंक के 9 विकल्प (1–9), दहाई के अंक के 10 विकल्प और अंतिम अंक के 2 विकल्प (0 या 5) हैं। इसलिए कुल संख्याएँ 9 × 10 × 2 = 180 हैं।"
+      },
+      "source_pages": {
+        "en": 2,
+        "hi": 3
+      },
+      "status": "PROPOSED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "cycle": "TRE 1.0",
+      "booklet_series": "A",
+      "source_question_number": "2",
+      "source_pdf_sha256": "dbe1ad2dec6ba8625911e2044361a6a5233b8fd80f39dd51e3fe1de38d7052b4",
+      "final_key_answer": "A",
+      "solution_mode": "STEPWISE",
+      "explanation": {
+        "en": "Rewrite the factors as 3/2 × 4/3 × 5/4 × … × 121/120. The middle terms cancel, leaving 121/2 = 60.5.",
+        "hi": "गुणनफल को 3/2 × 4/3 × 5/4 × … × 121/120 लिखें। बीच के पद कट जाते हैं और 121/2 = 60.5 बचता है।"
+      },
+      "source_pages": {
+        "en": 2,
+        "hi": 3
+      },
+      "status": "PROPOSED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "cycle": "TRE 1.0",
+      "booklet_series": "A",
+      "source_question_number": "3",
+      "source_pdf_sha256": "dbe1ad2dec6ba8625911e2044361a6a5233b8fd80f39dd51e3fe1de38d7052b4",
+      "final_key_answer": "A",
+      "solution_mode": "STEPWISE",
+      "explanation": {
+        "en": "Time for the first 120 km = 120/90 hours = 1 hour 20 minutes. The remaining distance is 80 km, which takes 80/40 = 2 hours. Total time = 3 hours 20 minutes.",
+        "hi": "पहले 120 किमी की यात्रा का समय = 120/90 घंटे = 1 घंटा 20 मिनट। शेष दूरी 80 किमी है; 40 किमी/घंटा की गति से इसमें 2 घंटे लगेंगे। कुल समय 3 घंटे 20 मिनट है।"
+      },
+      "source_pages": {
+        "en": 2,
+        "hi": 3
+      },
+      "status": "PROPOSED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "cycle": "TRE 1.0",
+      "booklet_series": "A",
+      "source_question_number": "4",
+      "source_pdf_sha256": "dbe1ad2dec6ba8625911e2044361a6a5233b8fd80f39dd51e3fe1de38d7052b4",
+      "final_key_answer": "A",
+      "solution_mode": "STEPWISE",
+      "explanation": {
+        "en": "Assume the selling price is ₹100. A 10% loss on selling price is ₹10, so the cost price is ₹110. Loss as a percentage of cost price = (10/110) × 100 = 9 1/11%.",
+        "hi": "मान लें विक्रय मूल्य ₹100 है। विक्रय मूल्य पर 10% हानि यानी ₹10 की हानि हुई, इसलिए लागत मूल्य ₹110 होगा। लागत मूल्य पर हानि प्रतिशत = (10/110) × 100 = 9 1/11%।"
+      },
+      "source_pages": {
+        "en": 2,
+        "hi": 3
+      },
+      "status": "PROPOSED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "cycle": "TRE 1.0",
+      "booklet_series": "A",
+      "source_question_number": "5",
+      "source_pdf_sha256": "dbe1ad2dec6ba8625911e2044361a6a5233b8fd80f39dd51e3fe1de38d7052b4",
+      "final_key_answer": "B",
+      "solution_mode": "DIRECT",
+      "explanation": {
+        "en": "The same starting quantity is used for each day, so compare the fractions directly: 2/5 = 0.40, 3/4 = 0.75 and 9/16 = 0.5625. The largest fraction is 3/4, so the most pizzas were delivered on Day 2.",
+        "hi": "हर दिन शुरुआत में पिज़्ज़ा की संख्या समान है, इसलिए भिन्नों की तुलना करें: 2/5 = 0.40, 3/4 = 0.75 और 9/16 = 0.5625। सबसे बड़ा भाग 3/4 है, इसलिए दूसरे दिन सबसे अधिक पिज़्ज़ा दिए गए।"
+      },
+      "source_pages": {
+        "en": 2,
+        "hi": 3
+      },
+      "status": "PROPOSED_PENDING_HUMAN_REVIEW"
+    },
+    {
+      "cycle": "TRE 1.0",
+      "booklet_series": "A",
+      "source_question_number": "6",
+      "source_pdf_sha256": "dbe1ad2dec6ba8625911e2044361a6a5233b8fd80f39dd51e3fe1de38d7052b4",
+      "final_key_answer": "B",
+      "solution_mode": "STEPWISE",
+      "explanation": {
+        "en": "At ₹4.50 per running metre, ₹810 buys 810/4.50 = 180 metres of carpet. Its area is 180 × 0.75 = 135 m². Room breadth = 135/18 = 7.5 m.",
+        "hi": "₹4.50 प्रति रनिंग मीटर की दर से ₹810 में 810/4.50 = 180 मीटर कालीन मिलेगा। इसका क्षेत्रफल 180 × 0.75 = 135 वर्ग मीटर है। कमरे की चौड़ाई = 135/18 = 7.5 मीटर।"
+      },
+      "source_pages": {
+        "en": 2,
+        "hi": 3
+      },
+      "status": "PROPOSED_PENDING_HUMAN_REVIEW"
+    }
+  ]
+}
