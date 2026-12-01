@@ -2771,8 +2771,9 @@ public class AssessmentController {
     if(negativeFraction.signum()<0||negativeFraction.compareTo(BigDecimal.ONE)>0) {
       throw new IllegalStateException("Stored assessment negative-marking fraction is outside [0,1].");
     }
-    AssessmentScoringPolicy scoringPolicy=resolveScoringPolicy(String.valueOf(
-        attemptSnapshot.getOrDefault("scoringPolicyCode",LegacyFractionalScoringPolicy.CODE)));
+    AssessmentScoringPolicy scoringPolicy=resolveScoringPolicy(
+         String.valueOf(attemptSnapshot.getOrDefault("scoringPolicyCode",LegacyFractionalScoringPolicy.CODE)),
+         attemptSnapshot.getOrDefault("scoringPolicyVersion",1));
     BigDecimal autoScore = BigDecimal.ZERO;
     BigDecimal penaltyScore = BigDecimal.ZERO;
     boolean needsReview = false;
@@ -3080,8 +3081,9 @@ public class AssessmentController {
     // This is assessment configuration, not answer-key data, so it is safe to expose on active attempts.
     attempt.put("negative_marking_fraction",
         assessmentSnapshot.getOrDefault("negativeMarkingFraction", BigDecimal.ZERO));
-    AssessmentScoringPolicy scoringPolicy=resolveScoringPolicy(String.valueOf(
-        assessmentSnapshot.getOrDefault("scoringPolicyCode",LegacyFractionalScoringPolicy.CODE)));
+    AssessmentScoringPolicy scoringPolicy=resolveScoringPolicy(
+         String.valueOf(assessmentSnapshot.getOrDefault("scoringPolicyCode",LegacyFractionalScoringPolicy.CODE)),
+         assessmentSnapshot.getOrDefault("scoringPolicyVersion",1));
     attempt.put("scoring_policy_code",scoringPolicy.code());
     attempt.put("scoring_policy_version",assessmentSnapshot.getOrDefault("scoringPolicyVersion",scoringPolicy.version()));
     if(!assessmentSnapshot.isEmpty()){
@@ -3560,6 +3562,18 @@ public class AssessmentController {
 
   private AssessmentScoringPolicy resolveScoringPolicy(String code) {
     try { return scoringPolicyResolver.resolve(code); }
+    catch(IllegalArgumentException ex) { throw badRequest(ex.getMessage()); }
+  }
+
+  private AssessmentScoringPolicy resolveScoringPolicy(String code,Object rawVersion) {
+    final int version;
+    try {
+      version=rawVersion instanceof Number number
+          ? number.intValue() : Integer.parseInt(String.valueOf(rawVersion));
+    } catch(RuntimeException ex) {
+      throw badRequest("Stored assessment scoring-policy version is invalid.");
+    }
+    try { return scoringPolicyResolver.resolve(code,version); }
     catch(IllegalArgumentException ex) { throw badRequest(ex.getMessage()); }
   }
 
