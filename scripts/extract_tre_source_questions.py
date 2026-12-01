@@ -57,7 +57,7 @@ PAPERS = {
         "total_questions": 120,
         "duration_minutes": 120,
         "negative_marking_fraction": 0.25,
-        "exam_date": "2023-08-24",
+        "exam_date": "2023-08-26",
         "pdf_name": "BPSC_TRE1_0_COMPUTER_11_12 by csestudy247.pdf",
         "source_key": "TRE 1.0",
     },
