@@ -374,6 +374,10 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals("RELEASED",result.get("status"));
     assertEquals(new BigDecimal("113.67"),new BigDecimal(String.valueOf(result.get("final_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
     assertEquals(new BigDecimal("1.33"),new BigDecimal(String.valueOf(result.get("penalty_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(new BigDecimal("1.333333333333"),
+        jdbc.queryForObject("select penalty_score from student_assessment_attempt where id=?",BigDecimal.class,attemptId)
+            .setScale(12,java.math.RoundingMode.HALF_UP),
+        "The aggregate penalty must retain one-third precision in PostgreSQL; only the UI rounds it.");
     assertEquals(new BigDecimal("120.00"),new BigDecimal(String.valueOf(result.get("merit_max_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
     assertEquals(new BigDecimal("113.67"),new BigDecimal(String.valueOf(result.get("merit_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
     assertEquals(true,result.get("language_qualifies"),
