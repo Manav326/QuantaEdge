@@ -32,6 +32,7 @@ DEFAULT_ARCHIVE = REPO_ROOT / "data" / "TRE-4_PYQ.zip"
 DEFAULT_REGISTER = REPO_ROOT / "data" / "TRE-Papres" / "source-register.json"
 DEFAULT_ANSWER_KEYS = REPO_ROOT / "data" / "TRE-Papres" / "answer-keys.json"
 DEFAULT_SOURCE_CORRECTIONS = REPO_ROOT / "data" / "TRE-Papres" / "question-corrections.json"
+DEFAULT_EXPLANATIONS = REPO_ROOT / "data" / "TRE-Papres" / "explanations.json"
 EXPECTED_ANSWER_KEY_SERIES = {"TRE 1.0": "A", "TRE 2.0": "A", "TRE 3.0": "E"}
 EXPECTED_ANSWER_KEY_IDENTITIES = {
     "TRE 1.0": {str(number) for number in range(1, 121)},
@@ -143,6 +144,81 @@ def load_answer_key_registry(path: Path | str = DEFAULT_ANSWER_KEYS) -> dict[str
         raise ImportErrorSafe(f"Could not read the final answer-key registry at {key_path}: {exc}") from exc
     validate_answer_key_registry(registry)
     return registry
+
+
+def load_explanation_registry(path: Path | str = DEFAULT_EXPLANATIONS) -> tuple[dict[str, Any], str]:
+    """Load concise bilingual solution proposals with source/key binding and review state."""
+    explanation_path = Path(path)
+    try:
+        raw = explanation_path.read_bytes()
+        registry = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ImportErrorSafe(f"Could not read the PYQ explanation registry at {explanation_path}: {exc}") from exc
+    if not isinstance(registry, dict) or registry.get("schema") != "quantaedge.bpsc-pyq-explanations.v1":
+        raise ImportErrorSafe("Unsupported BPSC PYQ explanation registry schema.")
+    entries = registry.get("entries")
+    if not isinstance(entries, list):
+        raise ImportErrorSafe("BPSC PYQ explanation registry must contain an entries list.")
+    seen: set[tuple[str, str, str]] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ImportErrorSafe("Each PYQ explanation entry must be an object.")
+        cycle = str(entry.get("cycle") or "").strip()
+        series = str(entry.get("booklet_series") or "").strip().upper()
+        question_number = str(entry.get("source_question_number") or "").strip()
+        identity = (cycle, series, question_number)
+        if cycle not in EXPECTED_ANSWER_KEY_SERIES or series != EXPECTED_ANSWER_KEY_SERIES[cycle] or not question_number:
+            raise ImportErrorSafe(f"PYQ explanation has an unsupported source identity: {identity!r}.")
+        if identity in seen:
+            raise ImportErrorSafe(f"Duplicate PYQ explanation for {cycle}/{series}/{question_number}.")
+        seen.add(identity)
+        source_hash = str(entry.get("source_pdf_sha256") or "").lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", source_hash):
+            raise ImportErrorSafe(f"{cycle} question {question_number} explanation is missing a source PDF SHA-256.")
+        answer = str(entry.get("final_key_answer") or "").strip().upper()
+        if answer not in {"A", "B", "C", "D", "E"}:
+            raise ImportErrorSafe(f"{cycle} question {question_number} explanation has an invalid final-key answer.")
+        if entry.get("status") != "PROPOSED_PENDING_HUMAN_REVIEW":
+            raise ImportErrorSafe(f"{cycle} question {question_number} explanation must remain review-pending.")
+        if entry.get("solution_mode") not in {"DIRECT", "STEPWISE"}:
+            raise ImportErrorSafe(f"{cycle} question {question_number} explanation has an invalid solution_mode.")
+        texts = entry.get("explanation")
+        if not isinstance(texts, dict) or not all(str(texts.get(lang) or "").strip() for lang in ("en", "hi")):
+            raise ImportErrorSafe(f"{cycle} question {question_number} explanation must contain English and Hindi.")
+        pages = entry.get("source_pages")
+        if not isinstance(pages, dict) or any(not isinstance(pages.get(lang), int) or pages[lang] < 1 for lang in ("en", "hi")):
+            raise ImportErrorSafe(f"{cycle} question {question_number} explanation must retain English and Hindi source pages.")
+    return registry, hashlib.sha256(raw).hexdigest()
+
+
+def explanation_for(
+    registry: dict[str, Any],
+    cycle: str,
+    source_question_number: Any,
+    source_pdf_sha256: str,
+    answer_key: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Return a proposal only when source hash, booklet series and final-key letter all match."""
+    series = str(answer_key.get("booklet_series") or "").strip().upper()
+    question_number = str(source_question_number).strip()
+    matches = [
+        entry for entry in registry.get("entries", [])
+        if entry.get("cycle") == cycle
+        and str(entry.get("booklet_series") or "").strip().upper() == series
+        and str(entry.get("source_question_number") or "").strip() == question_number
+    ]
+    if len(matches) > 1:
+        raise ImportErrorSafe(f"Multiple explanation proposals match {cycle}/{series}/{question_number}.")
+    if not matches:
+        return None
+    entry = matches[0]
+    if str(entry.get("source_pdf_sha256") or "").lower() != str(source_pdf_sha256 or "").lower():
+        raise ImportErrorSafe(f"{cycle} question {question_number} explanation belongs to a different source PDF.")
+    if str(entry.get("final_key_answer") or "").upper() != str(answer_key.get("answer") or "").upper():
+        raise ImportErrorSafe(f"{cycle} question {question_number} explanation does not match the adopted final key.")
+    if answer_key.get("adopted_as_final") is not True or str(answer_key.get("answer") or "").upper() == "DELETED":
+        raise ImportErrorSafe(f"{cycle} question {question_number} cannot receive an explanation for a deleted/unadopted key.")
+    return entry
 
 
 def final_answer_key_for(
@@ -355,6 +431,7 @@ def build_question_snapshot(
     pdf_path: str,
     pdf_sha256: str,
     answer_key: dict[str, Any] | None = None,
+    explanation_proposal: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Convert one source inventory row to the assessment engine's frozen snapshot contract."""
     en = localized_variant(record, "en")
@@ -451,6 +528,24 @@ def build_question_snapshot(
         "source_notes": "Source wording extracted from the supplied booklet; explanation requires concise content review.",
         "source_correction": record.get("source_correction"),
     }
+
+    if explanation_proposal is not None:
+        explanation_text = explanation_proposal["explanation"]
+        snapshot["explanation_i18n"] = {
+            "en": norm_text(explanation_text["en"]),
+            "hi": norm_text(explanation_text["hi"]),
+        }
+        snapshot["explanation"] = snapshot["explanation_i18n"]["en"]
+        snapshot["explanation_solution_mode"] = explanation_proposal["solution_mode"]
+        snapshot["explanation_review_status"] = "PENDING_HUMAN_REVIEW"
+        snapshot["explanation_provenance"] = {
+            "registry_schema": "quantaedge.bpsc-pyq-explanations.v1",
+            "status": "PROPOSED_PENDING_HUMAN_REVIEW",
+            "source_pdf_sha256": explanation_proposal["source_pdf_sha256"],
+            "source_pages": explanation_proposal["source_pages"],
+            "final_key_answer": explanation_proposal["final_key_answer"],
+            "source_question_number": explanation_proposal["source_question_number"],
+        }
 
     if answer_key is not None:
         key_value = str(answer_key.get("answer") or "").strip().upper()
@@ -577,18 +672,25 @@ def build_paper_plan(cycle: str, record: dict[str, Any], register: dict[str, Any
     answer_key_registry = load_answer_key_registry()
     answer_key_registry_sha256 = hashlib.sha256(DEFAULT_ANSWER_KEYS.read_bytes()).hexdigest()
     _, source_corrections_sha256 = load_source_corrections(DEFAULT_SOURCE_CORRECTIONS)
+    explanation_registry, explanation_registry_sha256 = load_explanation_registry(DEFAULT_EXPLANATIONS)
     key_paper = next(item for item in answer_key_registry["cycles"] if item["cycle"] == cycle)
     snapshots = []
     for question in questions:
         key_entry = final_answer_key_for(
             answer_key_registry, cycle, question.get("source_question_number"), booklet_series
         )
-        snapshots.append(build_question_snapshot(question, cycle, pdf_path, source_hash, key_entry))
+        proposal = explanation_for(
+            explanation_registry, cycle, question.get("source_question_number"), source_hash, key_entry
+        )
+        snapshots.append(build_question_snapshot(
+            question, cycle, pdf_path, source_hash, key_entry, proposal
+        ))
     answered_count = sum(snapshot.get("answer_key_status") == "FINAL" for snapshot in snapshots)
     deleted_count = sum(snapshot.get("answer_key_status") == "DELETED" for snapshot in snapshots)
     explanation_pending_count = sum(
         snapshot.get("explanation_review_status") == "PENDING_HUMAN_REVIEW" for snapshot in snapshots
     )
+    explanation_proposed_count = sum("explanation_provenance" in snapshot for snapshot in snapshots)
     package_body = {
         "schema": "quantaedge.tre-db-import.v1",
         "package_id": PACKAGE_IDS[cycle],
@@ -600,6 +702,7 @@ def build_paper_plan(cycle: str, record: dict[str, Any], register: dict[str, Any
         "source_file_sha256": source_hash,
         "answer_key_registry_sha256": answer_key_registry_sha256,
         "source_corrections_sha256": source_corrections_sha256,
+        "explanation_registry_sha256": explanation_registry_sha256,
         "answer_key_document_title": key_paper["answer_key_document_title"],
         "answer_key_source_url": key_paper["answer_key_source_url"],
         "booklet_series": booklet_series,
@@ -625,12 +728,14 @@ def build_paper_plan(cycle: str, record: dict[str, Any], register: dict[str, Any
         "source_file_sha256": source_hash,
         "answer_key_registry_sha256": answer_key_registry_sha256,
         "source_corrections_sha256": source_corrections_sha256,
+        "explanation_registry_sha256": explanation_registry_sha256,
         "answer_key_document_title": key_paper["answer_key_document_title"],
         "answer_key_source_url": key_paper["answer_key_source_url"],
         "booklet_series": booklet_series,
         "answer_key_imported_count": answered_count,
         "deleted_question_count": deleted_count,
         "explanation_pending_count": explanation_pending_count,
+        "explanation_proposed_count": explanation_proposed_count,
         "package_sha256": sha256_json(package_body),
         "question_snapshots": snapshots,
         "section_counts": record.get("extraction_summary", {}).get("section_counts", {}),
