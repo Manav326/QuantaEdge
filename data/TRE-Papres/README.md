@@ -17,7 +17,9 @@ This folder is the durable home for the TRE 1.0, TRE 2.0 and TRE 3.0 source regi
 - `answer-keys.json` is the adopted final-key registry for the supplied booklet series: TRE 1.0 Series A (120), TRE 2.0 Series A (150), and TRE 3.0 Set E (150).
 - Key coverage is complete by source identity, not array position. The deleted items are TRE 1.0 Q84, TRE 2.0 Q104 and TRE 3.0 General Studies Q52 and Q69. TRE 3.0 language IDs E-1 through E-8 and H-9 through H-30 are preserved.
 - Each keyed answer carries its final-key document title, published status, source URL, booklet series and question number. The key value E remains an ordinary historical answer option; it is not the synthetic BPSC TRE-4 mock skip control.
-- Question wording, Hindi reconstruction and concise explanations remain separate review gates. Deleted questions stay unresolved until their scoring treatment is explicitly approved. A green extraction workflow does not mean the paper is ready for students.
+- `question-corrections.json` records page-verified, source-hash-guarded repairs for TRE 1.0 GS Q2, Q4 and Q25. Q4/Q25 had a stem/option alignment defect in extraction; all repairs remain human-review pending.
+- `explanations.json` currently contains six concise bilingual proposals for TRE 1.0 GS Q1–Q6. They are matched to the exact final-key letter and source PDF hash, but remain `PROPOSED_PENDING_HUMAN_REVIEW`. The other 414 source identities do not yet have explanation proposals; deleted questions stay unresolved until their scoring treatment is explicitly approved.
+- Question wording, Hindi reconstruction and concise explanations remain separate review gates. A green extraction workflow does not mean the paper is ready for students.
 
 ## Review and release safety
 
