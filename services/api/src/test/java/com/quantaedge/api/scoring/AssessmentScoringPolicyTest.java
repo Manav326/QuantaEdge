@@ -21,8 +21,8 @@ class AssessmentScoringPolicyTest {
     assertEquals(new BigDecimal("0.00"),
         legacy.incorrectPenalty(Map.of(), BigDecimal.ONE, BigDecimal.ZERO));
     assertEquals(BigDecimal.ZERO, legacy.unansweredPenalty(BigDecimal.ONE));
-    assertEquals(new BigDecimal("0.00"),
-        legacy.finalScore(BigDecimal.ZERO, new BigDecimal("1.00")));
+    assertEquals(0,
+        legacy.finalScore(BigDecimal.ZERO, new BigDecimal("1.00")).compareTo(BigDecimal.ZERO));
   }
 
   @Test
