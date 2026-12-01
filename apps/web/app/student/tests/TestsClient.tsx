@@ -51,7 +51,7 @@ type Attempt = {
   merit_score?:number|string|null;merit_max_score?:number|string|null;
   language_qualifying_score?:number|string;language_qualifying_max_score?:number|string;
   language_minimum_score?:number|string;language_minimum_percent?:number|string;language_qualifies?:boolean;
-  category_minimums?:Array<{category_code:string;label:string;minimum_percent:number|string}>;
+  category_minimums?:Array<{category_code:string;label:string;minimum_percent:number|string;minimum_marks?:number|string;denominator_marks?:number|string;domicile_note?:string}>;
   category_minimums_basis_note?:string;result_policy_note?:string;
   section_results?:SectionResult[];qualifying_sections?:SectionResult[];practice_only_sections?:SectionResult[];
 };
@@ -587,8 +587,9 @@ export default function TestsClient(){
   const released=attempt?.status==='RELEASED';
   const submitted=Boolean(attempt&&attempt.status!=='IN_PROGRESS');
   const answeredCount=attempt?.questions?.filter(q=>!isEmpty(responses[q.attemptQuestionId]??q.answer)).length||0;
-  const resultScore=Number(attempt?.final_score??attempt?.auto_score??0);
-  const resultMax=Number(attempt?.max_score??0);
+  const isBpscTre=attempt?.scoring_policy_code==='BPSC_TRE_4_2026';
+  const resultScore=Number(isBpscTre?(attempt?.merit_score??attempt?.final_score??attempt?.auto_score??0):(attempt?.final_score??attempt?.auto_score??0));
+  const resultMax=Number(isBpscTre?(attempt?.merit_max_score??120):(attempt?.max_score??0));
   const resultPercent=resultMax>0?Math.round(resultScore/resultMax*100):0;
   const scoredQuestions=attempt?.questions?.filter(q=>
     q.section_result_policy ? q.section_result_policy==='SCORED' :
@@ -953,10 +954,10 @@ export default function TestsClient(){
           </div>
           <div className={styles.resultScoreGrid}>
             <article className={styles.resultScorePrimary}>
-              <small>{translateUi(locale, 'legacy.web.your.score.67516f44')}</small>
+              <small>{isBpscTre?t('Merit score','मेरिट स्कोर'):translateUi(locale, 'legacy.web.your.score.67516f44')}</small>
               <strong>{resultScore} <span>/ {resultMax}</span></strong>
               <div className={styles.resultScoreProgress}><i style={{width:Math.min(100,Math.max(0,resultPercent))+'%'}}/></div>
-              <b>{resultPercent}%</b><p>{translateUi(locale, 'legacy.web.overall.score.bddc06dc')}</p>
+              <b>{resultPercent}%</b><p>{isBpscTre?t('Merit percentage · Language is shown separately','मेरिट प्रतिशत · भाषा का अंक अलग दिखाया गया है'):translateUi(locale, 'legacy.web.overall.score.bddc06dc')}</p>
             </article>
             <article className={styles.resultMetric}><strong>{correctCount}</strong><span>{t(translateUi(locale, 'legacy.web.correct.d01db0a2'),'सही')}</span></article>
             <article className={styles.resultMetric}><strong>{incorrectCount}</strong><span>{translateUi(locale, 'legacy.web.incorrect.c7d63751')}</span></article>
