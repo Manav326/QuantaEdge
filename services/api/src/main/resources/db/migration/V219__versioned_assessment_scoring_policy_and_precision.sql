@@ -21,7 +21,7 @@ ALTER TABLE student_assessment_attempt
   DROP CONSTRAINT IF EXISTS student_assessment_attempt_final_score_check;
 
 -- Also remove any database-renamed equivalent that still constrains final_score >= 0.
-DO $
+DO $migration$
 DECLARE constraint_name text;
 BEGIN
   FOR constraint_name IN
@@ -33,7 +33,7 @@ BEGIN
   LOOP
     EXECUTE format('ALTER TABLE student_assessment_attempt DROP CONSTRAINT %I', constraint_name);
   END LOOP;
-END $;
+END $migration$;
 
 COMMENT ON COLUMN assessment.scoring_policy_code IS
   'Named immutable scoring strategy selected for new attempts; LEGACY_FRACTIONAL preserves prior behavior.';
