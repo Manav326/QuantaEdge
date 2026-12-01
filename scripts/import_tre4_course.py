@@ -449,6 +449,7 @@ def build_question_snapshot(
         "content_language_policy": record.get("content_language_policy", "BILINGUAL_SOURCE_VARIANTS"),
         "review_flags": record.get("review_flags") or [],
         "source_notes": "Source wording extracted from the supplied booklet; explanation requires concise content review.",
+        "source_correction": record.get("source_correction"),
     }
 
     if answer_key is not None:
