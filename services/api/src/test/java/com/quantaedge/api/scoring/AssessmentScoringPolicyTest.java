@@ -256,14 +256,25 @@ class AssessmentScoringPolicyTest {
   }
 
   @Test
-  void resolverKeepsLegacyAsTheDefaultAndRejectsUnknownProfiles() {
+  void resolverKeepsLegacyAsTheDefaultAndResolvesTheExactFrozenPolicyVersion() {
+    AssessmentScoringPolicy bpscV2 = new AssessmentScoringPolicy() {
+      @Override public String code() { return BpscTre2026ScoringPolicy.CODE; }
+      @Override public int version() { return 2; }
+      @Override public boolean isExplicitNotAttempted(Object response) { return false; }
+      @Override public BigDecimal incorrectPenalty(Map<String,Object> question,BigDecimal marks,BigDecimal fraction) { return BigDecimal.ZERO; }
+      @Override public BigDecimal unansweredPenalty(BigDecimal marks) { return BigDecimal.ZERO; }
+      @Override public BigDecimal finalScore(BigDecimal earned,BigDecimal penalty) { return earned.subtract(penalty); }
+    };
     AssessmentScoringPolicyResolver resolver =
-        new AssessmentScoringPolicyResolver(List.of(legacy, bpsc));
+        new AssessmentScoringPolicyResolver(List.of(legacy, bpsc, bpscV2));
     assertEquals(LegacyFractionalScoringPolicy.CODE, resolver.resolve(null).code());
-    assertEquals(BpscTre2026ScoringPolicy.CODE, resolver.resolve("bpsc_tre_4_2026").code());
-    assertEquals(1,resolver.resolve("bpsc_tre_4_2026",1).version());
-    assertThrows(IllegalArgumentException.class, () -> resolver.resolve("bpsc_tre_4_2026",2),
-        "An attempt pinned to an unavailable policy version must fail closed, not be rescored with the current version.");
+    assertEquals(2,resolver.resolve("bpsc_tre_4_2026").version(),
+        "New assessments should use the newest registered version.");
+    assertEquals(1,resolver.resolve("bpsc_tre_4_2026",1).version(),
+        "Existing attempts must continue using their pinned version.");
+    assertEquals(2,resolver.resolve("bpsc_tre_4_2026",2).version());
+    assertThrows(IllegalArgumentException.class, () -> resolver.resolve("bpsc_tre_4_2026",3),
+        "An unavailable pinned version must fail closed, not silently use another version.");
     assertThrows(IllegalArgumentException.class, () -> resolver.resolve("UNKNOWN"));
   }
 
