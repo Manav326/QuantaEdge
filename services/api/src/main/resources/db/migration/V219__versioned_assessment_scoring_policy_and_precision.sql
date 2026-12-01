@@ -17,7 +17,11 @@ ALTER TABLE student_assessment_attempt
 
 -- A notification profile may produce a net score below zero. Legacy policies still apply their
 -- historical zero floor in application code; the durable result column must not reject BPSC maths.
-DO $$
+ALTER TABLE student_assessment_attempt
+  DROP CONSTRAINT IF EXISTS student_assessment_attempt_final_score_check;
+
+-- Also remove any database-renamed equivalent that still constrains final_score >= 0.
+DO $
 DECLARE constraint_name text;
 BEGIN
   FOR constraint_name IN
@@ -25,11 +29,11 @@ BEGIN
     FROM pg_constraint
     WHERE conrelid = 'student_assessment_attempt'::regclass
       AND contype = 'c'
-      AND pg_get_constraintdef(oid) ILIKE '%final_score%>=%0%'
+      AND pg_get_constraintdef(oid) ~* 'final_score[[:space:]]*>=[[:space:]]*'
   LOOP
     EXECUTE format('ALTER TABLE student_assessment_attempt DROP CONSTRAINT %I', constraint_name);
   END LOOP;
-END $$;
+END $;
 
 COMMENT ON COLUMN assessment.scoring_policy_code IS
   'Named immutable scoring strategy selected for new attempts; LEGACY_FRACTIONAL preserves prior behavior.';
