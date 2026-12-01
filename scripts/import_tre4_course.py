@@ -28,6 +28,17 @@ from urllib.parse import urlparse
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ARCHIVE = REPO_ROOT / "data" / "TRE-4_PYQ.zip"
 DEFAULT_REGISTER = REPO_ROOT / "data" / "TRE-Papres" / "source-register.json"
+DEFAULT_ANSWER_KEYS = REPO_ROOT / "data" / "TRE-Papres" / "answer-keys.json"
+EXPECTED_ANSWER_KEY_SERIES = {"TRE 1.0": "A", "TRE 2.0": "A", "TRE 3.0": "E"}
+EXPECTED_ANSWER_KEY_IDENTITIES = {
+    "TRE 1.0": {str(number) for number in range(1, 121)},
+    "TRE 2.0": {str(number) for number in range(1, 151)},
+    "TRE 3.0": (
+        {f"E-{number}" for number in range(1, 9)}
+        | {f"H-{number}" for number in range(9, 31)}
+        | {str(number) for number in range(31, 151)}
+    ),
+}
 COURSE_VERSION = "BPSC-TRE-CS-PYQ-SERIES"
 COURSE_CODE_SUFFIX = "BPSC_TRE_CS_PYQ_SERIES"
 COURSE_TITLE = "BPSC TRE Computer Science — Previous-Year Practice Series"
@@ -63,6 +74,105 @@ SECTION_POLICY = {
     "COMPUTER_SCIENCE": "SCORED",
     "LANGUAGE_QUALIFYING": "QUALIFYING_ONLY",
 }
+
+
+
+def validate_answer_key_registry(registry: dict[str, Any]) -> None:
+    """Fail closed unless final keys cover the exact supplied booklet identities and series."""
+    if not isinstance(registry, dict) or registry.get("schema") != "quantaedge.bpsc-final-answer-keys.v1":
+        raise ImportErrorSafe("Answer-key registry schema is missing or unsupported.")
+    cycles = registry.get("cycles")
+    if not isinstance(cycles, list):
+        raise ImportErrorSafe("Answer-key registry must contain a cycles list.")
+    by_cycle: dict[str, dict[str, Any]] = {}
+    for paper in cycles:
+        if not isinstance(paper, dict):
+            raise ImportErrorSafe("Answer-key registry cycle entry must be an object.")
+        cycle = str(paper.get("cycle") or "").strip()
+        if cycle not in EXPECTED_ANSWER_KEY_IDENTITIES:
+            raise ImportErrorSafe(f"Unexpected answer-key cycle: {cycle!r}.")
+        if cycle in by_cycle:
+            raise ImportErrorSafe(f"Answer-key registry contains duplicate cycle {cycle}.")
+        if paper.get("adopted_as_final") is not True:
+            raise ImportErrorSafe(f"{cycle} answer key has not been adopted as final.")
+        if "FINAL" not in str(paper.get("answer_key_document_status") or "").upper():
+            raise ImportErrorSafe(f"{cycle} answer-key source is not identified as a final key.")
+        expected_series = EXPECTED_ANSWER_KEY_SERIES[cycle]
+        actual_series = str(paper.get("booklet_series") or "").strip().upper()
+        if actual_series != expected_series:
+            raise ImportErrorSafe(
+                f"{cycle} answer key is for booklet series {actual_series!r}; "
+                f"the supplied source contract requires {expected_series!r}."
+            )
+        answers = paper.get("answers")
+        if not isinstance(answers, dict):
+            raise ImportErrorSafe(f"{cycle} answer-key map must be an object.")
+        actual = {str(question_number) for question_number in answers}
+        expected = EXPECTED_ANSWER_KEY_IDENTITIES[cycle]
+        if actual != expected:
+            missing = sorted(expected - actual)
+            extra = sorted(actual - expected)
+            raise ImportErrorSafe(
+                f"{cycle} final answer key does not cover the exact booklet identities; "
+                f"missing={missing[:12]}, extra={extra[:12]}."
+            )
+        for question_number, answer in answers.items():
+            if str(answer).upper() not in {"A", "B", "C", "D", "E", "DELETED"}:
+                raise ImportErrorSafe(
+                    f"{cycle} question {question_number} has invalid final-key value {answer!r}."
+                )
+        source_url = str(paper.get("answer_key_source_url") or "").strip()
+        parsed = urlparse(source_url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ImportErrorSafe(f"{cycle} final answer key is missing its source URL.")
+        by_cycle[cycle] = paper
+    missing_cycles = sorted(set(EXPECTED_ANSWER_KEY_IDENTITIES) - set(by_cycle))
+    if missing_cycles:
+        raise ImportErrorSafe(f"Answer-key registry is missing cycles: {missing_cycles}.")
+
+
+def load_answer_key_registry(path: Path | str = DEFAULT_ANSWER_KEYS) -> dict[str, Any]:
+    """Load and validate the immutable, provenance-bearing final BPSC answer-key register."""
+    key_path = Path(path)
+    try:
+        registry = json.loads(key_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ImportErrorSafe(f"Could not read the final answer-key registry at {key_path}: {exc}") from exc
+    validate_answer_key_registry(registry)
+    return registry
+
+
+def final_answer_key_for(
+    registry: dict[str, Any], cycle: str, source_question_number: Any, booklet_series: str
+) -> dict[str, Any]:
+    """Resolve a key only when cycle, source question identity and booklet series all match."""
+    validate_answer_key_registry(registry)
+    matches = [paper for paper in registry["cycles"] if paper.get("cycle") == cycle]
+    if len(matches) != 1:
+        raise ImportErrorSafe(f"Expected exactly one final answer-key source for {cycle}; found {len(matches)}.")
+    paper = matches[0]
+    if str(booklet_series or "").strip().upper() != str(paper["booklet_series"]).upper():
+        raise ImportErrorSafe(
+            f"{cycle} source booklet series {booklet_series!r} does not match final key series "
+            f"{paper['booklet_series']!r}; refusing positional or cross-series answer mapping."
+        )
+    question_number = str(source_question_number).strip()
+    if question_number not in paper["answers"]:
+        raise ImportErrorSafe(
+            f"{cycle} question identity {question_number!r} has no final-key entry; no answer was guessed."
+        )
+    answer = str(paper["answers"][question_number]).upper()
+    return {
+        "answer": answer,
+        "question_number": question_number,
+        "cycle": cycle,
+        "booklet_series": paper["booklet_series"],
+        "document_title": paper["answer_key_document_title"],
+        "document_status": paper["answer_key_document_status"],
+        "source_url": paper["answer_key_source_url"],
+        "adopted_as_final": bool(paper["adopted_as_final"]),
+        "note": str((paper.get("notes") or {}).get(question_number) or ""),
+    }
 
 
 class ImportErrorSafe(RuntimeError):
@@ -236,7 +346,13 @@ def variant_options(variant: dict[str, Any] | None) -> dict[str, dict[str, Any]]
     return result
 
 
-def build_question_snapshot(record: dict[str, Any], cycle: str, pdf_path: str, pdf_sha256: str) -> dict[str, Any]:
+def build_question_snapshot(
+    record: dict[str, Any],
+    cycle: str,
+    pdf_path: str,
+    pdf_sha256: str,
+    answer_key: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Convert one source inventory row to the assessment engine's frozen snapshot contract."""
     en = localized_variant(record, "en")
     hi = localized_variant(record, "hi")
@@ -302,6 +418,7 @@ def build_question_snapshot(record: dict[str, Any], cycle: str, pdf_path: str, p
         "options": options,
         "answer_payload": {"kind": "UNRESOLVED", "value": None},
         "explanation": "",
+        "explanation_review_status": "PENDING_HUMAN_REVIEW",
         "marks": 1,
         "section_code": section_code,
         "section_name_i18n": {
@@ -328,8 +445,59 @@ def build_question_snapshot(record: dict[str, Any], cycle: str, pdf_path: str, p
         "native_language_only": bool(record.get("native_language_only", False)),
         "content_language_policy": record.get("content_language_policy", "BILINGUAL_SOURCE_VARIANTS"),
         "review_flags": record.get("review_flags") or [],
-        "source_notes": "Source extraction only. No answer key or explanation was inferred by this importer.",
+        "source_notes": "Source wording extracted from the supplied booklet; explanation requires concise content review.",
     }
+
+    if answer_key is not None:
+        key_value = str(answer_key.get("answer") or "").strip().upper()
+        key_provenance = {
+            "cycle": answer_key.get("cycle"),
+            "booklet_series": answer_key.get("booklet_series"),
+            "document_title": answer_key.get("document_title"),
+            "document_status": answer_key.get("document_status"),
+            "source_url": answer_key.get("source_url"),
+            "adopted_as_final": answer_key.get("adopted_as_final") is True,
+            "source_question_number": answer_key.get("question_number"),
+        }
+        if key_provenance["adopted_as_final"] is not True:
+            raise ImportErrorSafe(f"{cycle} question {source_number} key is not adopted as final.")
+        snapshot["answer_key_provenance"] = key_provenance
+        snapshot["answer_key_value"] = key_value
+        snapshot["answer_key_status"] = "FINAL" if key_value != "DELETED" else "DELETED"
+        if key_value in {"A", "B", "C", "D", "E"}:
+            if key_value not in option_keys:
+                raise ImportErrorSafe(
+                    f"{cycle} question {source_number} final key is option {key_value}, "
+                    f"but that option does not exist in the extracted booklet; refusing to remap."
+                )
+            for option in options:
+                option["is_correct"] = str(option.get("key") or "").upper() == key_value
+            snapshot["answer_payload"] = {"kind": "OPTION", "value": key_value}
+            snapshot["answer_review_status"] = "APPROVED"
+            snapshot["source_notes"] = (
+                f"Answer {key_value} imported from the adopted final BPSC answer-key document. "
+                "A concise explanation must still be written from the source question and all options."
+            )
+            flags = list(snapshot.get("review_flags") or [])
+            flags.extend(["FINAL_ANSWER_KEY_IMPORTED", "EXPLANATION_REQUIRED"])
+            snapshot["review_flags"] = list(dict.fromkeys(flags))
+        elif key_value == "DELETED":
+            snapshot["answer_payload"] = {"kind": "UNRESOLVED", "value": None}
+            snapshot["answer_review_status"] = "PENDING_HUMAN_REVIEW"
+            snapshot["score_treatment"] = "DELETED_QUESTION_POLICY_REVIEW_REQUIRED"
+            snapshot["explanation"] = (
+                "The final BPSC answer key marks this question as deleted; no answer option is assigned."
+            )
+            snapshot["explanation_i18n"] = {
+                "en": "The final BPSC answer key marks this question as deleted; no answer option is assigned.",
+                "hi": "BPSC की अंतिम उत्तर-कुंजी में यह प्रश्न हटाया गया है; कोई उत्तर-विकल्प निर्धारित नहीं है।",
+            }
+            flags = list(snapshot.get("review_flags") or [])
+            flags.extend(["QUESTION_DELETED_IN_FINAL_KEY", "DELETED_QUESTION_POLICY_REVIEW_REQUIRED"])
+            snapshot["review_flags"] = list(dict.fromkeys(flags))
+        else:
+            raise ImportErrorSafe(f"{cycle} question {source_number} has unsupported final key {key_value!r}.")
+        snapshot["explanation_review_status"] = "PENDING_HUMAN_REVIEW"
 
     stimulus = record.get("stimulus_i18n")
     if isinstance(stimulus, dict):
@@ -395,10 +563,26 @@ def build_paper_plan(cycle: str, record: dict[str, Any], register: dict[str, Any
     if record.get("source_file", {}).get("sha256", "").lower() != source_hash:
         raise ImportErrorSafe(f"{cycle} source PDF SHA-256 differs from source-register.json.")
     url = source_pdf_url(register, cycle)
-    snapshots = [
-        build_question_snapshot(question, cycle, pdf_path, source_hash)
-        for question in questions
-    ]
+    booklet_series = str(source_meta.get("booklet_series") or "").strip().upper()
+    if booklet_series != EXPECTED_ANSWER_KEY_SERIES[cycle]:
+        raise ImportErrorSafe(
+            f"{cycle} source register booklet_series={booklet_series!r} does not match "
+            f"the adopted final answer-key series {EXPECTED_ANSWER_KEY_SERIES[cycle]!r}."
+        )
+    answer_key_registry = load_answer_key_registry()
+    answer_key_registry_sha256 = hashlib.sha256(DEFAULT_ANSWER_KEYS.read_bytes()).hexdigest()
+    key_paper = next(item for item in answer_key_registry["cycles"] if item["cycle"] == cycle)
+    snapshots = []
+    for question in questions:
+        key_entry = final_answer_key_for(
+            answer_key_registry, cycle, question.get("source_question_number"), booklet_series
+        )
+        snapshots.append(build_question_snapshot(question, cycle, pdf_path, source_hash, key_entry))
+    answered_count = sum(snapshot.get("answer_key_status") == "FINAL" for snapshot in snapshots)
+    deleted_count = sum(snapshot.get("answer_key_status") == "DELETED" for snapshot in snapshots)
+    explanation_pending_count = sum(
+        snapshot.get("explanation_review_status") == "PENDING_HUMAN_REVIEW" for snapshot in snapshots
+    )
     package_body = {
         "schema": "quantaedge.tre-db-import.v1",
         "package_id": PACKAGE_IDS[cycle],
@@ -408,6 +592,10 @@ def build_paper_plan(cycle: str, record: dict[str, Any], register: dict[str, Any
         "source_url": url,
         "source_file_path": pdf_path,
         "source_file_sha256": source_hash,
+        "answer_key_registry_sha256": answer_key_registry_sha256,
+        "answer_key_document_title": key_paper["answer_key_document_title"],
+        "answer_key_source_url": key_paper["answer_key_source_url"],
+        "booklet_series": booklet_series,
         "configuration": {
             "duration_minutes": int(record.get("exam_configuration", {}).get("duration_minutes") or 120),
             "marks_per_question": float(record.get("exam_configuration", {}).get("marks_per_question") or 1),
@@ -428,6 +616,13 @@ def build_paper_plan(cycle: str, record: dict[str, Any], register: dict[str, Any
         "source_url": url,
         "source_file_path": pdf_path,
         "source_file_sha256": source_hash,
+        "answer_key_registry_sha256": answer_key_registry_sha256,
+        "answer_key_document_title": key_paper["answer_key_document_title"],
+        "answer_key_source_url": key_paper["answer_key_source_url"],
+        "booklet_series": booklet_series,
+        "answer_key_imported_count": answered_count,
+        "deleted_question_count": deleted_count,
+        "explanation_pending_count": explanation_pending_count,
         "package_sha256": sha256_json(package_body),
         "question_snapshots": snapshots,
         "section_counts": record.get("extraction_summary", {}).get("section_counts", {}),
@@ -782,7 +977,7 @@ def insert_assessment(cursor: Any, course_id: int, paper: dict[str, Any]) -> tup
         RETURNING id
     """, (
         course_id, paper["title"],
-        f"{paper['cycle']} source-paper practice test. Imported source wording only; answer key and explanations require human review.",
+        f"{paper['cycle']} source-paper practice test. Adopted final-key values are stored with source provenance; explanations and deleted-question scoring treatment remain separate review gates.",
         paper["duration_minutes"], paper["negative_marking_fraction"],
         package_id, paper["package_version"], paper["package_sha256"], paper["cycle"], paper["source_url"],
     ))
@@ -797,7 +992,12 @@ def insert_assessment(cursor: Any, course_id: int, paper: dict[str, Any]) -> tup
         INSERT INTO assessment_audit_log(
           assessment_id,actor_role,action,previous_status,new_status,note,occurred_at
         ) VALUES (%s,'SYSTEM_IMPORT','ASSESSMENT_IMPORTED',NULL,'DRAFT',%s,now())
-    """, (assessment_id, f"Imported {expected_count} source questions from {package_id}; all answer keys remain unresolved and the test is not published."))
+    """, (assessment_id, (
+        f"Imported {expected_count} source questions from {package_id}; "
+        f"{paper.get('answer_key_imported_count', 0)} final answers carry key provenance, "
+        f"{paper.get('deleted_question_count', 0)} deleted items remain flagged, "
+        "explanations remain pending and the test is not published."
+    )))
     return assessment_id, True
 
 
