@@ -31,10 +31,10 @@ class TreExplanationRegistryTests(unittest.TestCase):
 
     def test_verified_tre1_page_two_explanations_are_bilingual_and_linked_to_final_keys(self):
         entries = self.registry["entries"]
-        self.assertEqual(6, len(entries))
+        self.assertGreaterEqual(len(entries), 6, "The six source-verified baseline proposals must remain present; the registry is expected to grow.")
         self.assertEqual(
             ["1", "2", "3", "4", "5", "6"],
-            [entry["source_question_number"] for entry in entries],
+            [entry["source_question_number"] for entry in entries[:6]],
         )
         for entry in entries:
             proposal = import_tre4_course.explanation_for(
