@@ -240,7 +240,7 @@ export default function AssessmentCourseStudioPage() {
           // Apply notification-mandated defaults; server validation remains authoritative.
           next.duration_minutes = 150;
           next.marks_per_question = 1;
-          next.negative_marking_fraction = 0.3333;
+          next.negative_marking_fraction = 0.33;
           next.unanswered_mark = 0;
         }
         pkg[rootKey] = next;
