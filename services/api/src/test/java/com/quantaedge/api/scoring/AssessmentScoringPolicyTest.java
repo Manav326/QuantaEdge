@@ -53,7 +53,27 @@ class AssessmentScoringPolicyTest {
 
   @Test
   void bpscMockRequiresNotificationStructureAndReservesE() {
-    List<Map<String, Object>> invalid = List.of(Map.of(
+    List<Map<String, Object>> paper = new java.util.ArrayList<>();
+    for (int number = 1; number <= 150; number++) {
+      String section = number <= 30 ? "LANGUAGE_QUALIFYING"
+          : number <= 70 ? "GENERAL_STUDIES" : "COMPUTER_SCIENCE";
+      String policy = number <= 30 ? "QUALIFYING_ONLY" : "SCORED";
+      paper.add(Map.of(
+          "question_type", "MCQ",
+          "section_code", section,
+          "section_result_policy", policy,
+          "options", List.of(
+              Map.of("key", "A"), Map.of("key", "B"),
+              Map.of("key", "C"), Map.of("key", "D")),
+          "marks", 1
+      ));
+    }
+
+    assertEquals(150, paper.size());
+    bpsc.validateAssessment(paper, 150);
+
+    List<Map<String, Object>> withReservedE = new java.util.ArrayList<>(paper);
+    withReservedE.set(149, Map.of(
         "question_type", "MCQ",
         "section_code", "COMPUTER_SCIENCE",
         "section_result_policy", "SCORED",
@@ -64,17 +84,43 @@ class AssessmentScoringPolicyTest {
         "marks", 1
     ));
     IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-        () -> bpsc.validateAssessment(invalid, 150));
-    assertTrue(error.getMessage().contains("150 questions"));
+        () -> bpsc.validateAssessment(withReservedE, 150));
+    assertTrue(error.getMessage().contains("exactly options A-D"));
   }
 
   @Test
-  void bpscMeritThresholdsAreCalculatedFromTheScoredSectionMaximum() {
-    List<Map<String, Object>> thresholds = bpsc.categoryMinimums(new BigDecimal("120"));
-    assertEquals(new BigDecimal("48.00"), thresholds.get(0).get("minimum_marks"));
-    assertEquals(new BigDecimal("43.80"), thresholds.get(1).get("minimum_marks"));
-    assertEquals(new BigDecimal("40.80"), thresholds.get(2).get("minimum_marks"));
-    assertEquals(new BigDecimal("38.40"), thresholds.get(3).get("minimum_marks"));
+  void bpscRejectsWrongDurationAndUnbalancedSectionCounts() {
+    List<Map<String, Object>> paper = new java.util.ArrayList<>();
+    for (int number = 1; number <= 150; number++) {
+      String section = number <= 30 ? "LANGUAGE_QUALIFYING"
+          : number <= 70 ? "GENERAL_STUDIES" : "COMPUTER_SCIENCE";
+      paper.add(Map.of(
+          "question_type", "MCQ",
+          "section_code", section,
+          "section_result_policy", number <= 30 ? "QUALIFYING_ONLY" : "SCORED",
+          "options", List.of(Map.of("key", "A"), Map.of("key", "B"), Map.of("key", "C"), Map.of("key", "D")),
+          "marks", 1
+      ));
+    }
+    assertThrows(IllegalArgumentException.class, () -> bpsc.validateAssessment(paper, 120));
+    paper.set(0, Map.of(
+        "question_type", "MCQ",
+        "section_code", "GENERAL_STUDIES",
+        "section_result_policy", "SCORED",
+        "options", List.of(Map.of("key", "A"), Map.of("key", "B"), Map.of("key", "C"), Map.of("key", "D")),
+        "marks", 1
+    ));
+    assertThrows(IllegalArgumentException.class, () -> bpsc.validateAssessment(paper, 150));
+  }
+
+  @Test
+  void bpscCategoryMinimumPercentagesAreShownWithoutAssumingAMarkDenominator() {
+    List<Map<String, Object>> thresholds = bpsc.categoryMinimums();
+    assertEquals(new BigDecimal("40"), thresholds.get(0).get("minimum_percent"));
+    assertEquals(new BigDecimal("36.5"), thresholds.get(1).get("minimum_percent"));
+    assertEquals(new BigDecimal("34"), thresholds.get(2).get("minimum_percent"));
+    assertEquals(new BigDecimal("32"), thresholds.get(3).get("minimum_percent"));
+    assertFalse(thresholds.get(0).containsKey("minimum_marks"));
   }
 
   @Test
