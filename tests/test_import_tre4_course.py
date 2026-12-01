@@ -609,6 +609,87 @@ class Tre4ImporterTests(unittest.TestCase):
         self.assertEqual(by_cycle["TRE 3.0"]["answers"]["71"], "D")
         self.assertEqual(by_cycle["TRE 3.0"]["answers"]["91"], "E")
 
+    def test_all_adopted_final_key_values_match_the_final_series_tables(self):
+        registry = import_tre4_course.load_answer_key_registry()
+        papers = {paper["cycle"]: paper["answers"] for paper in registry["cycles"]}
+
+        def values(source):
+            return source.split()
+
+        # Transcribed from the final Series-A / Set-E tables. These assertions lock all
+        # 420 answer identities, including the explicit Deleted entries.
+        tre1 = values(
+            "A A A A B B C C C B A A A A D B B A C E A A A A C B B A C A "
+            "A C A A A C E B A C"
+        )
+        tre1 += values("C A E D B B A E A C C C D B B A A C C B")
+        tre1 += values("A C C B B B D C A A A A B D B B B A E B")
+        tre1 += values("C C A DELETED A C C A E B C A D C A B A A C B")
+        tre1 += values("B A D A E C A D C C B C D D A A A D A B")
+        self.assertEqual(len(tre1), 120)
+        self.assertEqual(
+            {str(index + 1): answer for index, answer in enumerate(tre1)},
+            papers["TRE 1.0"],
+        )
+
+        tre2 = values(
+            "B B D D A E D D A B C B A A A B C A B C D A E A A E C C B C"
+        )
+        tre2 += values(
+            "C B C B B D A A A C B B C C D A B A C A C C C A A B B B B A"
+        )
+        tre2 += values(
+            "B C C C B C C D B E A B A A A D C A B B C C B C B C C C B A"
+        )
+        tre2 += values(
+            "A A B D B A A B D B B B A DELETED E B C C C B A A A B C C A D B A"
+        )
+        tre2 += values(
+            "A B B B A C A B B B A C B C B A C C C B A B C A A B C A C B"
+        )
+        self.assertEqual(len(tre2), 150)
+        self.assertEqual(
+            {str(index + 1): answer for index, answer in enumerate(tre2)},
+            papers["TRE 2.0"],
+        )
+
+        tre3 = {}
+        for index, answer in enumerate(values("D C C D C C C E"), 1):
+            tre3[f"E-{index}"] = answer
+        for index, answer in enumerate(
+            values("C A D B C E A B B C E B D A C B E A C D B A"), 9
+        ):
+            tre3[f"H-{index}"] = answer
+        for index, answer in enumerate(
+            values(
+                "E B A E C A C B C E E C C C B B D C B A A DELETED B B "
+                "A A D B A E C B B B B D A E DELETED C"
+            ),
+            31,
+        ):
+            tre3[str(index)] = answer
+        for index, answer in enumerate(
+            values(
+                "D E D C A A A D B B A C D E E D A E C B E B E B E B C C B E "
+                "B B D C C A D C D B A B A A A B D A C C A B C C B E B B D "
+                "B D C C E B D A C A A E C B A C D A E B C"
+            ),
+            71,
+        ):
+            tre3[str(index)] = answer
+        self.assertEqual(len(tre3), 150)
+        self.assertEqual(tre3, papers["TRE 3.0"])
+
+    def test_tre1_exam_date_matches_the_final_key_and_source_booklet(self):
+        source_register = json.loads(
+            (SCRIPT.parents[1] / "data/TRE-Papres/source-register.json").read_text(encoding="utf-8")
+        )
+        tre1 = next(row for row in source_register["sources"] if row["cycle"] == "TRE 1.0")
+        extractor = SCRIPT.parents[1] / "scripts/extract_tre_source_questions.py"
+        self.assertEqual(tre1["exam_date"], "2023-08-26")
+        self.assertIn('"exam_date": "2023-08-26"', extractor.read_text(encoding="utf-8"))
+        self.assertNotIn('"exam_date": "2023-08-24"', extractor.read_text(encoding="utf-8"))
+
     def test_final_answer_key_registry_rejects_a_wrong_booklet_series(self):
         registry = import_tre4_course.load_answer_key_registry()
         altered = json.loads(json.dumps(registry))
