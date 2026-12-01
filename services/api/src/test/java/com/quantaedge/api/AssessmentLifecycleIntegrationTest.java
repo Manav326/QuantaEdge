@@ -320,6 +320,61 @@ class AssessmentLifecycleIntegrationTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void bpscTreMockScoresOneThirdAndKeepsLanguageAndMeritResultsSeparate() {
+    Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    List<Map<String,Object>> questions=(List<Map<String,Object>>)started.get("questions");
+    assertEquals(150,questions.size(),"The fixture must reproduce the notification's complete 150-question paper.");
+
+    List<Map<String,Object>> answers=new java.util.ArrayList<>();
+    for(Map<String,Object> question:questions) {
+      int number=((Number)question.get("id")).intValue();
+      String response;
+      if(number<=30) response="A";                    // 30/30 language marks: qualifying
+      else if(number<=33) response="B";               // three wrong answers: exactly -1 mark
+      else if(number==71) response="";                 // completely blank: -1/3
+      else if(number==72) response="E";                // explicit not attempted: 0
+      else response="A";
+      answers.add(Map.of("attemptQuestionId",question.get("attemptQuestionId"),"answer",response));
+    }
+    Map<String,Object> saved=controller.saveAnswers(attemptId,fixture.courseId(),
+        Map.of("answers",answers),fixture.student(),fixture.tenant());
+    assertEquals(150,saved.get("savedCount"));
+
+    Map<String,Object> result=controller.submitAttempt(attemptId,fixture.courseId(),Map.of(),
+        fixture.student(),fixture.tenant());
+    assertEquals("RELEASED",result.get("status"));
+    assertEquals(new BigDecimal("113.67"),new BigDecimal(String.valueOf(result.get("final_score"))));
+    assertEquals(new BigDecimal("1.33"),new BigDecimal(String.valueOf(result.get("penalty_score"))));
+    assertEquals(new BigDecimal("120.00"),new BigDecimal(String.valueOf(result.get("merit_max_score"))));
+    assertEquals(new BigDecimal("113.67"),new BigDecimal(String.valueOf(result.get("merit_score"))));
+    assertEquals(true,result.get("language_qualifies"));
+    assertEquals(new BigDecimal("30.00"),new BigDecimal(String.valueOf(result.get("language_qualifying_score"))));
+    assertEquals(new BigDecimal("9"),new BigDecimal(String.valueOf(result.get("language_minimum_score"))));
+
+    List<Map<String,Object>> scored=(List<Map<String,Object>>)result.get("section_results");
+    Map<String,Object> gs=scored.stream().filter(s->"GENERAL_STUDIES".equals(s.get("section_code"))).findFirst().orElseThrow();
+    Map<String,Object> cs=scored.stream().filter(s->"COMPUTER_SCIENCE".equals(s.get("section_code"))).findFirst().orElseThrow();
+    assertEquals(new BigDecimal("36.00"),new BigDecimal(String.valueOf(gs.get("net_score"))));
+    assertEquals(3,((Number)gs.get("incorrect_count")).intValue());
+    assertEquals(new BigDecimal("77.67"),new BigDecimal(String.valueOf(cs.get("net_score"))));
+    assertEquals(1,((Number)cs.get("blank_count")).intValue());
+    assertEquals(1,((Number)cs.get("not_attempted_count")).intValue());
+    assertEquals(1,((Number)cs.get("unanswered_count")).intValue());
+
+    List<Map<String,Object>> reviewQuestions=(List<Map<String,Object>>)result.get("questions");
+    Map<String,Object> explicitSkip=reviewQuestions.stream()
+        .filter(q->"E".equals(q.get("answer"))).findFirst().orElseThrow();
+    assertEquals(true,explicitSkip.get("isNotAttempted"));
+    assertEquals(false,explicitSkip.get("isBlank"));
+    assertEquals(new BigDecimal("0.000000000000"),
+        new BigDecimal(String.valueOf(explicitSkip.get("penaltyMarks"))));
+  }
+
+  @Test
   void offlineAttemptCannotStartUnlessEditorExplicitlyEnabledIt() {
     Fixture fixture=fixture("COMPLETED");
     ResponseStatusException error=assertThrows(ResponseStatusException.class,
@@ -373,6 +428,10 @@ class AssessmentLifecycleIntegrationTest {
   private Fixture fixture(String progressStatus,boolean offlineEnabled) { return fixture(progressStatus,offlineEnabled,"K12"); }
 
   private Fixture fixture(String progressStatus,boolean offlineEnabled,String courseType) {
+    return fixture(progressStatus,offlineEnabled,courseType,false);
+  }
+
+  private Fixture fixture(String progressStatus,boolean offlineEnabled,String courseType,boolean bpscTre) {
     String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     String classCode = "E2E" + suffix;
     Long classId = jdbc.queryForObject("""
@@ -447,33 +506,72 @@ class AssessmentLifecycleIntegrationTest {
       insert into assessment(
         title,description,course_id,subject_id,chapter_id,lesson_id,duration_minutes,max_attempts,status,
         assessment_type,is_generated,is_current,generation_version,published_at,offline_enabled)
-      values('Assessment lifecycle test','CI fixture',?,?,?,?,15,2,'PUBLISHED',
+      values('Assessment lifecycle test','CI fixture',?,?,?,?,?,2,'PUBLISHED',
         ?,?,true,1,now(),?) returning id
       """, Long.class, courseId, subjectlessAssessment ? null : subjectId,
       subjectlessAssessment ? null : chapterId,
       offlineEnabled || subjectlessAssessment ? null : lessonId,
+      bpscTre ? 150 : 15,
       offlineEnabled || subjectlessAssessment ? "ADMIN_CREATED" : "TOPIC_END",
       !offlineEnabled && !subjectlessAssessment, offlineEnabled);
-    String snapshot = """
-      {
-        "id": 1,
-        "question_type": "MCQ",
-        "topic": "Algorithms",
-        "topic_tags": ["Algorithms"],
-        "subtopic_tags": ["Sorting"],
-        "prompt": "Which option is correct?",
-        "explanation": "Option B is correct.",
-        "answer_payload": "{\\"kind\\":\\"OPTION\\",\\"value\\":\\"B\\"}",
-        "options": [
-          {"option_key":"A","text":"Option A","is_correct":false},
-          {"option_key":"B","label":"Option B","is_correct":true}
-        ]
+    if(bpscTre) jdbc.update("""
+      update assessment
+      set scoring_policy_code='BPSC_TRE_4_2026',scoring_policy_version=1,
+          negative_marking_fraction=0.3333
+      where id=?
+      """,assessmentId);
+    if(bpscTre) {
+      for(int number=1;number<=150;number++) {
+        String section=number<=30?"LANGUAGE_QUALIFYING":number<=70?"GENERAL_STUDIES":"COMPUTER_SCIENCE";
+        String policy="LANGUAGE_QUALIFYING".equals(section)?"QUALIFYING_ONLY":"SCORED";
+        String sectionName="LANGUAGE_QUALIFYING".equals(section)?"Language":
+            "GENERAL_STUDIES".equals(section)?"General Studies":"Computer Science";
+        String snapshot="""
+          {
+            "id": %d,
+            "question_type": "MCQ",
+            "section_code": "%s",
+            "section_result_policy": "%s",
+            "section_name": "%s",
+            "topic": "TRE integration",
+            "prompt": "BPSC integration question %d",
+            "explanation": "Option A is correct.",
+            "answer_payload": "{\\"kind\\":\\"OPTION\\",\\"value\\":\\"A\\"}",
+            "options": [
+              {"option_key":"A","key":"A","text":"Option A","is_correct":true},
+              {"option_key":"B","key":"B","text":"Option B","is_correct":false},
+              {"option_key":"C","key":"C","text":"Option C","is_correct":false},
+              {"option_key":"D","key":"D","text":"Option D","is_correct":false}
+            ]
+          }
+          """.formatted(number,section,policy,sectionName,number);
+        jdbc.update("""
+          insert into assessment_question(assessment_id,source_question_id,sequence_no,max_marks,question_snapshot)
+          values(?,null,?,1,?::jsonb)
+          """,assessmentId,number,snapshot);
       }
-      """;
-    jdbc.update("""
-      insert into assessment_question(assessment_id,source_question_id,sequence_no,max_marks,question_snapshot)
-      values(?,null,1,1,?::jsonb)
-      """, assessmentId, snapshot);
+    } else {
+      String snapshot = """
+        {
+          "id": 1,
+          "question_type": "MCQ",
+          "topic": "Algorithms",
+          "topic_tags": ["Algorithms"],
+          "subtopic_tags": ["Sorting"],
+          "prompt": "Which option is correct?",
+          "explanation": "Option B is correct.",
+          "answer_payload": "{\\"kind\\":\\"OPTION\\",\\"value\\":\\"B\\"}",
+          "options": [
+            {"option_key":"A","text":"Option A","is_correct":false},
+            {"option_key":"B","label":"Option B","is_correct":true}
+          ]
+        }
+        """;
+      jdbc.update("""
+        insert into assessment_question(assessment_id,source_question_id,sequence_no,max_marks,question_snapshot)
+        values(?,null,1,1,?::jsonb)
+        """, assessmentId, snapshot);
+    }
     // Use explicit reviewer and source-owner identities: SHAREABLE releases must carry
     // both quality-review and source-origin approval evidence under the production constraints.
     Long reviewerStaffId = jdbc.queryForObject("""
