@@ -2061,7 +2061,13 @@ public class AssessmentController {
       released_attempts as (
         select att.id as attempt_id, att.student_id,
                coalesce(nullif(btrim(st.display_name), ''), 'Student') as student_name,
-               att.final_score as score, att.max_score,
+               att.final_score as score,
+               case when att.assessment_snapshot->>'scoringPolicyCode'='BPSC_TRE_4_2026' then
+                 coalesce((select sum(aq.max_marks) from student_assessment_attempt_question aq
+                   where aq.attempt_id=att.id
+                     and coalesce(aq.question_snapshot->>'section_result_policy','SCORED')='SCORED'
+                     and coalesce(aq.question_snapshot->>'section_code','')<>'LANGUAGE_QUALIFYING'),0)
+                 else att.max_score end as max_score,
                greatest(0, floor(extract(epoch from (att.submitted_at - att.started_at))))::bigint
                  as time_taken_seconds,
                att.submitted_at
@@ -2896,7 +2902,15 @@ public class AssessmentController {
       with tenant_scope as (select ?::bigint as institution_id),
       ranked as (
         select att.id as attempt_id,att.assessment_id,a.public_id as test_id,att.attempt_number,att.status,att.submitted_at,
-               att.graded_at,att.released_at,att.final_score,att.max_score,a.assessment_type,a.is_generated,
+               att.graded_at,att.released_at,att.final_score,
+               case when att.assessment_snapshot->>'scoringPolicyCode'='BPSC_TRE_4_2026' then
+                 coalesce((select sum(aq.max_marks) from student_assessment_attempt_question aq
+                   where aq.attempt_id=att.id
+                     and coalesce(aq.question_snapshot->>'section_result_policy','SCORED')='SCORED'
+                     and coalesce(aq.question_snapshot->>'section_code','')<>'LANGUAGE_QUALIFYING'),0)
+                 else att.max_score end as max_score,
+               att.assessment_snapshot->>'scoringPolicyCode' as scoring_policy_code,
+               a.assessment_type,a.is_generated,
                coalesce((select t.title from assessment_translation t
                  where t.assessment_id=a.id and t.language=? and t.translation_status='PUBLISHED'
                    and t.source_hash::text=md5(jsonb_build_object('title',a.title,'description',a.description)::text)
