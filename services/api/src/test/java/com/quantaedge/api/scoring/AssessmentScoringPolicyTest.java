@@ -33,7 +33,7 @@ class AssessmentScoringPolicyTest {
     assertEquals(BpscTre2026ScoringPolicy.ONE_THIRD,
         bpsc.incorrectPenalty(Map.of(), BigDecimal.ONE, BigDecimal.ZERO));
     assertEquals(BpscTre2026ScoringPolicy.ONE_THIRD, bpsc.unansweredPenalty(BigDecimal.ONE));
-    assertEquals(BigDecimal.ZERO, bpsc.finalScore(BigDecimal.ZERO, BigDecimal.ZERO));
+    assertEquals(0, bpsc.finalScore(BigDecimal.ZERO, BigDecimal.ZERO).compareTo(BigDecimal.ZERO));
   }
 
   @Test
