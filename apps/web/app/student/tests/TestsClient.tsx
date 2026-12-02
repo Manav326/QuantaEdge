@@ -246,7 +246,8 @@ function QuestionContent({question,response,review=false,disabled=false,onAnswer
       const correct=rightKeys.has(key);
       const wrongChosen=review&&chosen&&question.isCorrect===false;
       const tone=wrongChosen?styles.optionIncorrect:review&&(correct||(chosen&&question.isCorrect===true))?styles.optionCorrect:review&&chosen?styles.optionNeutral:'';
-      const hint=review&&chosen&&correct?translateUi(locale, 'legacy.web.your.answer.correct.answer.e22f5a2c')
+      const hint=review&&chosen&&question.isNotAttempted?t('E selected · zero marks, no penalty','E चुना · शून्य अंक, कोई कटौती नहीं')
+        :review&&chosen&&correct?translateUi(locale, 'legacy.web.your.answer.correct.answer.e22f5a2c')
         :review&&chosen&&question.isCorrect===false?translateUi(locale, 'legacy.web.your.recorded.answer.incorrect.f3522066')
         :review&&chosen&&question.isCorrect===true?translateUi(locale, 'legacy.web.your.recorded.answer.correct.d15f6d71')
         :review&&chosen?translateUi(locale, 'legacy.web.your.recorded.answer.a7e68292')
