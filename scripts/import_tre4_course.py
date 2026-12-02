@@ -902,6 +902,16 @@ def ensure_schema(cursor: Any) -> None:
         )
     if "assessment_question_snapshot_publish_ready" not in answer_gate_definition:
         raise ImportErrorSafe("Flyway V204 is required: the shared typed assessment question/answer review function is unavailable.")
+    if (
+        "BILINGUAL_SOURCE_VARIANTS" not in answer_gate_definition
+        or "explanation_i18n" not in answer_gate_definition
+        or "TRE 1.0" not in answer_gate_definition
+        or "TRE 3.0" not in answer_gate_definition
+    ):
+        raise ImportErrorSafe(
+            "Flyway V220 is required: the shared TRE question publication gate must require both "
+            "English and Hindi explanations for bilingual source questions."
+        )
     if "assessment_only_course_publish_ready" not in publish_readiness_definition:
         raise ImportErrorSafe("Flyway V200 is required: generic assessment Marketplace publication readiness is unavailable.")
     if not re.search(
