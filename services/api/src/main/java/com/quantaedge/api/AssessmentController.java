@@ -3198,8 +3198,8 @@ public class AssessmentController {
       item.put("maxMarks", row.get("max_marks"));
       Object submittedResponse = deletedQuestion ? "" : parseValue(String.valueOf(row.get("response_payload")));
       item.put("answer", submittedResponse);
-      item.put("isNotAttempted",scoringPolicy.isExplicitNotAttempted(submittedResponse));
-      item.put("isBlank",isEmptyAnswer(submittedResponse));
+      item.put("isNotAttempted",!deletedQuestion && scoringPolicy.isExplicitNotAttempted(submittedResponse));
+      item.put("isBlank",!deletedQuestion && isEmptyAnswer(submittedResponse));
       item.put("answerStatus", deletedQuestion ? "DELETED" : row.get("answer_status"));
       // Explanations are also grading feedback: do not expose them in active or awaiting-review attempts.
       if (resultReleased || staffView) {
