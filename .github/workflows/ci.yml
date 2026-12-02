@@ -13,9 +13,10 @@ permissions:
 
 concurrency:
   group: quantaedge-ci-${{ github.ref }}
-  # Cancel stale PR validation, but let main-branch verification finish.
-  # The newest pending main run will validate the final commit after the active run.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Keep the active run alive: the API, Android emulator and browser acceptance jobs
+  # need time to complete. GitHub retains only the newest pending run for this group.
+  # This avoids cancelling end-to-end evidence on every commit to an active PR.
+  cancel-in-progress: false
 
 jobs:
   changes:
