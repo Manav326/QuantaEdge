@@ -285,6 +285,9 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60, failAl
         const body = request.postDataJSON();
         const entries = Array.isArray(body && body.answers) ? body.answers : [];
         state.saveRequests.push(entries.map(item => ({ ...item })));
+        if (entries.some(item => Number(item.attemptQuestionId) === 10031)) {
+          return responseJson(route, { message: "Question 31 is deleted and read-only." }, 409);
+        }
         for (const item of entries) {
           const questionId = Number(item.attemptQuestionId);
           state.saveAttempts.set(questionId, (state.saveAttempts.get(questionId) || 0) + 1);
@@ -440,6 +443,29 @@ async function runStudentJourney(browser, viewport, options = {}) {
     await page.locator('input[type="radio"][value="B"]').check();
     await waitUntil(() => fixture.state.savedAnswers.get(10004) === "B", "incorrect answer persistence");
 
+    // A deleted source item stays visible with all original options, but no option can be changed.
+    const deletedJump = page.locator('button[aria-label^="Question 31"]');
+    if (!(await deletedJump.isVisible())) {
+      const toggle = page.getByRole("button", { name: "Jump to question", exact: true });
+      await toggle.click();
+    }
+    await deletedJump.waitFor({ state: "visible" });
+    await deletedJump.click();
+    await page.getByText(/Question 31 of 150/i).waitFor({ state: "visible" });
+    await page.getByRole("status", { name: /Deleted question, read only/i }).waitFor({ state: "visible" });
+    await page.getByText(/deleted in the adopted final answer key/i).waitFor({ state: "visible" });
+    const deletedOptions = page.locator('input[name="question-10031"]');
+    assert.equal(await deletedOptions.count(), 5, "The deleted question's original options must remain visible.");
+    for (let optionIndex = 0; optionIndex < await deletedOptions.count(); optionIndex += 1) {
+      assert.equal(await deletedOptions.nth(optionIndex).isDisabled(), true,
+        "Deleted question options must be read-only at every viewport.");
+    }
+    assert.equal(fixture.state.savedAnswers.has(10031), false, "No answer may be persisted for a deleted question.");
+    assert.equal(fixture.state.saveRequests.flat().some(item => Number(item.attemptQuestionId) === 10031), false,
+      "The client must not send a deleted question in an answer-save request.");
+    await page.getByRole("button", { name: /Next question/i }).click();
+    await page.getByText(/Question 32 of 150/i).waitFor({ state: "visible" });
+
     // Exit through the learner's own back action and resume the exact same attempt.
     await page.getByRole("button", { name: /Tests & Results/i }).click();
     await page.getByRole("button", { name: "Resume test", exact: true }).waitFor({ state: "visible" });
@@ -479,12 +505,12 @@ async function runStudentJourney(browser, viewport, options = {}) {
     await page.getByText(/Qualifying language section/i).waitFor({ state: "visible" });
     const meritScoreText = (await page.locator('[class*="resultScorePrimary"] strong').innerText())
       .split(" ").join("").split(String.fromCharCode(10)).join("").split(String.fromCharCode(9)).join("");
-    assert.equal(meritScoreText, "-40/120",
-      "The 120-mark merit score must exclude the qualifying language section.");
+    assert.equal(meritScoreText, "-39.67/119",
+      "The 119-mark merit score must exclude both the qualifying language section and deleted question 31.");
     await page.getByText("-8.33 / 30", { exact: true }).waitFor({ state: "visible" });
     const meritPenaltyText = await page.getByText(/Total merit-section negative marking/i).innerText();
-    assert.ok(meritPenaltyText.includes("40"),
-      "Merit penalty must include the 120 scored blanks, not qualifying-section penalties.");
+    assert.ok(meritPenaltyText.includes("39.67"),
+      "Merit penalty must include the 119 remaining scored blanks, not qualifying-section or deleted-question penalties.");
     await page.getByText("1 incorrect · 27 blank · 1 E selected", { exact: true }).waitFor({ state: "visible" });
     await assertNoHorizontalOverflow(page, label + " released result");
     await saveScreenshot(page, label + "-released-result-q150");
