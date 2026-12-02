@@ -50,8 +50,19 @@ class AssessmentStudentExperienceContractTests(unittest.TestCase):
 
         self.assertIn('"/answers?courseId=" + attemptCourseId', submit)
         self.assertIn('"/submit?courseId=" + attemptCourseId', submit)
-        self.assertIn('JSONObject().put("answers", pendingAnswers)', submit)
-        self.assertLess(submit.index('put("answers", pendingAnswers)'), submit.index('"/submit?courseId="'))
+        self.assertIn('persistPendingAssessmentAnswers(assessmentAttempt, answers.toMap())', submit)
+        self.assertLess(submit.index('persistPendingAssessmentAnswers('), submit.index('"/submit?courseId="'))
+        helper_start = android.index("suspend fun persistPendingAssessmentAnswers(")
+        helper_end = android.index("fun goBack()", helper_start)
+        helper = android[helper_start:helper_end]
+        self.assertIn('JSONObject().put("answers", payload)', helper)
+        self.assertIn('"/answers?courseId=" + courseId', helper)
+        back_start = android.index("fun goBack()")
+        back_end = android.index("// Orientation controls navigation placement", back_start)
+        back = android[back_start:back_end]
+        self.assertIn('assessmentAttempt.textAny("status") == "IN_PROGRESS"', back)
+        self.assertIn('persistPendingAssessmentAnswers(attemptSnapshot, pendingAnswerSnapshot)', back)
+        self.assertLess(back.index('persistPendingAssessmentAnswers('), back.index('route = AppRoute.ASSESSMENTS'))
         self.assertIn('"/answers/" + questionId +', save)
         self.assertIn('?courseId=" + attemptCourseId', save)
         self.assertIn('"?courseId=" + localCourseId', android)
