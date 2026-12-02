@@ -102,10 +102,10 @@ function buildQuestions(savedAnswers, released) {
     };
   });
 }
-function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60) {
+function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60, failAllSaves = false) {
   const state = {
     attempt: null, savedAnswers: new Map(), saveAttempts: new Map(), saveRequests: [],
-    submissionCount: 0, startCount: 0, failFirstSave, firstSaveFailureUsed: false,
+    submissionCount: 0, startCount: 0, failFirstSave, failAllSaves, firstSaveFailureUsed: false,
     unhandledApi: [], apiRequests: [], lastSubmitPayload: null
   };
   const testCard = () => ({
@@ -287,7 +287,7 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60) {
           state.saveAttempts.set(questionId, (state.saveAttempts.get(questionId) || 0) + 1);
         }
         const firstQuestionId = Number(entries[0] && entries[0].attemptQuestionId);
-        if (state.failFirstSave && !state.firstSaveFailureUsed && firstQuestionId === 10001) {
+        if (firstQuestionId === 10001 && (state.failAllSaves || (state.failFirstSave && !state.firstSaveFailureUsed))) {
           state.firstSaveFailureUsed = true;
           return responseJson(route, { message: "Temporary QA network failure. Retry this save." }, 503);
         }
@@ -521,12 +521,11 @@ async function runStudentJourney(browser, viewport, options = {}) {
 }
 
 
-async function runAutomaticExpiryJourney(browser) {
-  const label = "mobile-390-auto-submit-expiry";
+async function runAutomaticExpiryJourney(browser, failAllSaves = false) {
+  const label = failAllSaves ? "mobile-390-auto-submit-persistent-save-failure" : "mobile-390-auto-submit-expiry";
   const startedAt = Date.now();
-  // Fail the first autosave intentionally. On timer expiry, the production submit
-  // path must flush the still-dirty response before submitting the attempt.
-  const fixture = createFixture(true, 10);
+  // Exercise both recovery and the hard-deadline fallback when persistence remains unavailable.
+  const fixture = createFixture(true, 10, failAllSaves);
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 1,
@@ -562,8 +561,14 @@ async function runAutomaticExpiryJourney(browser) {
     await waitUntil(() => fixture.state.submissionCount === 1, "automatic server-deadline submission", 25000);
     await page.getByText(/Merit score/i).first().waitFor({ state: "visible", timeout: 20000 });
 
-    assert.equal(fixture.state.savedAnswers.get(10001), "A",
-      "The pending response must be flushed successfully before the timer-driven submit.");
+    if (failAllSaves) {
+      assert.equal(fixture.state.savedAnswers.has(10001), false,
+        "A response that never received a successful save must not appear in the persisted result.");
+      await page.getByText(/latest answers could not be saved and are not included in this result/i).waitFor({ state: "visible" });
+    } else {
+      assert.equal(fixture.state.savedAnswers.get(10001), "A",
+        "The pending response must be flushed successfully before the timer-driven submit.");
+    }
     assert.equal(fixture.state.submissionCount, 1, "Timer expiry must submit the attempt exactly once.");
     const saveIndex = fixture.state.apiRequests.findIndex(item => item.method === "PUT" &&
       item.path === "/api/v1/learning/assessment-attempts/" + attemptId + "/answers");
@@ -586,7 +591,7 @@ async function runAutomaticExpiryJourney(browser) {
       submissionCount: fixture.state.submissionCount,
       apiRequestCount: fixture.state.apiRequests.length
     };
-    console.log("[QA-CASE-PASS] BPSC-UI-02 | " + label + " | " + result.elapsedMs + "ms | auto-submit retried the failed answer save");
+    console.log("[QA-CASE-PASS] " + (failAllSaves ? "BPSC-UI-03" : "BPSC-UI-02") + " | " + label + " | " + result.elapsedMs + "ms | " + (failAllSaves ? "deadline finalization disclosed unsaved response" : "auto-submit retried the failed answer save"));
     return result;
   } catch (error) {
     await page.screenshot({ path: join(artifactDirectory, label + "-failure.png"), fullPage: true }).catch(() => {});
@@ -623,6 +628,7 @@ try {
   }
   try {
     results.push(await runAutomaticExpiryJourney(browser));
+    results.push(await runAutomaticExpiryJourney(browser, true));
   } catch (error) {
     failures.push({ viewport: "mobile-390-auto-submit-expiry", error: error instanceof Error ? error.message : String(error) });
   }
