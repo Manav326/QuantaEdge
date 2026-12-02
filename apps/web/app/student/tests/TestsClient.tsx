@@ -315,6 +315,12 @@ function questionTypeLabel(questionType:string,locale:string):string{
   return value?(locale==='english'?value[0]:value[1]):String(questionType||'Question').replace(/_/g,' ').toLowerCase();
 }
 function questionMarkMetadata(question:AttemptQuestion,attempt:Attempt,locale:string){
+  if(question.isDeletedQuestion){
+    return {
+      correctText:locale==='english'?'DELETED · Excluded from scoring':'हटाया गया · स्कोर से बाहर',
+      incorrectText:locale==='english'?'Read-only · No answer or penalty':'केवल पढ़ने के लिए · कोई उत्तर या कटौती नहीं'
+    };
+  }
   const correct=finiteMarkValue(question.maxMarks)??0;
   const plural=(value:number)=>Math.abs(value)===1?'mark':'marks';
   const correctText=locale==='english'
