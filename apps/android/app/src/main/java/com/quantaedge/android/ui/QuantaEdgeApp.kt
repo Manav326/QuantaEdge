@@ -3571,13 +3571,18 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
         attemptSnapshot: JSONObject,
         pendingAnswersByQuestion: Map<String, String>
     ) {
+        val deletedQuestionIds = attemptSnapshot.optJSONArray("questions")?.objectItems()
+            ?.filter { it.optBoolean("isDeletedQuestion") }
+            ?.map { it.longAny("attemptQuestionId", "attempt_question_id").toString() }
+            ?.toSet().orEmpty()
+        val safePendingAnswers = pendingAnswersByQuestion.filterKeys { it !in deletedQuestionIds }
         if (attemptSnapshot.optBoolean("offlineMode")) {
             withContext(Dispatchers.IO) {
-                offlineAssessmentStore.saveAttempt(attemptSnapshot, pendingAnswersByQuestion, "DRAFT")
+                offlineAssessmentStore.saveAttempt(attemptSnapshot, safePendingAnswers, "DRAFT")
             }
             return
         }
-        if (pendingAnswersByQuestion.isEmpty()) return
+        if (safePendingAnswers.isEmpty()) return
         val attemptId = attemptSnapshot.longAny("attempt_id", "attemptId", "id")
         val courseId = attemptSnapshot.longAny("course_id", "courseId", "program_id")
             .takeIf { it > 0L } ?: currentCourseId
@@ -3585,7 +3590,7 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
             throw IOException("The active test could not be saved because its course or attempt identity is missing.")
         }
         val payload = JSONArray()
-        pendingAnswersByQuestion.forEach { (rawQuestionId, answer) ->
+        safePendingAnswers.forEach { (rawQuestionId, answer) ->
             val questionId = rawQuestionId.toLongOrNull()
                 ?: throw IOException("One of the pending test answers has an invalid question ID.")
             payload.put(JSONObject().put("attemptQuestionId", questionId).put("answer", answer))
@@ -3628,6 +3633,13 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
             val attemptCourseId = assessmentAttempt.longAny("course_id", "courseId", "program_id")
                 .takeIf { it > 0L } ?: currentCourseId
             if (attemptCourseId < 1L) throw IOException("इस test का enrolled course नहीं मिला।")
+            // Purge any stale local response for a now-deleted item before offline queueing or submission.
+            val deletedQuestionIds = assessmentAttempt.optJSONArray("questions")?.objectItems()
+                ?.filter { it.optBoolean("isDeletedQuestion") }
+                ?.map { it.longAny("attemptQuestionId", "attempt_question_id").toString() }
+                ?.toSet().orEmpty()
+            deletedQuestionIds.forEach { answers.remove(it) }
+            val safeAnswers = answers.toMap()
             if (assessmentAttempt.optBoolean("offlinePendingSync")) {
                 val localRecord = withContext(Dispatchers.IO) { offlineAssessmentStore.recordForAttempt(id) }
                 val state = localRecord?.optString("state")
@@ -3644,7 +3656,7 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                 withContext(Dispatchers.IO) {
                     offlineAssessmentStore.saveAttempt(
                         assessmentAttempt,
-                        answers.toMap(),
+                        safeAnswers,
                         "QUEUED",
                         catalog
                     )
@@ -3656,7 +3668,7 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
             if (assessmentAttempt.optBoolean("offlineMode")) {
                 val queued = JSONObject(assessmentAttempt.toString()).put("offlinePendingSync", true)
                 withContext(Dispatchers.IO) {
-                    offlineAssessmentStore.saveAttempt(queued, answers.toMap(), "QUEUED")
+                    offlineAssessmentStore.saveAttempt(queued, safeAnswers, "QUEUED")
                 }
                 assessmentAttempt = queued
                 OfflineAssessmentSyncWorker.enqueue(context.applicationContext, resourceOwner)
@@ -3665,7 +3677,7 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
             }
             // Save every in-session edit, including the final question, in one transaction
             // before the server locks and grades the attempt. The same helper protects Back navigation.
-            persistPendingAssessmentAnswers(assessmentAttempt, answers.toMap())
+            persistPendingAssessmentAnswers(assessmentAttempt, safeAnswers)
             assessmentAttempt = ApiClient.postObject(
                 "/api/v1/learning/assessment-attempts/" + id + "/submit?courseId=" + attemptCourseId
             )
