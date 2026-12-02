@@ -95,13 +95,7 @@ p=((x|y)+(a+b));
 (E) None of the above
 """
         # The question number is at the column margin; code line numbers are indented.
-        line_x = [
-            79.5, 107.7, 107.7, 107.7, 107.7, 107.7, 107.7,
-            107.7, 107.7, 107.7, 107.7, 107.7, 107.7, 107.7,
-            107.7, 107.7, 107.7, 107.7, 107.7, 107.7, 107.7,
-            107.7, 107.7, 107.7, 107.7, 107.7, 107.7, 107.7,
-            107.7,
-        ]
+        line_x = [79.5] + [107.7] * 32
         preamble, questions = _split_block_questions(
             code_question, "TRE 2.0", block_x=79.5,
             question_column_origin=79.5, line_x_positions=line_x,
