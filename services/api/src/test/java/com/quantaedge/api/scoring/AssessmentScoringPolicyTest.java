@@ -241,6 +241,38 @@ class AssessmentScoringPolicyTest {
   }
 
   @Test
+  void bpscMockRequiresAnExplicitValidNumericOneMarkValueForEveryQuestion() {
+    List<Map<String, Object>> missingMarks = new java.util.ArrayList<>(validBpscPaper());
+    Map<String, Object> withoutMarks = new java.util.HashMap<>(missingMarks.get(149));
+    withoutMarks.remove("marks");
+    missingMarks.set(149, withoutMarks);
+    assertTrue(assertThrows(IllegalArgumentException.class,
+        () -> bpsc.validateAssessment(missingMarks, 150)).getMessage().contains("explicitly carry one mark"));
+
+    List<Map<String, Object>> nullMarks = new java.util.ArrayList<>(validBpscPaper());
+    Map<String, Object> withNullMarks = new java.util.HashMap<>(nullMarks.get(149));
+    withNullMarks.put("marks", null);
+    nullMarks.set(149, withNullMarks);
+    assertTrue(assertThrows(IllegalArgumentException.class,
+        () -> bpsc.validateAssessment(nullMarks, 150)).getMessage().contains("explicitly carry one mark"));
+
+    for (Object invalid : List.of("", " ", "not-a-number", "NaN", "Infinity", 0, -1, 0.5, 1.01, 2)) {
+      List<Map<String, Object>> invalidMarks = new java.util.ArrayList<>(validBpscPaper());
+      Map<String, Object> question = new java.util.HashMap<>(invalidMarks.get(149));
+      question.put("marks", invalid);
+      invalidMarks.set(149, question);
+      assertThrows(IllegalArgumentException.class,
+          () -> bpsc.validateAssessment(invalidMarks, 150), "Must reject marks value: " + invalid);
+    }
+
+    List<Map<String, Object>> numericString = new java.util.ArrayList<>(validBpscPaper());
+    Map<String, Object> validStringMarks = new java.util.HashMap<>(numericString.get(149));
+    validStringMarks.put("marks", "1.000");
+    numericString.set(149, validStringMarks);
+    bpsc.validateAssessment(numericString, 150);
+  }
+
+  @Test
   void categoryMinimumsAreInformationalPercentagesAndDoNotInferCandidateCategoryOrPassFail() {
     List<Map<String, Object>> thresholds = bpsc.categoryMinimums();
     assertEquals(new BigDecimal("40"), thresholds.get(0).get("minimum_percent"));
