@@ -51,6 +51,23 @@ def source_inventory() -> dict:
                         "question_review_status": "PENDING_HUMAN_REVIEW",
                     },
                     {
+                        "source_question_number": "108",
+                        "source_variants": {
+                            "en": {"prompt_raw": "Which of the following statements is/are correct?", "options": []},
+                            "hi": {"prompt_raw": "legacy encoded Q108 stem", "options": []}
+                        },
+                        "source_locations": {
+                            "en": {"pdf_page": 40, "column": "left"},
+                            "hi": {"pdf_page": 41, "column": "left"}
+                        },
+                        "review_flags": [
+                            "OPTIONS_NEED_REVIEW_EN",
+                            "OPTIONS_NEED_REVIEW_HI",
+                            "HINDI_FONT_DETECTION_UNCERTAIN"
+                        ],
+                        "question_review_status": "PENDING_HUMAN_REVIEW"
+                    },
+                    {
                         "source_question_number": "25",
                         "source_variants": {
                             "en": {
@@ -92,6 +109,34 @@ class TreSourceCorrectionsTest(unittest.TestCase):
         self.assertEqual("TRE 1.0", paper["cycle"])
         self.assertEqual("A", paper["booklet_series"])
         self.assertEqual(TRE1_PDF_SHA256, paper["source_pdf_sha256"])
+
+    def test_restores_both_q108_option_sets_from_the_exact_booklet_pages_without_approving_them(self):
+        inventory = apply_source_question_corrections(source_inventory())
+        q108 = next(
+            row for row in inventory["papers"]["TRE 1.0"]["questions"]
+            if str(row["source_question_number"]) == "108"
+        )
+
+        self.assertEqual(
+            ["A", "B", "C", "D", "E"],
+            [row["key"] for row in q108["source_variants"]["en"]["options"]],
+        )
+        self.assertEqual(
+            ["A", "B", "C", "D", "E"],
+            [row["key"] for row in q108["source_variants"]["hi"]["options"]],
+        )
+        self.assertEqual("More than one of the above",
+                         q108["source_variants"]["en"]["options"][3]["text_i18n"])
+        self.assertEqual("उपर्युक्त में से एक से अधिक",
+                         q108["source_variants"]["hi"]["options"][3]["text_i18n"])
+        self.assertEqual(40, q108["source_locations"]["en"]["pdf_page"])
+        self.assertEqual(41, q108["source_locations"]["hi"]["pdf_page"])
+        self.assertIn(
+            "SOURCE_OPTIONS_RECONSTRUCTED_FROM_PAGE_IMAGE_REQUIRES_HUMAN_REVIEW",
+            q108["review_flags"],
+        )
+        self.assertEqual("PENDING_HUMAN_REVIEW", q108["question_review_status"])
+        self.assertEqual("APPLIED_REQUIRES_HUMAN_REVIEW", q108["source_correction"]["status"])
 
     def test_repairs_misbound_q4_and_missing_q25_options_with_page_provenance(self):
         inventory = apply_source_question_corrections(source_inventory())

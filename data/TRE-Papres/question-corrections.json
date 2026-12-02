@@ -294,6 +294,143 @@
           "SOURCE_QUESTION_OPTIONS_RECONSTRUCTED_FROM_PAGE_IMAGE"
         ]
       }
+    },
+    {
+      "correction_id": "TRE1-CS-Q108-RESTORE-MISSING-OPTIONS",
+      "cycle": "TRE 1.0",
+      "source_question_number": "108",
+      "source_pages": [
+        40,
+        41
+      ],
+      "reason": "The two-column PDF extractor retained Q108's English and Hindi stems but dropped every option from both language variants. The source booklet page images show all five choices A-E on English page 40 and Hindi page 41; restore the printed choices without changing the adopted final-key answer.",
+      "patch": {
+        "source_variants": {
+          "en": {
+            "prompt_raw": "Which of the following statements is/are correct?\n1. It is not possible to combine two or more file opening modes in the open() method.\n2. It is possible to combine two or more file opening modes in the open() method.\n3. ios::in and ios::out are input and output file opening modes respectively.",
+            "prompt_i18n": "Which of the following statements is/are correct?\n1. It is not possible to combine two or more file opening modes in the open() method.\n2. It is possible to combine two or more file opening modes in the open() method.\n3. ios::in and ios::out are input and output file opening modes respectively.",
+            "options": [
+              {
+                "key": "A",
+                "raw_text": "1, 3",
+                "text": "1, 3",
+                "text_i18n": "1, 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "B",
+                "raw_text": "2, 3",
+                "text": "2, 3",
+                "text_i18n": "2, 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "C",
+                "raw_text": "3 only",
+                "text": "3 only",
+                "text_i18n": "3 only",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "D",
+                "raw_text": "More than one of the above",
+                "text": "More than one of the above",
+                "text_i18n": "More than one of the above",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "E",
+                "raw_text": "None of the above",
+                "text": "None of the above",
+                "text_i18n": "None of the above",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              }
+            ]
+          },
+          "hi": {
+            "prompt_raw": "{ZÂZ{b{IV _| go H$m°Z-gm/go H$WZ ghr h°/h¢?",
+            "prompt_ocr_text": "निम्नलिखित में से कौन-सा/से कथन सही है/हैं?",
+            "prompt_ocr_status": "OCR_SHREEDEV_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW",
+            "prompt_i18n": "निम्नलिखित में से कौन-सा/से कथन सही है/हैं?\n1. open() विधि में दो या अधिक फाइल ओपनिंग मोड को संयोजित करना संभव नहीं है।\n2. open() विधि में दो या अधिक फाइल ओपनिंग मोड को संयोजित करना संभव है।\n3. ios::in और ios::out क्रमशः इनपुट और आउटपुट फाइल ओपनिंग मोड हैं।",
+            "options": [
+              {
+                "key": "A",
+                "raw_text": "(A) 1, 3",
+                "text": "1, 3",
+                "text_i18n": "1, 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "B",
+                "raw_text": "(B) 2, 3",
+                "text": "2, 3",
+                "text_i18n": "2, 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "C",
+                "raw_text": "(C) Ho$db 3",
+                "text": "Ho$db 3",
+                "text_i18n": "केवल 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "D",
+                "raw_text": "(D) Cn`w©∫$ _| go EH$ go A{YH$",
+                "text": "Cn`w©∫$ _| go EH$ go A{YH$",
+                "text_i18n": "उपर्युक्त में से एक से अधिक",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": [],
+                "hindi_ocr_status": "OCR_SHREEDEV_OPTION_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW"
+              },
+              {
+                "key": "E",
+                "raw_text": "(E) Cn`w©∫$ _| go H$moB© Zht",
+                "text": "Cn`w©∫$ _| go H$moB© Zht",
+                "text_i18n": "उपर्युक्त में से कोई नहीं",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": [],
+                "hindi_ocr_status": "OCR_SHREEDEV_OPTION_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW"
+              }
+            ]
+          }
+        },
+        "source_locations": {
+          "en": {
+            "pdf_page": 40,
+            "column": "left",
+            "top_y": 338.54
+          },
+          "hi": {
+            "pdf_page": 41,
+            "column": "left",
+            "top_y": 324.38
+          }
+        },
+        "review_flags": [
+          "HINDI_FONT_DETECTION_UNCERTAIN",
+          "SOURCE_OPTIONS_RECONSTRUCTED_FROM_PAGE_IMAGE_REQUIRES_HUMAN_REVIEW",
+          "SOURCE_QUESTION_WORDING_REQUIRES_HUMAN_REVIEW"
+        ]
+      }
     }
   ]
 }
