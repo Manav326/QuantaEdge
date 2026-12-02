@@ -212,22 +212,31 @@ async function runAdminJourney(browser, viewport) {
     await page.locator("#cycle-0").fill("TRE-4 QA fixture");
     await page.locator("#source-url-0").fill("https://example.test/bpsc-tre4-qa-fixture.pdf");
     await page.locator("#rights-0").selectOption("CLEARED_FOR_INTERNAL_USE");
+    await page.getByRole("button", { name: "Edit sections and question content", exact: true }).click();
+    await page.getByText("Question 1", { exact: true }).waitFor({ state: "visible" });
+    // Simulate a pre-existing malformed package: two options and a two-mark question.
+    await page.locator("#q-marks-0-0").fill("2");
+    await page.getByRole("button", { name: "Add option (up to 5)", exact: true }).click();
+    await page.getByRole("button", { name: "Add option (up to 5)", exact: true }).click();
     await page.locator("#scoring-profile-0").selectOption("BPSC_TRE_4_2026");
 
-    // The profile changes all mandated settings and disables manual override.
+    // The profile normalizes existing questions and locks all notification-mandated fields.
     for (const [id, value] of [
       ["duration-0", "150"],
       ["marks-0", "1"],
       ["negative-0", "0.33"],
-      ["unanswered-0", "0"]
+      ["unanswered-0", "0"],
+      ["q-marks-0-0", "1"]
     ]) {
       const field = page.locator("#" + id);
       await field.waitFor({ state: "visible" });
       assert.equal(await field.inputValue(), value, id + " must take the mandated BPSC setting.");
       assert.equal(await field.isDisabled(), true, id + " must be locked for the BPSC policy.");
     }
-    await page.getByRole("button", { name: "Edit sections and question content", exact: true }).click();
-    await page.getByText("Question 1", { exact: true }).waitFor({ state: "visible" });
+    const optionRows = page.locator('[class*="optionEditorRow"]');
+    assert.equal(await optionRows.count(), 4, "The BPSC source paper must contain exactly options A-D.");
+    assert.equal(await page.getByRole("button", { name: "Add option (up to 5)", exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Remove", exact: true }).first().isDisabled(), true);
     await noHorizontalOverflow(page, label + " editable package");
     await screenshot(page, label + "-package-editor");
 
@@ -248,6 +257,8 @@ async function runAdminJourney(browser, viewport) {
     assert.equal(Number(validated.configuration.marks_per_question), 1);
     assert.equal(Number(validated.configuration.negative_marking_fraction), 0.33);
     assert.equal(Number(validated.configuration.unanswered_mark), 0);
+    assert.equal(validated.questions[0].marks, 1);
+    assert.deepEqual(validated.questions[0].options.map(option => option.key), ["A", "B", "C", "D"]);
     assert.equal(validated.editorial.status, "DRAFT");
     assert.equal(validated.editorial.student_delivery_allowed, false);
     assert.equal(fixture.state.importCount, 0, "Validation must not import or publish any assessment.");
