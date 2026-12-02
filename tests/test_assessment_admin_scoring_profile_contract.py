@@ -33,6 +33,13 @@ class AssessmentAdminScoringProfileContractTests(unittest.TestCase):
                 f"{field_id} must remain locked for the BPSC policy.",
             )
 
+    def test_bpsc_question_level_marks_are_locked_to_one(self):
+        self.assertIn(
+            "id={'q-marks-' + index + '-' + questionIndex} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'}",
+            self.source,
+            "The admin must not be able to edit individual BPSC questions away from one mark.",
+        )
+
     def test_admin_is_told_about_section_structure_skip_semantics_and_human_review(self):
         for required in (
             "150 minutes", "150 one-mark MCQs", "30 Language qualifying questions",
