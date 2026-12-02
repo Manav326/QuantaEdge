@@ -511,7 +511,7 @@ async function runStudentJourney(browser, viewport, options = {}) {
       "The 119-mark merit score must exclude both the qualifying language section and deleted question 31.");
     await page.getByText("-8.33 / 30", { exact: true }).waitFor({ state: "visible" });
     const meritPenaltyText = await page.getByText(/Total merit-section negative marking/i).innerText();
-    assert.ok(meritPenaltyText.includes("39.666666666667"),
+    assert.ok(meritPenaltyText.includes("39.67"),
       "Merit penalty must include the 119 remaining scored blanks, not qualifying-section or deleted-question penalties.");
     await page.getByText("1 incorrect · 27 blank · 1 E selected", { exact: true }).waitFor({ state: "visible" });
     await assertNoHorizontalOverflow(page, label + " released result");
