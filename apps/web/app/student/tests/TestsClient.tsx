@@ -317,8 +317,8 @@ function questionTypeLabel(questionType:string,locale:string):string{
 function questionMarkMetadata(question:AttemptQuestion,attempt:Attempt,locale:string){
   if(question.isDeletedQuestion){
     return {
-      correctText:locale==='english'?'DELETED · Excluded from scoring':'हटाया गया · स्कोर से बाहर',
-      incorrectText:locale==='english'?'Read-only · No answer or penalty':'केवल पढ़ने के लिए · कोई उत्तर या कटौती नहीं'
+      correctText:locale==='english'?'DELETED · Read-only':'हटाया गया · केवल पढ़ने के लिए',
+      incorrectText:locale==='english'?'Paper-specific scoring treatment is reviewed separately':'प्रश्नपत्र का अंकन-नियम विषय-विशेषज्ञ द्वारा अलग से तय होगा'
     };
   }
   const correct=finiteMarkValue(question.maxMarks)??0;
