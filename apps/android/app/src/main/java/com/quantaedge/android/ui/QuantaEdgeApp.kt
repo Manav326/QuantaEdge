@@ -7969,6 +7969,7 @@ internal fun AssessmentAttemptScreen(
             )
         } else {
             val answeredCount = questions.count { item ->
+                if (item.optBoolean("isDeletedQuestion")) return@count false
                 val answerId = item.longAny("attemptQuestionId", "attempt_question_id").toString()
                 (answers[answerId] ?: item.textAny("answer")).isNotBlank()
             }
@@ -8003,19 +8004,33 @@ internal fun AssessmentAttemptScreen(
                 ) {
                     questions.forEachIndexed { questionIndex, item ->
                         val itemId = item.longAny("attemptQuestionId", "attempt_question_id").toString()
-                        val itemAnswer = answers[itemId] ?: item.textAny("answer")
+                        val deletedQuestion = item.optBoolean("isDeletedQuestion")
+                        val itemAnswer = if (deletedQuestion) "" else answers[itemId] ?: item.textAny("answer")
                         val selected = questionIndex == safeQuestionIndex
-                        val label = (questionIndex + 1).toString() + if (itemAnswer.isNotBlank()) " ✓" else ""
+                        val label = (questionIndex + 1).toString() + when {
+                            deletedQuestion -> " · DEL"
+                            itemAnswer.isNotBlank() -> " ✓"
+                            else -> ""
+                        }
                         val description = if (language == "hi") {
-                            "प्रश्न ${questionIndex + 1}" + if (itemAnswer.isNotBlank()) ", उत्तर दिया गया" else ", अभी उत्तर नहीं दिया"
+                            "प्रश्न ${questionIndex + 1}" + when {
+                                deletedQuestion -> ", हटाया गया, केवल पढ़ने के लिए"
+                                itemAnswer.isNotBlank() -> ", उत्तर दिया गया"
+                                else -> ", अभी उत्तर नहीं दिया"
+                            }
                         } else {
-                            "Question ${questionIndex + 1}" + if (itemAnswer.isNotBlank()) ", answered" else ", unanswered"
+                            "Question ${questionIndex + 1}" + when {
+                                deletedQuestion -> ", deleted, read only"
+                                itemAnswer.isNotBlank() -> ", answered"
+                                else -> ", unanswered"
+                            }
                         }
                         val jump: () -> Unit = {
                             val active = questions[safeQuestionIndex]
                             val activeId = active.longAny("attemptQuestionId", "attempt_question_id").toString()
-                            val activeAnswer = answers[activeId] ?: active.textAny("answer")
-                            val shouldSave = inProgress && !deadlineReached && !released &&
+                            val activeDeleted = active.optBoolean("isDeletedQuestion")
+                            val activeAnswer = if (activeDeleted) "" else answers[activeId] ?: active.textAny("answer")
+                            val shouldSave = !activeDeleted && inProgress && !deadlineReached && !released &&
                                 activeAnswer.isNotBlank() && activeAnswer != active.textAny("answer")
                             if (shouldSave) onSave(active, activeAnswer) { currentQuestionIndex = questionIndex }
                             else currentQuestionIndex = questionIndex
@@ -8275,18 +8290,21 @@ internal fun AssessmentAttemptScreen(
                     }
                     val question = questions[safeQuestionIndex]
                     val id = question.longAny("attemptQuestionId", "attempt_question_id").toString()
+                    val deletedQuestion = question.optBoolean("isDeletedQuestion")
                     val serverAnswer = question.textAny("answer")
-                    val value = answers[id] ?: serverAnswer
+                    val value = if (deletedQuestion) "" else answers[id] ?: serverAnswer
                     QuestionCard(
                         question = question,
                         answer = value,
-                        onAnswerChange = { onAnswerChange(id, it) },
-                        onSubmit = { onSave(question, value) {} },
-                        locked = !inProgress || deadlineReached,
+                        onAnswerChange = { if (!deletedQuestion) onAnswerChange(id, it) },
+                        onSubmit = { if (!deletedQuestion) onSave(question, value) {} },
+                        locked = !inProgress || deadlineReached || deletedQuestion,
                         saving = busy,
                         language = language,
                         feedback = feedbacks[id],
-                        status = if (released) {
+                        status = if (deletedQuestion) {
+                            t("DELETED · Read-only; original question retained for navigation.", "हटाया गया · केवल पढ़ने के लिए; मूल प्रश्न नेविगेशन हेतु सुरक्षित है।")
+                        } else if (released) {
                             val bpscTreAssessment = attempt.textAny("scoring_policy_code") == "BPSC_TRE_4_2026"
                             val correctness = when {
                                 bpscTreAssessment && question.optBoolean("isNotAttempted") ->
