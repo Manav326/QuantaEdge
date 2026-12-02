@@ -36,6 +36,24 @@ class AssessmentStudentExperienceContractTests(unittest.TestCase):
         self.assertIn('The timer starts only after you confirm.', android)
         self.assertIn('Leaving the response blank attracts a one-third deduction.', android)
 
+    def test_android_assessment_save_submit_and_resume_are_course_scoped(self):
+        android = (ROOT / "apps/android/app/src/main/java/com/quantaedge/android/ui/QuantaEdgeApp.kt").read_text(encoding="utf-8")
+        start = android.index("fun submitAssessment()")
+        end = android.index("fun refreshParentData()", start)
+        submit = android[start:end]
+        save_start = android.index("fun saveAssessmentAnswer(")
+        save_end = android.index("fun submitAssessment()", save_start)
+        save = android[save_start:save_end]
+
+        self.assertIn('"/answers?courseId=" + attemptCourseId', submit)
+        self.assertIn('"/submit?courseId=" + attemptCourseId', submit)
+        self.assertIn('JSONObject().put("answers", pendingAnswers)', submit)
+        self.assertLess(submit.index('put("answers", pendingAnswers)'), submit.index('"/submit?courseId="'))
+        self.assertIn('"/answers/" + questionId +', save)
+        self.assertIn('" + "?courseId=" + attemptCourseId', save)
+        self.assertIn('"?courseId=" + localCourseId', android)
+        self.assertIn('"/offline-package-token?courseId=" + attemptCourseId', submit)
+
     def test_leaving_an_active_attempt_flushes_answers_before_clearing_it(self):
         client = (ROOT / "apps/web/app/student/tests/TestsClient.tsx").read_text(encoding="utf-8")
         start = client.index("async function closeAttempt()")
