@@ -31,6 +31,10 @@ class AssessmentStudentExperienceContractTests(unittest.TestCase):
         self.assertIn('"qualifying_sections"', android)
         self.assertIn('"category_minimums"', android)
         self.assertIn('"not_attempted_count"', android)
+        self.assertIn('var showBpscStartConfirm', android)
+        self.assertIn('150 questions · 150 minutes', android)
+        self.assertIn('The timer starts only after you confirm.', android)
+        self.assertIn('Leaving the response blank attracts a one-third deduction.', android)
 
     def test_leaving_an_active_attempt_flushes_answers_before_clearing_it(self):
         client = (ROOT / "apps/web/app/student/tests/TestsClient.tsx").read_text(encoding="utf-8")
