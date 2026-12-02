@@ -138,7 +138,19 @@ public class BpscTre2026ScoringPolicy implements AssessmentScoringPolicy {
         throw new IllegalArgumentException("BPSC TRE-4 mock question " + (index + 1) + " must contain choices A, B, C and D only.");
       }
       Object marks = question.get("marks");
-      if (marks != null && new BigDecimal(String.valueOf(marks)).compareTo(BigDecimal.ONE) != 0) {
+      if (marks == null) {
+        throw new IllegalArgumentException("BPSC TRE-4 mock questions must explicitly carry one mark each.");
+      }
+      final BigDecimal parsedMarks;
+      try {
+        String marksText = String.valueOf(marks).trim();
+        if (marksText.isEmpty()) throw new NumberFormatException("marks is blank");
+        parsedMarks = new BigDecimal(marksText);
+      } catch (NumberFormatException ex) {
+        throw new IllegalArgumentException(
+            "BPSC TRE-4 mock question " + (index + 1) + " must have a valid numeric one-mark value.", ex);
+      }
+      if (parsedMarks.compareTo(BigDecimal.ONE) != 0) {
         throw new IllegalArgumentException("BPSC TRE-4 mock questions must carry one mark each.");
       }
     }
