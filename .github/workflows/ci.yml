@@ -444,6 +444,88 @@ jobs:
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
 
+
+  assessment-browser-e2e:
+    name: Student assessment browser end-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install student web dependencies
+        working-directory: apps/web
+        run: npm install --no-package-lock --no-audit --no-fund
+      - name: Install Chromium for real browser interaction tests
+        run: npx --yes --package=playwright@1.56.1 playwright install chromium
+      - name: Validate assessment browser runner syntax
+        working-directory: apps/web
+        run: node --check tests/assessment-journey.browser.mjs
+      - name: Run complete student assessment journey across device viewports
+        working-directory: apps/web
+        env:
+          QUANTAEDGE_ASSESSMENT_E2E_ARTIFACT_DIR: ${{ runner.temp }}/assessment-browser
+        run: |
+          set -euo pipefail
+          mkdir -p "$QUANTAEDGE_ASSESSMENT_E2E_ARTIFACT_DIR"
+          npx --yes --package=playwright@1.56.1 -c 'PLAYWRIGHT_MODULE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")" node tests/assessment-journey.browser.mjs'
+      - name: Upload assessment browser screenshots and execution summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantaedge-assessment-browser-qa
+          path: ${{ runner.temp }}/assessment-browser/
+          if-no-files-found: warn
+          retention-days: 14
+
+  android-assessment-emulator:
+    name: Android assessment screen instrumentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Run real Android assessment screen interactions on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            gradle -p apps/android connectedDebugAndroidTest --no-daemon --build-cache
+      - name: Upload Android assessment instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantaedge-android-assessment-instrumentation
+          path: |
+            apps/android/app/build/reports/androidTests/connected/
+            apps/android/app/build/outputs/androidTest-results/connected/
+          if-no-files-found: warn
+          retention-days: 14
+
   build-admin:
     name: Build admin image
     runs-on: ubuntu-latest
