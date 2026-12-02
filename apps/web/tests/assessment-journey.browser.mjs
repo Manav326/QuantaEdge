@@ -102,7 +102,7 @@ function buildQuestions(savedAnswers, released) {
     };
   });
 }
-function createFixture(failFirstSave = false) {
+function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60) {
   const state = {
     attempt: null, savedAnswers: new Map(), saveAttempts: new Map(), saveRequests: [],
     submissionCount: 0, startCount: 0, failFirstSave, firstSaveFailureUsed: false,
@@ -235,7 +235,7 @@ function createFixture(failFirstSave = false) {
           state.attempt = {
             status: "IN_PROGRESS",
             started_at: new Date().toISOString(),
-            deadline_at: new Date(Date.now() + 150 * 60 * 1000).toISOString()
+            deadline_at: new Date(Date.now() + deadlineSeconds * 1000).toISOString()
           };
         }
         return responseJson(route, buildAttempt(), 201);
@@ -470,6 +470,80 @@ async function runStudentJourney(browser, viewport, options = {}) {
   }
 }
 
+
+async function runAutomaticExpiryJourney(browser) {
+  const label = "mobile-390-auto-submit-expiry";
+  const startedAt = Date.now();
+  // Fail the first autosave intentionally. On timer expiry, the production submit
+  // path must flush the still-dirty response before submitting the attempt.
+  const fixture = createFixture(true, 10);
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: "light",
+    reducedMotion: "reduce"
+  });
+  await context.addInitScript(() => {
+    localStorage.setItem("qe-locale", "english");
+    localStorage.setItem("qe-learning-language", "en");
+    localStorage.setItem("qe.appearance-mode.v1", "light");
+  });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  await fixture.install(page);
+  try {
+    console.log("[QA-CASE-START] BPSC-UI-02 | deadline auto-submit with failed pending autosave | viewport=" + label);
+    await page.goto(baseUrl + "/student/tests?courseId=" + courseId, { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "Tests available to you" }).waitFor({ state: "visible", timeout: 30000 });
+    await page.getByRole("button", { name: "Start test", exact: true }).click();
+    await page.getByRole("dialog", { name: "Before you begin" }).getByRole("button", { name: "Start test", exact: true }).click();
+    await page.getByText(/Question 1 of 150/i).waitFor({ state: "visible" });
+    await page.locator('input[type="radio"][value="A"]').check();
+
+    await waitUntil(() => fixture.state.firstSaveFailureUsed, "first failed autosave before deadline");
+    assert.equal(fixture.state.savedAnswers.has(10001), false,
+      "The failing autosave must not be treated as a persisted answer.");
+    await waitUntil(() => fixture.state.submissionCount === 1, "automatic server-deadline submission", 25000);
+    await page.getByText(/Merit score/i).first().waitFor({ state: "visible", timeout: 20000 });
+
+    assert.equal(fixture.state.savedAnswers.get(10001), "A",
+      "The pending response must be flushed successfully before the timer-driven submit.");
+    assert.equal(fixture.state.submissionCount, 1, "Timer expiry must submit the attempt exactly once.");
+    const saveIndex = fixture.state.apiRequests.findIndex(item => item.method === "PUT" &&
+      item.path === "/api/v1/learning/assessment-attempts/" + attemptId + "/answers");
+    const submitIndex = fixture.state.apiRequests.findIndex(item => item.method === "POST" &&
+      item.path === "/api/v1/learning/assessment-attempts/" + attemptId + "/submit");
+    assert.ok(saveIndex >= 0 && submitIndex > saveIndex,
+      "Pending answers must be retried before the automatic submission request.");
+    assert.equal(fixture.state.unhandledApi.length, 0);
+    assert.equal(pageErrors.length, 0, "Browser runtime errors: " + pageErrors.join(" | "));
+    await noHorizontalOverflow(page, label);
+    await screenshot(page, label + "-result");
+
+    const result = {
+      caseId: "BPSC-UI-02",
+      viewport: label,
+      status: "PASS",
+      elapsedMs: Date.now() - startedAt,
+      firstSaveFailed: fixture.state.firstSaveFailureUsed,
+      successfulAnswer: fixture.state.savedAnswers.get(10001),
+      submissionCount: fixture.state.submissionCount,
+      apiRequestCount: fixture.state.apiRequests.length
+    };
+    console.log("[QA-CASE-PASS] BPSC-UI-02 | " + label + " | " + result.elapsedMs + "ms | auto-submit retried the failed answer save");
+    return result;
+  } catch (error) {
+    await page.screenshot({ path: join(artifactDirectory, label + "-failure.png"), fullPage: true }).catch(() => {});
+    console.error("[QA-CASE-FAIL] BPSC-UI-02 | " + label + " | " + (error instanceof Error ? error.stack : String(error)));
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
 const server = startWebServer();
 let browser;
 const results = [];
@@ -493,6 +567,11 @@ try {
     }));
   } catch (error) {
     failures.push({ viewport: "mobile-390-dark", error: error instanceof Error ? error.message : String(error) });
+  }
+  try {
+    results.push(await runAutomaticExpiryJourney(browser));
+  } catch (error) {
+    failures.push({ viewport: "mobile-390-auto-submit-expiry", error: error instanceof Error ? error.message : String(error) });
   }
 } finally {
   if (browser) await browser.close();
