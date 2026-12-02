@@ -117,6 +117,10 @@ fun QuestionCard(
     language: String = "hi"
 ) {
     val options = jsonArrayValue(question.opt("options")).objectItems()
+    val deletedQuestion = question.optBoolean("isDeletedQuestion") ||
+        question.textAny("answer_key_status", "answer_key_value").equals("DELETED", ignoreCase = true)
+    val readOnly = locked || deletedQuestion
+    val displayAnswer = if (deletedQuestion) "" else answer
     val prompt = question.textAny("prompt", "question", "title").ifBlank { "प्रश्न" }
     val type = question.textAny("question_type", "questionType").uppercase()
     val responseMode = question.textAny("response_mode", "responseMode").uppercase()
@@ -125,14 +129,27 @@ fun QuestionCard(
     val optionKeys = options.map { option ->
         option.textAny("key", "option_key", "value").ifBlank { option.textAny("label", "text") }
     }.filter { it.isNotBlank() }
-    val selectedMulti = parseAnswerKeyArray(answer).toSet()
-    val orderedKeys = displayedOrder(answer, optionKeys)
+    val selectedMulti = parseAnswerKeyArray(displayAnswer).toSet()
+    val orderedKeys = displayedOrder(displayAnswer, optionKeys)
     val isMultiSelect = type in setOf("MULTI_OPTION", "MULTI_SELECT", "MULTIPLE_SELECT", "MULTI_CHOICE") ||
         responseMode in setOf("MULTI_OPTION", "MULTI_SELECT", "MULTIPLE_SELECT", "MULTI_CHOICE")
     val isNumericInput = type in setOf("NUMERICAL", "NUMERIC", "INPUT") || responseMode == "NUMERIC"
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (deletedQuestion) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                ) {
+                    Text(
+                        if (language == "en") "DELETED · This question and its original options are read-only." else "हटाया गया · यह प्रश्न और इसके मूल विकल्प केवल पढ़ने के लिए हैं।",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(localizedUiText("प्रश्न ") + question.textAny("sequence_no", "sort_order").ifBlank { "" },
                     style = MaterialTheme.typography.labelMedium)
@@ -166,7 +183,7 @@ fun QuestionCard(
                                         next.add(index - 1, value)
                                         onAnswerChange(JSONArray(next).toString())
                                     },
-                                    enabled = !locked && !saving && index > 0
+                                    enabled = !readOnly && !saving && index > 0
                                 ) { Text(localizedUiText("↑")) }
                                 TextButton(
                                     onClick = {
@@ -175,7 +192,7 @@ fun QuestionCard(
                                         next.add(index + 1, value)
                                         onAnswerChange(JSONArray(next).toString())
                                     },
-                                    enabled = !locked && !saving && index < orderedKeys.lastIndex
+                                    enabled = !readOnly && !saving && index < orderedKeys.lastIndex
                                 ) { Text(localizedUiText("↓")) }
                             }
                         }
@@ -197,7 +214,7 @@ fun QuestionCard(
                                     val selected = optionKeys.filter { it in next }
                                     onAnswerChange(if (selected.isEmpty()) "" else JSONArray(selected).toString())
                                 },
-                                enabled = !locked && !saving
+                                enabled = !readOnly && !saving
                             )
                             LearningMathText(label, modifier = Modifier.weight(1f))
                         }
@@ -215,22 +232,22 @@ fun QuestionCard(
                     Text(localizedUiText("Enter matching pairs as a JSON map (for example, 1 maps to A and 2 maps to B)."),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                     OutlinedTextField(
-                        value = answer,
-                        onValueChange = onAnswerChange,
+                        value = displayAnswer,
+                        onValueChange = { value -> if (!readOnly) onAnswerChange(value) },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(localizedUiText("मिलान के उत्तर")) },
-                        enabled = !locked && !saving,
+                        enabled = !readOnly && !saving,
                         minLines = 3,
                         maxLines = 6
                     )
                 }
                 isNumericInput -> {
                     OutlinedTextField(
-                        value = answer,
-                        onValueChange = onAnswerChange,
+                        value = displayAnswer,
+                        onValueChange = { value -> if (!readOnly) onAnswerChange(value) },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(localizedUiText("अपना संख्यात्मक उत्तर लिखें")) },
-                        enabled = !locked && !saving,
+                        enabled = !readOnly && !saving,
                         minLines = 1,
                         maxLines = 2,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -246,17 +263,17 @@ fun QuestionCard(
                         } else option.textAny("label", "text").ifBlank { key }
                         Row(
                             modifier = Modifier.fillMaxWidth().selectable(
-                                selected = answer == key,
-                                enabled = !locked && !saving,
+                                selected = displayAnswer == key,
+                                enabled = !readOnly && !saving,
                                 role = Role.RadioButton,
-                                onClick = { onAnswerChange(key) }
+                                onClick = { if (!readOnly) onAnswerChange(key) }
                             ),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
-                                selected = answer == key,
-                                onClick = { onAnswerChange(key) },
-                                enabled = !locked && !saving
+                                selected = displayAnswer == key,
+                                onClick = { if (!readOnly) onAnswerChange(key) },
+                                enabled = !readOnly && !saving
                             )
                             LearningMathText(label, modifier = Modifier.weight(1f).padding(start = 8.dp))
                         }
@@ -277,11 +294,11 @@ fun QuestionCard(
                         "ASSERTION_REASON", "DIAGRAM", "MAP", "MATCH", "ORDER"
                     )
                     OutlinedTextField(
-                        value = answer,
-                        onValueChange = onAnswerChange,
+                        value = displayAnswer,
+                        onValueChange = { value -> if (!readOnly) onAnswerChange(value) },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(localizedUiText(inputLabel)) },
-                        enabled = !locked && !saving,
+                        enabled = !readOnly && !saving,
                         minLines = if (longAnswer) 3 else 1,
                         maxLines = 6
                     )
@@ -293,14 +310,14 @@ fun QuestionCard(
                 LearningMathText(feedback, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
             }
             if (onTutorHelp != null) {
-                TextButton(onClick = onTutorHelp, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = onTutorHelp, enabled = !saving && !deletedQuestion, modifier = Modifier.fillMaxWidth()) {
                     Text(localizedUiText("Tutor से मदद लें"))
                 }
             }
-            if (!locked && showSubmitButton) {
+            if (!readOnly && showSubmitButton) {
                 Button(
                     onClick = onSubmit,
-                    enabled = !saving && answer.isNotBlank(),
+                    enabled = !saving && !deletedQuestion && displayAnswer.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(localizedUiText(if (saving) "सहेज रहे हैं…" else submitLabel))
