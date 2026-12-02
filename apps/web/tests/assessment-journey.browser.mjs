@@ -76,8 +76,8 @@ function buildQuestions(savedAnswers, released) {
     const sectionCode = number <= 30 ? "LANGUAGE_QUALIFYING" : number <= 70 ? "GENERAL_STUDIES" : "COMPUTER_SCIENCE";
     const answer = savedAnswers.get(id) || "";
     const isNotAttempted = released && answer === "E";
-    const isCorrect = released && answer === "A" && number === 2;
-    const isIncorrect = released && answer === "B" && number === 4;
+    const isCorrect = released && answer === "A";
+    const isIncorrect = released && Boolean(answer) && answer !== "E" && !isCorrect;
     const isBlank = released && !answer;
     return {
       attemptQuestionId: id, answerId: 20000 + number, question_type: "MCQ",
@@ -122,6 +122,38 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60) {
   const buildAttempt = () => {
     const released = Boolean(state.attempt && state.attempt.status === "RELEASED");
     const submittedAt = released ? state.attempt.submitted_at : null;
+    const questions = buildQuestions(state.savedAnswers, released);
+    const summarizeSection = (sectionCode, sectionName, resultPolicy) => {
+      const rows = questions.filter(question => question.section_code === sectionCode);
+      const correctCount = rows.filter(question => question.isCorrect === true).length;
+      const incorrectCount = rows.filter(question => question.isCorrect === false).length;
+      const blankCount = rows.filter(question => question.isBlank === true).length;
+      const notAttemptedCount = rows.filter(question => question.isNotAttempted === true).length;
+      const earnedMarks = correctCount;
+      const penaltyMarks = (incorrectCount + blankCount) / 3;
+      const decimal = value => Number(value.toFixed(12));
+      return {
+        section_code: sectionCode,
+        section_name: sectionName,
+        result_policy: resultPolicy,
+        question_count: rows.length,
+        correct_count: correctCount,
+        incorrect_count: incorrectCount,
+        unanswered_count: blankCount,
+        blank_count: blankCount,
+        not_attempted_count: notAttemptedCount,
+        max_score: rows.length,
+        earned_marks: decimal(earnedMarks),
+        penalty_marks: decimal(penaltyMarks),
+        net_score: decimal(earnedMarks - penaltyMarks)
+      };
+    };
+    const language = summarizeSection("LANGUAGE_QUALIFYING", "Language", "QUALIFYING_ONLY");
+    const generalStudies = summarizeSection("GENERAL_STUDIES", "General Studies", "SCORED");
+    const computerScience = summarizeSection("COMPUTER_SCIENCE", "Computer Science", "SCORED");
+    const meritScore = generalStudies.net_score + computerScience.net_score;
+    const meritPenalty = generalStudies.penalty_marks + computerScience.penalty_marks;
+    const decimal = value => Number(value.toFixed(12));
     return {
       attempt_id: attemptId, assessment_id: assessmentId, test_id: "BPSC-TRE-4-MOCK-01",
       course_id: courseId, attempt_number: 1, status: released ? "RELEASED" : "IN_PROGRESS",
@@ -129,41 +161,46 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60) {
       deadline_at: state.attempt.deadline_at,
       submitted_at: submittedAt, released_at: submittedAt,
       assessment_title: "BPSC TRE-4.0 Mock Test 01", subject_name: "BPSC TRE",
-      questions: buildQuestions(state.savedAnswers, released), resultReleased: released,
-      final_score: "-48.33", auto_score: "-48.33", penalty_score: "48.33",
-      negative_marking_fraction: "0.333333333333", max_score: 150,
-      scoring_policy_code: "BPSC_TRE_4_2026", scoring_policy_version: 1,
-      merit_score: "-40.00", merit_max_score: 120,
-      language_qualifying_score: "-8.33", language_qualifying_max_score: 30,
-      language_minimum_score: 9, language_minimum_percent: 30, language_qualifies: false,
+      questions,
+      resultReleased: released,
+      // The API's final_score and penalty_score represent merit-bearing sections only.
+      // Language is reported separately and must never be folded into the 120-mark merit score.
+      final_score: decimal(meritScore), auto_score: decimal(meritScore),
+      penalty_score: decimal(meritPenalty), negative_marking_fraction: "0.333333333333",
+      max_score: 120, scoring_policy_code: "BPSC_TRE_4_2026", scoring_policy_version: 1,
+      merit_score: decimal(meritScore), merit_max_score: 120,
+      language_qualifying_score: language.net_score, language_qualifying_max_score: 30,
+      language_minimum_score: 9, language_minimum_percent: 30,
+      language_qualifies: language.net_score >= 9,
       category_minimums: [
-        { category_code: "UR", label: "Unreserved", minimum_percent: 40, minimum_marks: 48, denominator_marks: 120 },
-        { category_code: "SC", label: "Scheduled Caste", minimum_percent: 32, minimum_marks: 38.4, denominator_marks: 120 }
+        { category_code: "GENERAL", label: "General / unreserved", minimum_percent: 40, minimum_marks: 48, denominator_marks: 120 },
+        { category_code: "BC", label: "Backward Class", minimum_percent: 36.5, minimum_marks: 43.8, denominator_marks: 120 },
+        { category_code: "EBC", label: "Extremely Backward Class", minimum_percent: 34, minimum_marks: 40.8, denominator_marks: 120 },
+        { category_code: "SC_ST_WOMEN_DIVYANG", label: "SC / ST / Women / Divyang", minimum_percent: 32, minimum_marks: 38.4, denominator_marks: 120 }
       ],
       category_minimums_basis_note: "Reference thresholds only. Candidate category and domicile are not inferred.",
       result_policy_note: "Language is qualifying only; merit is based on General Studies and Computer Science.",
-      section_results: [
-        { section_code: "GENERAL_STUDIES", section_name: "General Studies", result_policy: "SCORED", question_count: 40, correct_count: 0, incorrect_count: 0, unanswered_count: 40, blank_count: 40, not_attempted_count: 0, max_score: 40, earned_marks: 0, penalty_marks: 13.3333333333, net_score: -13.3333333333 },
-        { section_code: "COMPUTER_SCIENCE", section_name: "Computer Science", result_policy: "SCORED", question_count: 80, correct_count: 0, incorrect_count: 0, unanswered_count: 80, blank_count: 80, not_attempted_count: 0, max_score: 80, earned_marks: 0, penalty_marks: 26.6666666667, net_score: -26.6666666667 }
-      ],
-      qualifying_sections: [
-        { section_code: "LANGUAGE_QUALIFYING", section_name: "Language", result_policy: "QUALIFYING_ONLY", question_count: 30, correct_count: 1, incorrect_count: 1, unanswered_count: 28, blank_count: 28, not_attempted_count: 1, max_score: 30, earned_marks: 1, penalty_marks: 9.3333333333, net_score: -8.3333333333 }
-      ]
+      section_results: [generalStudies, computerScience],
+      qualifying_sections: [language]
     };
   };
-  const resultHistory = () => state.attempt && state.attempt.status === "RELEASED" ? [{
-    attempt_id: attemptId, assessment_id: assessmentId, test_id: "BPSC-TRE-4-MOCK-01",
-    attempt_number: 1, status: "RELEASED", submitted_at: state.attempt.submitted_at,
-    released_at: state.attempt.released_at, final_score: "-48.33", max_score: 150,
-    best_score: "-48.33", attempt_count: 1,
-    attempts: [{
-      attempt_id: attemptId, attempt_number: 1, status: "RELEASED",
-      submitted_at: state.attempt.submitted_at, released_at: state.attempt.released_at,
-      final_score: "-48.33", max_score: 150, scoring_policy_code: "BPSC_TRE_4_2026"
-    }],
-    assessment_title: "BPSC TRE-4.0 Mock Test 01", assessment_type: "COMPETITIVE",
-    subject_name: "BPSC TRE", question_count: questionCount
-  }] : [];
+  const resultHistory = () => {
+    if (!state.attempt || state.attempt.status !== "RELEASED") return [];
+    const scored = buildAttempt();
+    return [{
+      attempt_id: attemptId, assessment_id: assessmentId, test_id: "BPSC-TRE-4-MOCK-01",
+      attempt_number: 1, status: "RELEASED", submitted_at: state.attempt.submitted_at,
+      released_at: state.attempt.released_at, final_score: scored.final_score, max_score: scored.max_score,
+      best_score: scored.final_score, attempt_count: 1,
+      attempts: [{
+        attempt_id: attemptId, attempt_number: 1, status: "RELEASED",
+        submitted_at: state.attempt.submitted_at, released_at: state.attempt.released_at,
+        final_score: scored.final_score, max_score: scored.max_score, scoring_policy_code: "BPSC_TRE_4_2026"
+      }],
+      assessment_title: "BPSC TRE-4.0 Mock Test 01", assessment_type: "COMPETITIVE",
+      subject_name: "BPSC TRE", question_count: questionCount
+    }];
+  };
 
   async function install(page) {
     await page.route("**/api/v1/**", async route => {
@@ -425,6 +462,14 @@ async function runStudentJourney(browser, viewport, options = {}) {
     assert.equal(fixture.state.unhandledApi.length, 0,
       "Every browser API call needs an explicit fixture: " + JSON.stringify(fixture.state.unhandledApi));
     await page.getByText(/Qualifying language section/i).waitFor({ state: "visible" });
+    const meritScoreText = (await page.locator('[class*="resultScorePrimary"] strong').innerText()).replace(/\\s+/g, " ").trim();
+    assert.match(meritScoreText, /^-40\\s*\\/\\s*120$/,
+      "The 120-mark merit score must exclude the qualifying language section.");
+    await page.getByText("-8.33 / 30", { exact: true }).waitFor({ state: "visible" });
+    const meritPenaltyText = await page.getByText(/Total merit-section negative marking/i).innerText();
+    assert.match(meritPenaltyText, /40(?:\\.00)?/,
+      "Merit penalty must include the 120 scored blanks, not qualifying-section penalties.");
+    await page.getByText("1 incorrect · 27 blank · 1 E selected", { exact: true }).waitFor({ state: "visible" });
     await assertNoHorizontalOverflow(page, label + " released result");
     await saveScreenshot(page, label + "-released-result-q150");
 
