@@ -2849,10 +2849,11 @@ public class AssessmentController {
       BigDecimal awarded;
       BigDecimal questionPenalty=BigDecimal.ZERO;
       if (deletedQuestion) {
-        // Do not turn a withdrawn item into a blank response, a penalty or a grading task.
+        // Keep the database answer-status vocabulary intact. The learner-facing API overrides
+        // it to DELETED from the immutable question snapshot; this row is neither graded nor penalized.
         correct = null;
         awarded = BigDecimal.ZERO;
-        answerStatus = "DELETED";
+        answerStatus = "NOT_ANSWERED";
       } else if(scoringPolicy.isExplicitNotAttempted(response)) {
         // BPSC option E is an intentional skip and is distinct from a fully blank response.
         correct=null;
