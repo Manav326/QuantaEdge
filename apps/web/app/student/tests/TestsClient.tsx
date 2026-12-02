@@ -251,13 +251,14 @@ function QuestionContent({question,response,review=false,disabled=false,onAnswer
         :review&&chosen&&question.isCorrect===true?translateUi(locale, 'legacy.web.your.recorded.answer.correct.d15f6d71')
         :review&&chosen?translateUi(locale, 'legacy.web.your.recorded.answer.a7e68292')
         :review&&correct?translateUi(locale, 'legacy.web.correct.answer.2a6f5308'):'';
+      const optionLabel=option.notAttempted?t('Not Attempted (E)','प्रयास नहीं किया (E)'):option.label;
       return <label key={option.key} className={[styles.option,!review&&chosen?styles.optionSelected:'',tone].filter(Boolean).join(' ')}>
         <input type="radio" name={'question-'+question.attemptQuestionId} value={key} checked={chosen} disabled={disabled||review} onChange={()=>onAnswer?.(option.key)}/>
         <span className={styles.optionKey}>{option.key}</span>
         <div className={styles.optionText}>{(option.content_kind==='CODE'||option.content_kind==='MATHEMATICAL'||
           (option.code_line_indices?.length||0)>0||(option.math_line_indices?.length||0)>0)
           ?<pre className={styles.optionCodeBlock}><code>{option.label}</code></pre>
-          :option.label}{hint&&<small className={wrongChosen?styles.optionHintIncorrect:correct||question.isCorrect===true?styles.optionHintCorrect:styles.optionHintNeutral}>{hint}</small>}</div>
+          :optionLabel}{hint&&<small className={wrongChosen?styles.optionHintIncorrect:correct||question.isCorrect===true?styles.optionHintCorrect:styles.optionHintNeutral}>{hint}</small>}</div>
         {review&&(chosen||correct)&&<span className={styles.optionOutcome}
           aria-label={wrongChosen?translateUi(locale, 'legacy.web.incorrect.answer.e6b805c5'):correct?translateUi(locale, 'legacy.web.correct.answer.2a6f5308'):question.isCorrect===true?translateUi(locale, 'legacy.web.correct.d01db0a2'):translateUi(locale, 'legacy.web.recorded.answer.02081560')}>
           {wrongChosen?'!':correct||question.isCorrect===true?'✓':'i'}
