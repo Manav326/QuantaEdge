@@ -3,7 +3,7 @@ package com.quantaedge.android.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -186,7 +186,7 @@ class AssessmentAttemptScreenInstrumentedTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText("Option A for question 31").assertIsDisplayed()
         composeRule.onNodeWithText("Option D for question 31").assertIsDisplayed()
-        composeRule.onNodeWithText("Not Attempted (E)").assertDoesNotExist()
+        assertTrue(composeRule.onAllNodesWithText("Not Attempted (E)").fetchSemanticsNodes().isEmpty())
         assertTrue(harness.answers["10031"].isNullOrBlank())
         assertTrue(harness.savedAnswers["10031"].isNullOrBlank())
 
