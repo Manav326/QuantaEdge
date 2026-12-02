@@ -71,19 +71,22 @@ class AssessmentAttemptScreenInstrumentedTest {
             if (released) {
                 val isE = answer == "E"
                 val isBlank = answer.isBlank()
+                val isCorrect = answer == "A"
+                val isIncorrect = answer.isNotBlank() && !isE && !isCorrect
                 item.put("isNotAttempted", isE)
                 item.put("isBlank", isBlank)
-                if (number == 2 && answer == "A") item.put("isCorrect", true)
-                else if (number == 4 && answer == "B") item.put("isCorrect", false)
-                else if (isE || isBlank) item.put("isCorrect", JSONObject.NULL)
-                else item.put("isCorrect", false)
+                when {
+                    isCorrect -> item.put("isCorrect", true)
+                    isIncorrect -> item.put("isCorrect", false)
+                    else -> item.put("isCorrect", JSONObject.NULL)
+                }
                 item.put("awardedMarks", when {
-                    number == 2 && answer == "A" -> 1
+                    isCorrect -> 1
                     isE -> 0
-                    isBlank || (number == 4 && answer == "B") -> -0.333333333333
+                    isBlank || isIncorrect -> -0.333333333333
                     else -> 0
                 })
-                item.put("penaltyMarks", if (isBlank || (number == 4 && answer == "B")) 0.333333333333 else 0)
+                item.put("penaltyMarks", if (isBlank || isIncorrect) 0.333333333333 else 0)
                 item.put("correctAnswer", JSONObject().put("kind", "OPTION").put("value", "A"))
                 item.put("explanation", "The approved QA explanation for question $number.")
             }
@@ -92,7 +95,7 @@ class AssessmentAttemptScreenInstrumentedTest {
         return JSONObject()
             .put("attempt_id", 8001)
             .put("assessment_id", 501)
-            .put("course_id", if (released) 0 else 101)
+            .put("course_id", 101)
             .put("attempt_number", 1)
             .put("status", status)
             .put("resultReleased", released)
@@ -103,7 +106,7 @@ class AssessmentAttemptScreenInstrumentedTest {
             .put("assessment_title", "BPSC TRE-4.0 Mock Test 01")
             .put("subject_name", "BPSC TRE")
             .put("question_count", 150)
-            .put("max_score", 150)
+            .put("max_score", 120)
             .put("scoring_policy_code", "BPSC_TRE_4_2026")
             .put("scoring_policy_version", 1)
             .put("questions", questions)
