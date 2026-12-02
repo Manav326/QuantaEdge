@@ -7709,6 +7709,7 @@ internal fun AssessmentAttemptScreen(
     val released = attempt.optBoolean("resultReleased")
     val offlinePendingSync = attempt.optBoolean("offlinePendingSync")
     val inProgress = phase == "IN_PROGRESS" && !offlinePendingSync
+    var showSubmitConfirmation by rememberSaveable(attemptId) { mutableStateOf(false) }
     val deadlineText = attempt.textAny("deadline_at", "deadlineAt")
     val deadlineEpochMillis = remember(deadlineText) {
         AssessmentTimer.deadlineEpochMillis(deadlineText)
@@ -8386,14 +8387,8 @@ internal fun AssessmentAttemptScreen(
             }
         }
         if (inProgress) {
-            Button(onClick = onSubmit, enabled = !busy && attemptId > 0, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Text(
-                    when {
-                        deadlineReached && attempt.optBoolean("offlineMode") -> t("Time is up — sync answers", "समय पूरा — उत्तर sync करें")
-                        deadlineReached -> t("Time is up — submit test", "समय पूरा — टेस्ट जमा करें")
-                        else -> t("Submit test", "टेस्ट जमा करें")
-                    }
-                )
+            Button(onClick = { showSubmitConfirmation = true }, enabled = !busy && attemptId > 0 && !deadlineReached, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text(t("Submit test", "टेस्ट जमा करें"))
             }
         } else if (offlinePendingSync) {
             Button(onClick = onSubmit, enabled = !busy && attemptId > 0,
@@ -8405,6 +8400,29 @@ internal fun AssessmentAttemptScreen(
                 Text(localizedUiText("परिणाम की स्थिति रिफ्रेश करें"))
             }
         }
+    }
+    if (showSubmitConfirmation && inProgress) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) showSubmitConfirmation = false },
+            title = { Text(t("Submit this test?", "क्या यह टेस्ट जमा करें?")) },
+            text = { Text(t(
+                "Your saved answers will be graded and this attempt will be final. You cannot change your answers after submission.",
+                "आपके सुरक्षित उत्तरों का मूल्यांकन होगा और यह प्रयास अंतिम हो जाएगा। जमा करने के बाद उत्तर नहीं बदले जा सकेंगे।"
+            )) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSubmitConfirmation = false
+                    onSubmit()
+                }, enabled = !busy) {
+                    Text(t("Submit now", "अभी जमा करें"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSubmitConfirmation = false }, enabled = !busy) {
+                    Text(t("Continue test", "टेस्ट जारी रखें"))
+                }
+            }
+        )
     }
 }
 
