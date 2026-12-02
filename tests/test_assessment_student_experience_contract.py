@@ -69,7 +69,7 @@ class AssessmentStudentExperienceContractTests(unittest.TestCase):
         save_end = android.index("fun submitAssessment()", save_start)
         save = android[save_start:save_end]
 
-        self.assertIn('"/answers?courseId=" + attemptCourseId', submit)
+        self.assertNotIn('"/answers?courseId=" + attemptCourseId', submit)
         self.assertIn('"/submit?courseId=" + attemptCourseId', submit)
         self.assertIn('persistPendingAssessmentAnswers(assessmentAttempt, answers.toMap())', submit)
         self.assertLess(submit.index('persistPendingAssessmentAnswers('), submit.index('"/submit?courseId="'))
