@@ -8224,12 +8224,18 @@ private fun AssessmentAttemptScreen(
                         language = language,
                         feedback = feedbacks[id],
                         status = if (released) {
+                            val bpscTreAssessment = attempt.textAny("scoring_policy_code") == "BPSC_TRE_4_2026"
                             val correctness = when {
+                                bpscTreAssessment && question.optBoolean("isNotAttempted") ->
+                                    t("E selected · zero marks, no penalty", "E चुना · शून्य अंक, कोई कटौती नहीं")
+                                bpscTreAssessment && question.optBoolean("isBlank") ->
+                                    t("Blank · one-third penalty", "खाली · एक-तिहाई कटौती")
                                 question.has("isCorrect") && !question.isNull("isCorrect") ->
-                                    if (question.optBoolean("isCorrect")) "सही" else "गलत"
-                                else -> "जाँच पूरी"
+                                    if (question.optBoolean("isCorrect")) t("Correct", "सही") else t("Incorrect", "गलत")
+                                else -> t("Reviewed", "जाँच पूरी")
                             }
-                            "परिणाम: " + correctness + " • अंक: " + question.textAny("awardedMarks", "maxMarks")
+                            t("Result: ", "परिणाम: ") + correctness + " • " +
+                                t("Marks: ", "अंक: ") + question.textAny("awardedMarks", "maxMarks")
                         } else null,
                         submitLabel = "उत्तर सहेजें",
                         showSubmitButton = false
