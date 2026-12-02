@@ -340,7 +340,7 @@ async function assertNoHorizontalOverflow(page, label) {
 }
 async function clickResultActionAboveMobileNavigation(page, locator, label) {
   await locator.scrollIntoViewIfNeeded();
-  const mobileNavigation = page.locator('nav[aria-label="Student navigation"]');
+  const mobileNavigation = page.locator('nav.qe-student-mobile-nav[aria-label="Student navigation"]');
   if (await mobileNavigation.isVisible()) {
     const [actionBox, navigationBox] = await Promise.all([locator.boundingBox(), mobileNavigation.boundingBox()]);
     assert.ok(actionBox && navigationBox, label + " and student navigation must have measurable bounds.");
