@@ -928,13 +928,13 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals("DELETED",deleted.get("answerStatus"));
     assertEquals("BPSC integration question 31",deleted.get("prompt"));
     assertEquals("",deleted.get("answer"));
-    assertEquals(0,new BigDecimal(String.valueOf(deleted.get("maxMarks"))).compareTo(BigDecimal.ZERO));
+    assertEquals(0,new BigDecimal(String.valueOf(deleted.get("maxMarks"))).compareTo(BigDecimal.ONE));
     assertEquals(4,((List<?>)deleted.get("options")).size(),
         "The original source options remain visible for read-only reference.");
     assertFalse(deleted.containsKey("correctAnswer"),
         "A deleted item must not reveal or imply a correct option.");
-    assertEquals(119,new BigDecimal(String.valueOf(started.get("max_score"))).intValue(),
-        "The deleted one-mark item is removed from the merit denominator.");
+    assertEquals(120,new BigDecimal(String.valueOf(started.get("max_score"))).intValue(),
+        "The denominator is preserved until the subject expert approves the deleted-question scoring treatment.");
 
     ResponseStatusException singleSave=assertThrows(ResponseStatusException.class,
         ()->controller.saveAnswer(attemptId,deletedQuestionId,fixture.courseId(),Map.of("answer","A"),
@@ -960,22 +960,23 @@ class AssessmentLifecycleIntegrationTest {
         fixture.student(),fixture.tenant());
     Map<String,Object> submitted=controller.submitAttempt(
         attemptId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
-    assertEquals("RELEASED",submitted.get("status"),
-        "A deleted source question must not create a pending manual-grading blocker.");
-    List<Map<String,Object>> released=(List<Map<String,Object>>)submitted.get("questions");
-    Map<String,Object> releasedDeleted=released.get(30);
-    assertEquals("DELETED",releasedDeleted.get("answerStatus"));
-    assertEquals("",releasedDeleted.get("answer"));
-    assertEquals(0,new BigDecimal(String.valueOf(releasedDeleted.get("awardedMarks"))).compareTo(BigDecimal.ZERO));
-    assertEquals(0,new BigDecimal(String.valueOf(releasedDeleted.get("penaltyMarks"))).compareTo(BigDecimal.ZERO));
-    assertEquals(0,new BigDecimal(String.valueOf(submitted.get("max_score"))).compareTo(new BigDecimal("119")));
-    assertEquals(new BigDecimal("-38.33"),
-        new BigDecimal(String.valueOf(submitted.get("final_score"))).setScale(2,java.math.RoundingMode.HALF_UP),
-        "The one correct merit answer earns one mark; only the 118 remaining blank merit questions attract penalties.");
-    assertEquals("NOT_ANSWERED",jdbc.queryForObject("""
-      select answer_status from student_assessment_answer where attempt_question_id=?
-      """,String.class,deletedQuestionId),
-      "The persistent answer-status enum remains unchanged; the API exposes DELETED from the question snapshot.");
+    assertEquals("AWAITING_REVIEW",submitted.get("status"),
+        "Unresolved deleted-question treatment must hold the result for paper-level review, not invent a score.");
+    assertEquals(false,submitted.get("resultReleased"));
+    List<Map<String,Object>> pending=(List<Map<String,Object>>)submitted.get("questions");
+    Map<String,Object> pendingDeleted=pending.get(30);
+    assertEquals("DELETED",pendingDeleted.get("answerStatus"));
+    assertEquals("",pendingDeleted.get("answer"));
+    assertEquals(120,new BigDecimal(String.valueOf(submitted.get("max_score"))).intValue(),
+        "Keep the original denominator until the adopted paper scoring rule is resolved.");
+    Map<String,Object> deletedAnswer=jdbc.queryForMap("""
+      select answer_status,response_payload::text,awarded_marks,penalty_marks
+      from student_assessment_answer where attempt_question_id=?
+      """,deletedQuestionId);
+    assertEquals("PENDING_REVIEW",deletedAnswer.get("answer_status"));
+    assertEquals("\"\"",deletedAnswer.get("response_payload"));
+    assertEquals(0,new BigDecimal(String.valueOf(deletedAnswer.get("awarded_marks"))).compareTo(BigDecimal.ZERO));
+    assertEquals(0,new BigDecimal(String.valueOf(deletedAnswer.get("penalty_marks"))).compareTo(BigDecimal.ZERO));
     assertEquals("\"\"",jdbc.queryForObject("""
       select response_payload::text from student_assessment_answer where attempt_question_id=?
       """,String.class,deletedQuestionId));
