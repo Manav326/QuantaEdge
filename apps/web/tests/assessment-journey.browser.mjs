@@ -188,6 +188,22 @@ function createFixture(failFirstSave = false) {
           is_enrolled: true, enrolled: true, has_access: true, subjects: []
         }]);
       }
+      if (method === "GET" && path === "/api/v1/institution/memberships/me") {
+        return responseJson(route, { institutions: [], requiresInstitutionContext: false });
+      }
+      if (method === "GET" && path === "/api/v1/notifications") {
+        return responseJson(route, { items: [], nextBeforeId: null });
+      }
+      if (method === "GET" && path.startsWith("/api/v1/institution/public/branding/")) {
+        const code = path.split("/").pop();
+        return responseJson(route, {
+          institutionCode: code,
+          displayName: "QuantaEdge",
+          themeTokens: null,
+          logoUrl: null,
+          appIconUrl: null
+        });
+      }
       if (method === "GET" && path === "/api/v1/recommendations/next")
         return responseJson(route, { kind: "NONE" });
       if (method === "GET" && path === "/api/v1/learning/assessments")
