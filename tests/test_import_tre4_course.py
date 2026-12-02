@@ -577,6 +577,18 @@ class Tre4ImporterTests(unittest.TestCase):
         self.assertNotIn('next="SUBMITTED"', offer_controller)
 
 
+    def test_tre_release_requires_the_v220_bilingual_explanation_gate(self):
+        migration = SCRIPT.parents[1] / "services/api/src/main/resources/db/migration/V220__tre_pyq_bilingual_explanation_publication_gate.sql"
+        sql = migration.read_text(encoding="utf-8")
+        importer = SCRIPT.read_text(encoding="utf-8")
+
+        self.assertIn("BILINGUAL_SOURCE_VARIANTS", sql)
+        self.assertIn("explanation_i18n", sql)
+        self.assertIn("TRE 1.0", sql)
+        self.assertIn("TRE 3.0", sql)
+        self.assertIn("Flyway V220 is required", importer)
+        self.assertIn('"explanation_i18n" not in answer_gate_definition', importer)
+
     def test_final_answer_key_registry_covers_every_booklet_question_and_series(self):
         registry = import_tre4_course.load_answer_key_registry()
         import_tre4_course.validate_answer_key_registry(registry)
