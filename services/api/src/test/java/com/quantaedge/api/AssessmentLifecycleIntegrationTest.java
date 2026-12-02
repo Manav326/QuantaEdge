@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1427,9 +1428,8 @@ class AssessmentLifecycleIntegrationTest {
         question_snapshot,'{answer_payload}','{"kind":"UNRESOLVED","value":""}'::jsonb,true)
       where id=?
       """,firstQuestionId);
-    controller.saveAnswer(attemptId,fixture.courseId(),
-        Map.of("answers",List.of(Map.of("attemptQuestionId",firstQuestionId,"answer","A"))),
-        fixture.student(),fixture.tenant());
+    controller.saveAnswer(attemptId,firstQuestionId,fixture.courseId(),
+        Map.of("answer","A"),fixture.student(),fixture.tenant());
     Map<String,Object> submitted=controller.submitAttempt(
         attemptId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
     assertEquals("AWAITING_REVIEW",submitted.get("status"));
