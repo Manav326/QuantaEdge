@@ -463,7 +463,7 @@ async function runStudentJourney(browser, viewport, options = {}) {
       "Every browser API call needs an explicit fixture: " + JSON.stringify(fixture.state.unhandledApi));
     await page.getByText(/Qualifying language section/i).waitFor({ state: "visible" });
     const meritScoreText = (await page.locator('[class*="resultScorePrimary"] strong').innerText())
-      .replaceAll(" ", "").replaceAll("\\n", "").replaceAll("\\t", "");
+      .split(" ").join("").split(String.fromCharCode(10)).join("").split(String.fromCharCode(9)).join("");
     assert.equal(meritScoreText, "-40/120",
       "The 120-mark merit score must exclude the qualifying language section.");
     await page.getByText("-8.33 / 30", { exact: true }).waitFor({ state: "visible" });
