@@ -568,6 +568,22 @@ class AssessmentLifecycleIntegrationTest {
   @SuppressWarnings("unchecked")
   void institutionContentEditorValidatesImportsAndReimportsARealDatabaseDraftIdempotently() {
     Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT");
+    // The common learner fixture creates a SHAREABLE course release. Importing new assessment
+    // snapshots into that immutable version must be blocked by the real V180 graph trigger.
+    // This Admin authoring journey needs a draft source version, so reset the isolated fixture's
+    // lifecycle metadata (not the application guard) before inserting the package.
+    jdbc.update("""
+      update institution_course_release
+      set release_state='DRAFT',submitted_at=null,
+          quality_reviewed_by_staff_id=null,quality_reviewed_at=null,quality_review_notes=null,
+          origin_approved_by_admin_id=null,origin_approved_at=null,shareable_at=null
+      where program_id=? and source_institution_id=?
+      """,fixture.courseId(),fixture.tenant().institutionId());
+    assertEquals("DRAFT",jdbc.queryForObject("""
+      select release_state from institution_course_release
+      where program_id=? and source_institution_id=?
+      order by release_version desc,id desc limit 1
+      """,String.class,fixture.courseId(),fixture.tenant().institutionId()));
     Long createOnlyStaffId=jdbc.queryForObject("""
       insert into staff_account(public_id,mobile_e164,display_name,role,active)
       values(gen_random_uuid(),null,'Create-only assessment editor','CONTENT_AUTHOR',true)
