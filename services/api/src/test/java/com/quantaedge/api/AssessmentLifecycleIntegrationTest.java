@@ -32,6 +32,44 @@ class AssessmentLifecycleIntegrationTest {
   @Autowired private AssessmentController controller;
 
   @Test
+  void trePublicationGateRequiresBothLanguagesOnlyForBilingualSourceQuestions() {
+    String bilingualReady="""
+      {
+        "question_type":"MCQ",
+        "source_exam_cycle":"TRE 1.0",
+        "content_language_policy":"BILINGUAL_SOURCE_VARIANTS",
+        "question_review_status":"APPROVED",
+        "answer_review_status":"APPROVED",
+        "answer_payload":{"kind":"OPTION","value":"A"},
+        "options":[{"key":"A","label":"Option A"}],
+        "explanation":"Option A is correct.",
+        "explanation_i18n":{"en":"Option A is correct.","hi":"विकल्प A सही है।"}
+      }
+      """;
+    String missingHindi=bilingualReady.replace(",\"hi\":\"विकल्प A सही है।\"","");
+    String nativeLanguageOnly="""
+      {
+        "question_type":"MCQ",
+        "source_exam_cycle":"TRE 1.0",
+        "content_language_policy":"NATIVE_SOURCE_ONLY",
+        "question_review_status":"APPROVED",
+        "answer_review_status":"APPROVED",
+        "answer_payload":{"kind":"OPTION","value":"A"},
+        "options":[{"key":"A","label":"Option A"}],
+        "explanation":"La opción A es correcta.",
+        "explanation_i18n":{"es":"La opción A es correcta."}
+      }
+      """;
+
+    assertEquals(true,jdbc.queryForObject(
+        "select assessment_question_snapshot_publish_ready(?::jsonb)",Boolean.class,bilingualReady));
+    assertEquals(false,jdbc.queryForObject(
+        "select assessment_question_snapshot_publish_ready(?::jsonb)",Boolean.class,missingHindi));
+    assertEquals(true,jdbc.queryForObject(
+        "select assessment_question_snapshot_publish_ready(?::jsonb)",Boolean.class,nativeLanguageOnly));
+  }
+
+  @Test
   void topicTestCannotStartDirectlyUntilTheLessonIsCompleted() {
     Fixture fixture = fixture("IN_PROGRESS");
 
