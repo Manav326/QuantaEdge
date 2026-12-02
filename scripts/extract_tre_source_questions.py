@@ -336,8 +336,19 @@ def _question_is_allowed(cycle: str, identity: str, number: int, prefix: str) ->
     return section_for_number(cycle, number) is not None
 
 
-def _split_block_questions(text: str, cycle: str) -> tuple[str, list[tuple[str, int, str, str]]]:
-    """Split a PDF text block at every question label, even when a passage/directive precedes Q1."""
+def _split_block_questions(
+    text: str,
+    cycle: str,
+    *,
+    block_x: float | None = None,
+    question_column_origin: float | None = None,
+) -> tuple[str, list[tuple[str, int, str, str]]]:
+    """Split real question labels without treating indented numbered statements as questions.
+
+    Some BPSC stems contain numbered statements (1., 2., 3.) extracted as separate PDF
+    blocks. Those labels are only question starts when they align with the question margin.
+    Explicit language identities such as E-1 and H-9 remain eligible in their own layout.
+    """
     offsets: list[tuple[int, str, int, str]] = []
     cursor = 0
     for line in text.splitlines(keepends=True):
@@ -345,7 +356,13 @@ def _split_block_questions(text: str, cycle: str) -> tuple[str, list[tuple[str, 
         if parsed:
             identity, number, _ = parsed
             prefix = identity.split("-", 1)[0] if "-" in identity else ""
-            if _question_is_allowed(cycle, identity, number, prefix):
+            indented_numeric_label = (
+                not prefix
+                and block_x is not None
+                and question_column_origin is not None
+                and block_x > question_column_origin + 20
+            )
+            if not indented_numeric_label and _question_is_allowed(cycle, identity, number, prefix):
                 offsets.append((cursor, identity, number, prefix))
         cursor += len(line)
     if not offsets:
@@ -570,6 +587,13 @@ def extract_page_questions(pdf: Any, cycle: str, meta: dict[str, Any]) -> list[d
             column = "left" if x0 < PAGE_SPLIT_X else "right"
             columns[column].append((float(y0), str(block_text), float(x0)))
 
+        # Question labels sit at the left edge of each physical column. Stem body text,
+        # options and numbered statements are indented relative to that origin.
+        column_question_origins = {
+            column: min((item[2] for item in blocks), default=0.0)
+            for column, blocks in columns.items()
+        }
+
         # Passage ranges are page-local and language-neutral. They let each question retain a
         # shared stimulus identity without making copies of the paragraph in the content model.
         passage_specs: list[dict[str, Any]] = []
@@ -609,7 +633,10 @@ def extract_page_questions(pdf: Any, cycle: str, meta: dict[str, Any]) -> list[d
             for y0, block_text, x0 in blocks:
                 if y0 <= spec["header_y"] or block_text == spec["header_text"]:
                     continue
-                preamble, question_parts = _split_block_questions(block_text, cycle)
+                preamble, question_parts = _split_block_questions(
+                    block_text, cycle, block_x=x0,
+                    question_column_origin=column_question_origins[spec["column"]],
+                )
                 matching_part = next((
                     part for identity, number, prefix, part in question_parts
                     if number == spec["first"] and
@@ -674,7 +701,10 @@ def extract_page_questions(pdf: Any, cycle: str, meta: dict[str, Any]) -> list[d
         for column, blocks in columns.items():
             numbered_x: list[float] = []
             for _, candidate_text, candidate_x in blocks:
-                _, candidates = _split_block_questions(candidate_text, cycle)
+                _, candidates = _split_block_questions(
+                    candidate_text, cycle, block_x=candidate_x,
+                    question_column_origin=column_question_origins[column],
+                )
                 if candidates:
                     numbered_x.append(candidate_x)
             column_origin = min(numbered_x) if numbered_x else min((item[2] for item in blocks), default=0)
@@ -710,7 +740,10 @@ def extract_page_questions(pdf: Any, cycle: str, meta: dict[str, Any]) -> list[d
             logical: list[tuple[float, str, float, str | None, int | None, str | None, str | None]] = []
             block_question_counts: dict[tuple[str, float, float], tuple[int, bool]] = {}
             for y0, block_text, x0 in blocks:
-                preamble, question_parts = _split_block_questions(block_text, cycle)
+                preamble, question_parts = _split_block_questions(
+                    block_text, cycle, block_x=x0,
+                    question_column_origin=column_question_origins[column],
+                )
                 block_question_counts[(column, round(y0, 2), round(x0, 2))] = (
                     len(question_parts), bool(preamble.strip())
                 )
