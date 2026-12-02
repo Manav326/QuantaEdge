@@ -13,11 +13,13 @@ This folder is the durable home for the TRE 1.0, TRE 2.0 and TRE 3.0 source regi
 
 ## Current source status
 
-- `source-register.json` records the source article and three readable paper-mirror URLs.
-- `paper-analysis.json` records the article's published topic counts and flags discrepancies that must be checked against the PDFs.
-- The exact source PDFs supplied in `data/TRE-4_PYQ.zip` are stored under `sources/` on this draft branch and are hashed by the inspection workflow. The source question inventory is an audit artifact, not an approved exam.
-- Source-count reconciliation: TRE 1.0 has 120 questions (40 GS + 80 CS); TRE 2.0 and TRE 3.0 each have 150 (30 qualifying-language + 40 GS + 80 CS). TRE 3.0 preserves language IDs E-1 through E-8 and H-9 through H-30.
-- Keep question wording, Hindi reconstruction, answer keys, explanations and rights review as separate release gates. A green extraction workflow does not mean the paper is ready for students.
+- `source-register.json` records the three source booklets, their hashes and exact source question identity rules.
+- `answer-keys.json` is the adopted final-key registry for the supplied booklet series: TRE 1.0 Series A (120), TRE 2.0 Series A (150), and TRE 3.0 Set E (150).
+- Key coverage is complete by source identity, not array position. The deleted items are TRE 1.0 Q84, TRE 2.0 Q104 and TRE 3.0 General Studies Q52 and Q69. TRE 3.0 language IDs E-1 through E-8 and H-9 through H-30 are preserved.
+- Each keyed answer carries its final-key document title, published status, source URL, booklet series and question number. The key value E remains an ordinary historical answer option; it is not the synthetic BPSC TRE-4 mock skip control.
+- `question-corrections.json` records page-verified, source-hash-guarded repairs for TRE 1.0 GS Q2, Q4 and Q25. Q4/Q25 had a stem/option alignment defect in extraction; all repairs remain human-review pending.
+- `explanations.json` currently contains six concise bilingual proposals for TRE 1.0 GS Q1–Q6. They are matched to the exact final-key letter and source PDF hash, but remain `PROPOSED_PENDING_HUMAN_REVIEW`. Of the 416 non-deleted question identities, 410 still need explanation proposals grounded in their source stems and options. The four deleted-key items must not receive invented answer explanations; their scoring treatment remains unresolved.
+- Question wording, Hindi reconstruction and concise explanations remain separate review gates. A green extraction workflow does not mean the paper is ready for students.
 
 ## Review and release safety
 

@@ -13,9 +13,10 @@ permissions:
 
 concurrency:
   group: quantaedge-ci-${{ github.ref }}
-  # Cancel stale PR validation, but let main-branch verification finish.
-  # The newest pending main run will validate the final commit after the active run.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Keep the active run alive: the API, Android emulator and browser acceptance jobs
+  # need time to complete. GitHub retains only the newest pending run for this group.
+  # This avoids cancelling end-to-end evidence on every commit to an active PR.
+  cancel-in-progress: false
 
 jobs:
   changes:
@@ -443,6 +444,184 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
+
+
+  assessment-browser-e2e:
+    name: Student assessment browser end-to-end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install student web dependencies
+        working-directory: apps/web
+        run: npm install --no-package-lock --no-audit --no-fund
+      - name: Install Chromium for real browser interaction tests
+        run: npx --yes --package=playwright@1.56.1 playwright install chromium
+      - name: Build student web app for production-mode browser acceptance
+        working-directory: apps/web
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
+      - name: Validate assessment browser runner syntax
+        working-directory: apps/web
+        run: node --check tests/assessment-journey.browser.mjs
+      - name: Run complete student assessment journey across device viewports
+        working-directory: apps/web
+        env:
+          QUANTAEDGE_ASSESSMENT_E2E_ARTIFACT_DIR: ${{ runner.temp }}/assessment-browser
+        run: |
+          set -euo pipefail
+          mkdir -p "$QUANTAEDGE_ASSESSMENT_E2E_ARTIFACT_DIR"
+          npx --yes --package=playwright@1.56.1 -c 'PLAYWRIGHT_MODULE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")" node tests/assessment-journey.browser.mjs'
+      - name: Upload assessment browser screenshots and execution summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantaedge-assessment-browser-qa
+          path: ${{ runner.temp }}/assessment-browser/
+          if-no-files-found: warn
+          retention-days: 14
+
+  assessment-admin-browser-e2e:
+    name: Admin assessment-course browser end-to-end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: changes
+    if: needs.changes.outputs.admin == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Admin dependencies
+        working-directory: apps/admin
+        run: npm install --no-package-lock --no-audit --no-fund
+      - name: Install Chromium for real browser interaction tests
+        run: npx --yes --package=playwright@1.56.1 playwright install chromium
+      - name: Validate Admin assessment browser runner syntax
+        working-directory: apps/admin
+        run: node --check tests/assessment-course-journey.browser.mjs
+      - name: Run Admin assessment course workflow across device viewports
+        working-directory: apps/admin
+        env:
+          QUANTAEDGE_ASSESSMENT_ADMIN_ARTIFACT_DIR: ${{ runner.temp }}/assessment-admin-browser
+        run: |
+          set -euo pipefail
+          mkdir -p "$QUANTAEDGE_ASSESSMENT_ADMIN_ARTIFACT_DIR"
+          npx --yes --package=playwright@1.56.1 -c 'PLAYWRIGHT_MODULE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")" node tests/assessment-course-journey.browser.mjs'
+      - name: Upload Admin assessment browser screenshots and execution summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantaedge-assessment-admin-browser-qa
+          path: ${{ runner.temp }}/assessment-admin-browser/
+          if-no-files-found: warn
+          retention-days: 14
+
+  android-assessment-emulator:
+    name: Android assessment screen instrumentation
+    runs-on: ubuntu-24.04
+    needs: build-android-apk
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Verify Android SDK tooling
+        run: |
+          set -euo pipefail
+          adb version
+          sdkmanager --list_installed | grep -E 'platforms;android-36|build-tools;36.0.0'
+      # Match Smart Print's known-good hosted-runner setup: grant the runner
+      # access to /dev/kvm so the emulator uses hardware acceleration instead
+      # of forcing slow TCG software CPU emulation.
+      - name: Enable and verify KVM for Android emulator
+        id: android_kvm
+        run: |
+          set -euo pipefail
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::GitHub runner does not expose /dev/kvm; refusing to start an emulator that would fall back to unstable software CPU emulation."
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # udevadm trigger queues the event; wait until the device-node rule
+          # has actually been applied before checking access.
+          sudo udevadm settle --timeout=15
+          # The runner is not guaranteed to be a member of the kvm group.
+          # This hosted runner is ephemeral, so grant access to this device
+          # directly rather than relying on supplementary group membership.
+          sudo chmod 0666 /dev/kvm
+          echo "KVM device diagnostics:"
+          stat -c 'device=%n mode=%a owner=%U group=%G major=%t minor=%T' /dev/kvm
+          id
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "::error::The runner cannot read and write /dev/kvm after udev settled and device permissions were set."
+            exit 1
+          fi
+          # Check an actual O_RDWR open as well as the shell permission bits.
+          # This catches device/cgroup restrictions that ls -l cannot show.
+          python3 -c 'import os; fd = os.open("/dev/kvm", os.O_RDWR); os.close(fd)'
+          echo "PASS: /dev/kvm is readable, writable, and openable by the GitHub Actions runner."
+      - name: Run real Android assessment screen interactions on emulator
+        id: android_emulator_tests
+        if: steps.android_kvm.outcome == 'success'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          QUANTAEDGE_API_BASE_URL: ${{ vars.QUANTAEDGE_LOCAL_API_BASE_URL || 'http://192.168.31.47:8080/' }}
+          QUANTAEDGE_FIREBASE_PROJECT_ID: ${{ vars.QUANTAEDGE_FIREBASE_PROJECT_ID }}
+          QUANTAEDGE_FIREBASE_APPLICATION_ID: ${{ vars.QUANTAEDGE_FIREBASE_APPLICATION_ID }}
+          QUANTAEDGE_FIREBASE_API_KEY: ${{ vars.QUANTAEDGE_FIREBASE_API_KEY }}
+          QUANTAEDGE_FIREBASE_SENDER_ID: ${{ vars.QUANTAEDGE_FIREBASE_SENDER_ID }}
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash apps/android/scripts/assessment-emulator-ci.sh
+      - name: Upload Android assessment instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantaedge-android-assessment-instrumentation
+          path: |
+            apps/android/app/build/reports/androidTests/connected/
+            apps/android/app/build/outputs/androidTest-results/connected/
+            ${{ runner.temp }}/quantaedge-android-assessment/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload Android debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quantaedge-android-assessment-debug-apk
+          path: apps/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+          retention-days: 14
 
   build-admin:
     name: Build admin image

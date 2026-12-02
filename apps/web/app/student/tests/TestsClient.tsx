@@ -18,8 +18,8 @@ import StudentEmptyState from '../components/StudentEmptyState';
 
 type AssessmentCard = {
   assessment_id:number;test_id?:string|null;title:string;description?:string;duration_minutes:number;max_attempts:number;
-  attempts_used:number;question_count:number;max_score:number;subject_code:string;subject_name:string;
-  assessment_type?:string;is_generated?:boolean;chapter_name?:string|null;in_progress_attempt_id?:number|null;latest_result_attempt_id?:number|null;
+  attempts_used:number;question_count:number;max_score:number;subject_code?:string|null;subject_name?:string|null;
+  assessment_type?:string;scoring_policy_code?:string;is_generated?:boolean;chapter_name?:string|null;in_progress_attempt_id?:number|null;latest_result_attempt_id?:number|null;
 };
 type AttemptQuestion = {
   attemptQuestionId:number;answerId:number;question_type:string;prompt:string;explanation?:string;
@@ -29,16 +29,16 @@ type AttemptQuestion = {
   stimulus_source_languages?:Record<string,string>;native_language_only?:boolean;
   native_source_language?:'en'|'hi'|'ur'|'bn';content_language_policy?:'NATIVE_SOURCE_ONLY'|'BILINGUAL_SOURCE_VARIANTS';
   question_set_id?:string|null;question_set_type?:'PASSAGE';incorrect_marks?:number|string|null;
-  options:Array<{key:string;label:string;content_kind?:'PROSE'|'CODE'|'MATHEMATICAL'|'MIXED';code_line_indices?:number[];math_line_indices?:number[]}>;
+  options:Array<{key:string;label:string;notAttempted?:boolean;content_kind?:'PROSE'|'CODE'|'MATHEMATICAL'|'MIXED';code_line_indices?:number[];math_line_indices?:number[]}>;
   answer:any;answerStatus:string;maxMarks:number|string;
   section_code?:string;section_result_policy?:'SCORED'|'QUALIFYING_ONLY'|'PRACTICE_ONLY';
   topic?:string|string[];topic_tags?:string[];subtopic?:string;subtopic_tags?:string[];difficulty?:string;
-  isCorrect?:boolean|null;awardedMarks?:number|string|null;penaltyMarks?:number|string|null;
+  isCorrect?:boolean|null;isNotAttempted?:boolean;isBlank?:boolean;awardedMarks?:number|string|null;penaltyMarks?:number|string|null;
   teacherFeedback?:string|null;translated?:boolean;correctAnswer?:{kind?:string;value?:any}|null;
 };
 type SectionResult = {
   section_code:string;section_name?:string;result_policy:'SCORED'|'QUALIFYING_ONLY'|'PRACTICE_ONLY';
-  question_count:number;correct_count:number;incorrect_count:number;unanswered_count:number;
+  question_count:number;correct_count:number;incorrect_count:number;unanswered_count:number;blank_count?:number;not_attempted_count?:number;
   max_score:number|string;earned_marks:number|string;penalty_marks:number|string;net_score:number|string;
 };
 type Attempt = {
@@ -47,12 +47,18 @@ type Attempt = {
   questions:AttemptQuestion[];resultReleased:boolean;translation_complete?:boolean;
   final_score?:number|string|null;auto_score?:number|string|null;penalty_score?:number|string|null;
   negative_marking_fraction?:number|string;max_score:number|string;
+  scoring_policy_code?:string;scoring_policy_version?:number;
+  merit_score?:number|string|null;merit_max_score?:number|string|null;
+  language_qualifying_score?:number|string;language_qualifying_max_score?:number|string;
+  language_minimum_score?:number|string;language_minimum_percent?:number|string;language_qualifies?:boolean;
+  category_minimums?:Array<{category_code:string;label:string;minimum_percent:number|string;minimum_marks?:number|string;denominator_marks?:number|string;domicile_note?:string}>;
+  category_minimums_basis_note?:string;result_policy_note?:string;
   section_results?:SectionResult[];qualifying_sections?:SectionResult[];practice_only_sections?:SectionResult[];
 };
-type ResultAttempt = {attempt_id:number;attempt_number:number;status:string;submitted_at?:string|null;released_at?:string|null;final_score:number|string;max_score:number|string};
-type Result = {attempt_id:number;assessment_id:number;test_id?:string|null;attempt_number:number;status:string;submitted_at:string;released_at:string;final_score:number|string;max_score:number|string;best_score?:number|string;attempt_count?:number;attempts?:ResultAttempt[];assessment_title:string;assessment_type?:string;subject_name:string;chapter_name?:string|null;question_count:number};
+type ResultAttempt = {attempt_id:number;attempt_number:number;status:string;submitted_at?:string|null;released_at?:string|null;final_score:number|string;max_score:number|string;scoring_policy_code?:string|null};
+type Result = {attempt_id:number;assessment_id:number;test_id?:string|null;attempt_number:number;status:string;submitted_at:string;released_at:string;final_score:number|string;max_score:number|string;scoring_policy_code?:string|null;best_score?:number|string;attempt_count?:number;attempts?:ResultAttempt[];assessment_title:string;assessment_type?:string;subject_name:string;chapter_name?:string|null;question_count:number};
 type IncorrectPracticeProgress = {attempt_question_id:number;practiceable:boolean;practice_count:number|string;last_correct?:boolean|null;ever_correct?:boolean;last_practiced_at?:string|null};
-type TopicMetric = {topic:string;question_count:number;correct_count:number;incorrect_count:number;unanswered_count:number;unscored_count:number;max_marks:number;earned_marks:number;penalty_marks:number;net_marks:number;accuracy_percent:number|null};
+type TopicMetric = {topic:string;question_count:number;correct_count:number;incorrect_count:number;unanswered_count:number;not_attempted_count:number;unscored_count:number;max_marks:number;earned_marks:number;penalty_marks:number;net_marks:number;accuracy_percent:number|null};
 type CertificateEligibility = {
   attempt_id:number;eligible:boolean;eligibility_reason?:string|null;certificate_id?:number|null;
   course_id?:number|null;course_name?:string|null;program_id?:number|null;
@@ -85,13 +91,14 @@ function buildTopicMetrics(questions:AttemptQuestion[],secondary=false):TopicMet
     const labels=secondary?secondaryQuestionTopics(question):[primaryQuestionTopic(question)];
     for(const topic of labels){
       const metric=grouped.get(topic)||{
-        topic,question_count:0,correct_count:0,incorrect_count:0,unanswered_count:0,unscored_count:0,
+        topic,question_count:0,correct_count:0,incorrect_count:0,unanswered_count:0,not_attempted_count:0,unscored_count:0,
         max_marks:0,earned_marks:0,penalty_marks:0,net_marks:0,accuracy_percent:null
       };
       metric.question_count++;
-      if(question.isCorrect===true)metric.correct_count++;
+      if(question.isNotAttempted===true)metric.not_attempted_count++;
+      else if(question.isCorrect===true)metric.correct_count++;
       else if(question.isCorrect===false)metric.incorrect_count++;
-      else if(emptyPracticeResponse(question.answer))metric.unanswered_count++;
+      else if(question.isBlank===true||emptyPracticeResponse(question.answer))metric.unanswered_count++;
       else metric.unscored_count++;
       metric.max_marks+=Number(question.maxMarks)||0;
       metric.earned_marks+=Number(question.awardedMarks)||0;
@@ -240,18 +247,20 @@ function QuestionContent({question,response,review=false,disabled=false,onAnswer
       const correct=rightKeys.has(key);
       const wrongChosen=review&&chosen&&question.isCorrect===false;
       const tone=wrongChosen?styles.optionIncorrect:review&&(correct||(chosen&&question.isCorrect===true))?styles.optionCorrect:review&&chosen?styles.optionNeutral:'';
-      const hint=review&&chosen&&correct?translateUi(locale, 'legacy.web.your.answer.correct.answer.e22f5a2c')
+      const hint=review&&chosen&&question.isNotAttempted?t('E selected · zero marks, no penalty','E चुना · शून्य अंक, कोई कटौती नहीं')
+        :review&&chosen&&correct?translateUi(locale, 'legacy.web.your.answer.correct.answer.e22f5a2c')
         :review&&chosen&&question.isCorrect===false?translateUi(locale, 'legacy.web.your.recorded.answer.incorrect.f3522066')
         :review&&chosen&&question.isCorrect===true?translateUi(locale, 'legacy.web.your.recorded.answer.correct.d15f6d71')
         :review&&chosen?translateUi(locale, 'legacy.web.your.recorded.answer.a7e68292')
         :review&&correct?translateUi(locale, 'legacy.web.correct.answer.2a6f5308'):'';
+      const optionLabel=option.notAttempted?t('Not Attempted (E)','प्रयास नहीं किया (E)'):option.label;
       return <label key={option.key} className={[styles.option,!review&&chosen?styles.optionSelected:'',tone].filter(Boolean).join(' ')}>
         <input type="radio" name={'question-'+question.attemptQuestionId} value={key} checked={chosen} disabled={disabled||review} onChange={()=>onAnswer?.(option.key)}/>
         <span className={styles.optionKey}>{option.key}</span>
         <div className={styles.optionText}>{(option.content_kind==='CODE'||option.content_kind==='MATHEMATICAL'||
           (option.code_line_indices?.length||0)>0||(option.math_line_indices?.length||0)>0)
           ?<pre className={styles.optionCodeBlock}><code>{option.label}</code></pre>
-          :option.label}{hint&&<small className={wrongChosen?styles.optionHintIncorrect:correct||question.isCorrect===true?styles.optionHintCorrect:styles.optionHintNeutral}>{hint}</small>}</div>
+          :optionLabel}{hint&&<small className={wrongChosen?styles.optionHintIncorrect:correct||question.isCorrect===true?styles.optionHintCorrect:styles.optionHintNeutral}>{hint}</small>}</div>
         {review&&(chosen||correct)&&<span className={styles.optionOutcome}
           aria-label={wrongChosen?translateUi(locale, 'legacy.web.incorrect.answer.e6b805c5'):correct?translateUi(locale, 'legacy.web.correct.answer.2a6f5308'):question.isCorrect===true?translateUi(locale, 'legacy.web.correct.d01db0a2'):translateUi(locale, 'legacy.web.recorded.answer.02081560')}>
           {wrongChosen?'!':correct||question.isCorrect===true?'✓':'i'}
@@ -302,15 +311,23 @@ function questionTypeLabel(questionType:string,locale:string):string{
 }
 function questionMarkMetadata(question:AttemptQuestion,attempt:Attempt,locale:string){
   const correct=finiteMarkValue(question.maxMarks)??0;
+  const plural=(value:number)=>Math.abs(value)===1?'mark':'marks';
+  const correctText=locale==='english'
+    ?'Correct '+formatMarkAmount(correct)+' '+plural(correct)
+    :'सही उत्तर '+formatMarkAmount(correct)+' '+(Math.abs(correct)===1?'अंक':'अंक');
+  if(attempt.scoring_policy_code==='BPSC_TRE_4_2026') {
+    return {
+      correctText,
+      incorrectText:locale==='english'
+        ?'Wrong or blank −1/3 mark · E skip 0'
+        :'गलत या खाली −1/3 अंक · E चुनने पर 0'
+    };
+  }
   let incorrect=finiteMarkValue(question.incorrect_marks);
   if(incorrect===null){
     const fraction=finiteMarkValue(attempt.negative_marking_fraction);
     if(fraction!==null&&fraction>=0)incorrect=Math.round(-correct*fraction*100)/100;
   }
-  const plural=(value:number)=>Math.abs(value)===1?'mark':'marks';
-  const correctText=locale==='english'
-    ?'Correct '+formatMarkAmount(correct)+' '+plural(correct)
-    :'सही उत्तर '+formatMarkAmount(correct)+' '+(Math.abs(correct)===1?'अंक':'अंक');
   const incorrectText=incorrect===null
     ?(locale==='english'?'Incorrect: not specified':'गलत उत्तर: निर्दिष्ट नहीं')
     :(locale==='english'
@@ -419,6 +436,7 @@ export default function TestsClient(){
   const [practiceError,setPracticeError]=useState('');
   const practiceProgressRequestRef=useRef(0);
   const [index,setIndex]=useState(0);
+  const [showQuestionNavigator,setShowQuestionNavigator]=useState(false);
   const [secondsLeft,setSecondsLeft]=useState<number|null>(null);
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
@@ -520,7 +538,7 @@ export default function TestsClient(){
   useEffect(()=>{void loadOverview();},[loadOverview]);
   useEffect(()=>{attemptRef.current=attempt;},[attempt]);
 
-  const assessmentTypeLabel=(kind?:string)=>kind==='TOPIC_END'?translateUi(locale, 'legacy.web.topic.end.test.8a9ba225'):kind==='CHAPTER_END'?translateUi(locale, 'legacy.web.chapter.end.test.fede453c'):translateUi(locale, 'legacy.web.admin.created.test.7c1bcdfd');
+  const assessmentTypeLabel=(kind?:string)=>kind==='TOPIC_END'?translateUi(locale, 'legacy.web.topic.end.test.8a9ba225'):kind==='CHAPTER_END'?translateUi(locale, 'legacy.web.chapter.end.test.fede453c'):kind==='PREVIOUS_YEAR_PAPER'?t('Previous-year paper','पिछले वर्ष का प्रश्नपत्र'):translateUi(locale, 'legacy.web.admin.created.test.7c1bcdfd');
   const certificateEligibilityMessage=(reason?:string|null)=>{
     switch(reason){
       case 'ADMIN_CREATED_TEST_ONLY':return '';
@@ -573,8 +591,9 @@ export default function TestsClient(){
   const released=attempt?.status==='RELEASED';
   const submitted=Boolean(attempt&&attempt.status!=='IN_PROGRESS');
   const answeredCount=attempt?.questions?.filter(q=>!isEmpty(responses[q.attemptQuestionId]??q.answer)).length||0;
-  const resultScore=Number(attempt?.final_score??attempt?.auto_score??0);
-  const resultMax=Number(attempt?.max_score??0);
+  const isBpscTre=attempt?.scoring_policy_code==='BPSC_TRE_4_2026';
+  const resultScore=Number(isBpscTre?(attempt?.merit_score??attempt?.final_score??attempt?.auto_score??0):(attempt?.final_score??attempt?.auto_score??0));
+  const resultMax=Number(isBpscTre?(attempt?.merit_max_score??120):(attempt?.max_score??0));
   const resultPercent=resultMax>0?Math.round(resultScore/resultMax*100):0;
   const scoredQuestions=attempt?.questions?.filter(q=>
     q.section_result_policy ? q.section_result_policy==='SCORED' :
@@ -582,6 +601,7 @@ export default function TestsClient(){
   const correctCount=scoredQuestions.filter(q=>q.isCorrect===true).length;
   const incorrectCount=scoredQuestions.filter(q=>q.isCorrect===false).length;
   const unansweredCount=scoredQuestions.filter(q=>isEmpty(q.answer)).length;
+  const notAttemptedCount=(attempt?.questions||[]).filter(q=>q.isNotAttempted===true).length;
   const topicPerformance=released?buildTopicMetrics(scoredQuestions):[];
   const microTopicPerformance=released?buildTopicMetrics(scoredQuestions,true):[];
   const incorrectQuestions=released?(attempt?.questions||[]).filter(q=>q.isCorrect===false):[];
@@ -789,17 +809,24 @@ export default function TestsClient(){
     if(!currentAttempt||currentAttempt.status!=='IN_PROGRESS'||autoSubmitted.current)return;
     autoSubmitted.current=true;setBusy(true);setError('');setNotice('');
     try{
+      let pendingAnswersWereNotSaved=false;
       try{await flushSavedAnswers();}
       catch(e){
         if(!automatic)throw e;
-        setNotice('Time expired. The test is being finalized with the answers already saved.');
+        // The server deadline must still finalize the attempt. Keep the failure
+        // visible after the submit response: the result contains only answers
+        // durably saved before the deadline, never the unsaved local draft.
+        pendingAnswersWereNotSaved=true;
       }
       const attemptCourseId=Number(currentAttempt.course_id);
       if(!Number.isSafeInteger(attemptCourseId)||attemptCourseId<=0)throw new Error('This test attempt has no verified course mapping. It was not submitted to another course.');
       const data=await api('/api/v1/learning/assessment-attempts/'+currentAttempt.attempt_id+'/submit?courseId='+encodeURIComponent(String(attemptCourseId)),{method:'POST'});
       setAttempt(data);attemptRef.current=data;setShowSubmit(false);
       setTab(data.status==='RELEASED'?'results':'tests');
-      setNotice(data.status==='RELEASED'?'Your test was submitted and the result has been saved.': 'Your test was submitted. Fill-in, short-answer and long-answer responses are waiting for an assigned staff reviewer. Your final score and feedback will appear after all required answers are checked.');
+      const submissionNotice=data.status==='RELEASED'?'Your test was submitted and the result has been saved.': 'Your test was submitted. Fill-in, short-answer and long-answer responses are waiting for an assigned staff reviewer. Your final score and feedback will appear after all required answers are checked.';
+      setNotice(pendingAnswersWereNotSaved
+        ?'Time expired. One or more latest answers could not be saved and are not included in this result. '+submissionNotice
+        :submissionNotice);
       await loadOverview();
       if(data.status==='RELEASED'){
         try{await loadIncorrectPracticeProgress(Number(data.attempt_id||currentAttempt.attempt_id));}catch{/* Official results remain visible if practice progress is temporarily unavailable. */}
@@ -823,8 +850,21 @@ export default function TestsClient(){
     return()=>window.clearInterval(timer);
   },[attempt?.attempt_id,attempt?.deadline_at,attempt?.status]);
 
-  function closeAttempt(){
+  async function closeAttempt(){
+    if(attempt?.status==='IN_PROGRESS'){
+      setBusy(true);setError('');setNotice('');
+      try{
+        await flushSavedAnswers();
+      }catch(e:any){
+        setError(e instanceof Error?e.message:t('Your latest answers could not be saved. Please stay on this test and retry before leaving.','आपके नवीनतम उत्तर सहेजे नहीं जा सके। कृपया इस टेस्ट पर बने रहें और बाहर जाने से पहले दोबारा प्रयास करें।'));
+        setNotice(t('Your test has not been closed. Retry the save, then leave safely.','आपका टेस्ट बंद नहीं किया गया है। सुरक्षित रूप से बाहर जाने से पहले सेव दोबारा करें।'));
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+    }
     practiceProgressRequestRef.current++;
+    attemptRef.current=null;
     setAttempt(null);setResponses({});setIncorrectPracticeProgress({});setPracticeResponses({});setPracticeFeedback({});setPracticeMode(false);setPracticeQuestionIndex(0);setPracticeProgressLoading(false);setPracticeError('');dirtyRef.current={};setDirtyAnswers({});setIndex(0);setShowSubmit(false);setError('');setNotice('');autoSubmitted.current=false;
     void loadOverview();
   }
@@ -854,7 +894,7 @@ export default function TestsClient(){
             const used=Number(test.attempts_used||0);
             const resultAvailable=Boolean(test.latest_result_attempt_id);
             const exhausted=!started&&used>=Number(test.max_attempts);
-            return <article className={styles.testCard} key={test.assessment_id}><div className={styles.cardTop}><span className={styles.testSymbol}>✓</span><span className={styles.subjectChip}>{test.subject_code==='maths'?translateUi(locale, 'legacy.web.mathematics.4cf6be1a'):translateUi(locale, 'legacy.web.science.f85a10aa')}</span><span className={styles.subjectChip}>{assessmentTypeLabel(test.assessment_type)}</span>{test.chapter_name?.trim()&&<span className={styles.subjectChip}><LocaleText hinglish="अध्याय: " english="Chapter: " />{test.chapter_name}</span>}</div><h3>{test.title}</h3>{test.test_id&&<small>{translateUi(locale, 'legacy.web.test.id.f22e0b35')}: {test.test_id}</small>}<p>{test.description||test.chapter_name||test.subject_name}</p><div className={styles.cardMeta}><span>▤ {test.question_count} {translateUi(locale, 'legacy.web.questions.fa34dc08')}</span><span>◷ {test.duration_minutes} {translateUi(locale, 'legacy.web.min.72242533')}</span><span>★ {test.max_score} {translateUi(locale, 'legacy.web.marks.57368a8d')}</span></div><div className={styles.attemptTrack}><span>{translateUi(locale, 'legacy.web.attempts.used.1eef4b49')}</span><b>{used} / {test.max_attempts}</b></div><div className={styles.attemptBar}><i style={{width:Math.min(100,used/Math.max(1,test.max_attempts)*100)+'%'}}/></div><div className={styles.cardActions}><button type="button" className={styles.primaryButton} disabled={busy||exhausted} onClick={()=>requestTestStart(test,started)}>{busy?translateUi(locale, 'legacy.web.opening.c30c8984'):started?translateUi(locale, 'legacy.web.resume.test.f20ec881'):exhausted?translateUi(locale, 'legacy.web.attempts.used.6cc262d7'):translateUi(locale, 'legacy.web.start.test.84f53ec2')}</button>{!started&&<button type="button" className={styles.leaderboardButton} disabled={leaderboardLoading} onClick={()=>void openLeaderboard(test)}><span aria-hidden="true">♛</span> {translateUi(locale, 'legacy.web.top.20.leaderboard.9f98bf6d')}</button>}{!started&&resultAvailable&&<button type="button" className={styles.resultLink} disabled={busy} onClick={()=>void openResult(Number(test.latest_result_attempt_id))}>{translateUi(locale, 'legacy.web.latest.result.e927be6a')}</button>}</div>{exhausted&&!resultAvailable&&<small className={styles.muted}>{translateUi(locale, 'legacy.web.you.have.used.all.allowed.attempts.afaa7d9e')}</small>}</article>;
+            return <article className={styles.testCard} key={test.assessment_id}><div className={styles.cardTop}><span className={styles.testSymbol}>✓</span>{assessmentOnlyCourse?<span className={styles.subjectChip}>{t('Exam series','परीक्षा श्रृंखला')}</span>:test.subject_code==='maths'?<span className={styles.subjectChip}>{translateUi(locale, 'legacy.web.mathematics.4cf6be1a')}</span>:test.subject_code==='science'?<span className={styles.subjectChip}>{translateUi(locale, 'legacy.web.science.f85a10aa')}</span>:test.subject_name?.trim()?<span className={styles.subjectChip}>{test.subject_name}</span>:null}<span className={styles.subjectChip}>{assessmentTypeLabel(test.assessment_type)}</span>{test.chapter_name?.trim()&&<span className={styles.subjectChip}><LocaleText hinglish="अध्याय: " english="Chapter: " />{test.chapter_name}</span>}</div><h3>{test.title}</h3>{test.test_id&&<small>{translateUi(locale, 'legacy.web.test.id.f22e0b35')}: {test.test_id}</small>}<p>{test.description||test.chapter_name||(assessmentOnlyCourse?t('Previous-year exam paper','पिछले वर्ष का प्रश्नपत्र'):test.subject_name||'')}</p><div className={styles.cardMeta}><span>▤ {test.question_count} {translateUi(locale, 'legacy.web.questions.fa34dc08')}</span><span>◷ {test.duration_minutes} {translateUi(locale, 'legacy.web.min.72242533')}</span><span>★ {test.max_score} {translateUi(locale, 'legacy.web.marks.57368a8d')}</span></div><div className={styles.attemptTrack}><span>{translateUi(locale, 'legacy.web.attempts.used.1eef4b49')}</span><b>{used} / {test.max_attempts}</b></div><div className={styles.attemptBar}><i style={{width:Math.min(100,used/Math.max(1,test.max_attempts)*100)+'%'}}/></div><div className={styles.cardActions}><button type="button" className={styles.primaryButton} disabled={busy||exhausted} onClick={()=>requestTestStart(test,started)}>{busy?translateUi(locale, 'legacy.web.opening.c30c8984'):started?translateUi(locale, 'legacy.web.resume.test.f20ec881'):exhausted?translateUi(locale, 'legacy.web.attempts.used.6cc262d7'):translateUi(locale, 'legacy.web.start.test.84f53ec2')}</button>{!started&&<button type="button" className={styles.leaderboardButton} disabled={leaderboardLoading} onClick={()=>void openLeaderboard(test)}><span aria-hidden="true">♛</span> {translateUi(locale, 'legacy.web.top.20.leaderboard.9f98bf6d')}</button>}{!started&&resultAvailable&&<button type="button" className={styles.resultLink} disabled={busy} onClick={()=>void openResult(Number(test.latest_result_attempt_id))}>{translateUi(locale, 'legacy.web.latest.result.e927be6a')}</button>}</div>{exhausted&&!resultAvailable&&<small className={styles.muted}>{translateUi(locale, 'legacy.web.you.have.used.all.allowed.attempts.afaa7d9e')}</small>}</article>;
           })}</div>}
           <PremiumPagination page={testsPage} total={testsTotal} pageSize={testsPageSize}
             onPageChange={setTestsPage} onPageSizeChange={size=>{setTestsPageSize(size);setTestsPage(0);}}
@@ -864,23 +904,24 @@ export default function TestsClient(){
           {loading?<div className={styles.empty}>{translateUi(locale, 'legacy.web.loading.saved.results.0ba7f16c')}</div>:error?null:results.length===0?<StudentEmptyState icon="tests" title={translateUi(locale, 'legacy.web.no.released.results.yet.c64adf39')} message={translateUi(locale, 'legacy.web.when.you.finish.a.test.your.score.and..9b05ae07')} onRetry={() => void loadOverview()} retryLabel={translateUi(locale, 'legacy.web.refresh.944128d0')} retryDisabled={loading}/>:<div className={styles.resultList}>{results.map(result=>{
              const latestAttempts=Array.isArray(result.attempts)&&result.attempts.length?result.attempts.slice(0,3):[{attempt_id:result.attempt_id,attempt_number:result.attempt_number,status:result.status,submitted_at:result.submitted_at,released_at:result.released_at,final_score:result.final_score,max_score:result.max_score}];
              const bestScore=Number(result.best_score??Math.max(...latestAttempts.map(item=>Number(item.final_score??0))));
-             const bestPercent=Number(result.max_score)>0?Math.round(bestScore/Number(result.max_score)*100):0;
+             const resultMax=Number(result.max_score)||0;
+             const bestPercent=resultMax>0?Math.round(bestScore/resultMax*100):0;
              const attemptsInHistory=Number(result.attempt_count??latestAttempts.length);
              return <article key={result.assessment_id} className={styles.resultCard}>
                <span className={styles.resultIcon}>✓</span>
                <div className={styles.resultSummary}>
                  <h3>{result.assessment_title}</h3>{result.test_id&&<small>{translateUi(locale, 'legacy.web.test.id.f22e0b35')}: {result.test_id}</small>}
-                 <p>{assessmentTypeLabel(result.assessment_type)} · {result.subject_name}{result.chapter_name?' · '+result.chapter_name:''}</p>
+                 <p>{assessmentTypeLabel(result.assessment_type)}{(result.subject_name||(assessmentOnlyCourse?activeCourse?.display_name:''))?' · '+(result.subject_name||(assessmentOnlyCourse?activeCourse?.display_name:'')):''}{result.chapter_name?' · '+result.chapter_name:''}</p>
                  <small>{attemptsInHistory} {translateUi(locale, attemptsInHistory === 1 ? 'legacy.web.released.attempt.a2ac0123' : 'web.count.releasedAttemptsPlural')} · {result.question_count} {translateUi(locale, 'legacy.web.questions.fa34dc08')} · {translateUi(locale, 'legacy.web.latest.397aaf9b')} {fmtDate(result.released_at)}</small>
                </div>
-               <div className={styles.score} aria-label={'Best score among latest attempts: '+bestScore+' out of '+result.max_score}>
-                 <b>{bestScore} <small>/ {result.max_score}</small></b><span>{bestPercent}%</span><small>Best of last {Math.min(3,latestAttempts.length)}</small>
+               <div className={styles.score} aria-label={'Best score among latest attempts: '+bestScore+' out of '+resultMax}>
+                 <b>{bestScore} <small>/ {resultMax}</small></b><span>{bestPercent}%</span><small>Best of last {Math.min(3,latestAttempts.length)}</small>
                </div>
                <div className={styles.resultAttemptPicker}>
                  <span>{translateUi(locale, 'legacy.web.open.attempt.feedback.b3629ab0')} <small>· {translateUi(locale, 'legacy.web.newest.first.8fc54e8c')}</small></span>
                  <div>{latestAttempts.map((item,attemptIndex)=>{
                    const positionLabel=attemptIndex===0?'Latest':attemptIndex===1?'Previous':'Earlier';
-                   const scoreLabel=Number(item.final_score??0)+' / '+Number(item.max_score??result.max_score);
+                   const scoreLabel=Number(item.final_score??0)+' / '+Number(item.max_score??resultMax);
                    const attemptId=Number(item.attempt_id);
                    const certificate=certificateEligibility[attemptId];
                    const certificateId=Number(certificate?.certificate_id||0);
@@ -924,7 +965,7 @@ export default function TestsClient(){
             itemLabel={translateUi(locale, 'legacy.web.released.results.cd3a88a6')} loading={loading} />
         </>}
       </>:<>
-        <div className={styles.attemptHeader}><button className={styles.backButton} type="button" onClick={closeAttempt}>← {translateUi(locale, 'legacy.web.tests.results.f949f4ee')}</button><span className={styles.attemptState}>{attempt.status.replaceAll('_',' ')}</span></div>
+        <div className={styles.attemptHeader}><button className={styles.backButton} type="button" disabled={busy} onClick={()=>void closeAttempt()}>← {translateUi(locale, 'legacy.web.tests.results.f949f4ee')}</button><span className={styles.attemptState}>{attempt.status.replaceAll('_',' ')}</span></div>
         <div className={styles.attemptTitle}><div><span className={styles.eyebrow}>{attempt.subject_name}{attempt.chapter_name?' · '+attempt.chapter_name:''}</span><h1>{attempt.assessment_title}</h1>{attempt.test_id&&<small>{translateUi(locale, 'legacy.web.test.id.f22e0b35')}: {attempt.test_id}</small>}<p>{translateUi(locale, 'legacy.web.attempt.b10a594c')} {attempt.attempt_number} · {attempt.questions.length} {translateUi(locale, 'legacy.web.questions.fa34dc08')} · {attempt.max_score} {translateUi(locale, 'legacy.web.marks.57368a8d')}</p></div>{attempt.status==='IN_PROGRESS'&&<div className={styles.timerBox}><small>{translateUi(locale, 'legacy.web.time.remaining.6d99bc57')}</small><b className={secondsLeft!==null&&secondsLeft<300?styles.timeWarning:''}>{secondsLeft===null?'--:--':clock(secondsLeft)}</b><span>{saving?translateUi(locale, 'legacy.web.saving.answer.3950845d'):translateUi(locale, 'legacy.web.answers.auto.save.0f25a7cb')}</span></div>}</div>
         {error&&<div className={styles.error} role="alert">{error}</div>}{notice&&<div className={styles.notice} role="status">{notice}</div>}
         {attempt.translation_complete===false&&<div className={styles.languageNotice} role="status">
@@ -938,14 +979,17 @@ export default function TestsClient(){
           </div>
           <div className={styles.resultScoreGrid}>
             <article className={styles.resultScorePrimary}>
-              <small>{translateUi(locale, 'legacy.web.your.score.67516f44')}</small>
+              <small>{isBpscTre?t('Merit score','मेरिट स्कोर'):translateUi(locale, 'legacy.web.your.score.67516f44')}</small>
               <strong>{resultScore} <span>/ {resultMax}</span></strong>
               <div className={styles.resultScoreProgress}><i style={{width:Math.min(100,Math.max(0,resultPercent))+'%'}}/></div>
-              <b>{resultPercent}%</b><p>{translateUi(locale, 'legacy.web.overall.score.bddc06dc')}</p>
+              <b>{resultPercent}%</b><p>{isBpscTre?t('Merit percentage · Language is shown separately','मेरिट प्रतिशत · भाषा का अंक अलग दिखाया गया है'):translateUi(locale, 'legacy.web.overall.score.bddc06dc')}</p>
             </article>
             <article className={styles.resultMetric}><strong>{correctCount}</strong><span>{t(translateUi(locale, 'legacy.web.correct.d01db0a2'),'सही')}</span></article>
             <article className={styles.resultMetric}><strong>{incorrectCount}</strong><span>{translateUi(locale, 'legacy.web.incorrect.c7d63751')}</span></article>
             <article className={styles.resultMetric}><strong>{unansweredCount}</strong><span>{translateUi(locale, 'legacy.web.not.answered.f674e469')}</span></article>
+            {attempt.scoring_policy_code==='BPSC_TRE_4_2026'&&<article className={styles.resultMetric}>
+              <strong>{notAttemptedCount}</strong><span>{t('E selected · no penalty','E चुना · कोई कटौती नहीं')}</span>
+            </article>}
           </div>
           {released&&Array.isArray(attempt.section_results)&&attempt.section_results.length>0&&<section className={styles.resultDetails}>
             <div className={styles.resultDetailsHeading}>
@@ -968,20 +1012,44 @@ export default function TestsClient(){
                 </article>;
               })}
             </div>
-            {Number(attempt.penalty_score)>0&&<p>{t('Total negative marking','कुल नकारात्मक अंक')}: −{Number(attempt.penalty_score).toLocaleString(undefined,{maximumFractionDigits:2})} ({Math.round(Number(attempt.negative_marking_fraction||0)*100)}% {t('of marks for each wrong scored answer','प्रत्येक गलत स्कोर वाले उत्तर के अंकों का')}).</p>}
+            {Number(attempt.penalty_score)>0&&<p>{t('Total merit-section negative marking','कुल मेरिट अनुभाग की नकारात्मक कटौती')}: −{Number(attempt.penalty_score).toLocaleString(undefined,{maximumFractionDigits:2})}
+              {attempt.scoring_policy_code==='BPSC_TRE_4_2026'
+                ?t(' (one-third for each wrong or blank scored question; E has no penalty)',' (हर गलत या खाली स्कोर वाले प्रश्न पर एक-तिहाई; E पर कोई कटौती नहीं)')
+                :t(' (configured fraction of marks for each wrong scored answer)',' (हर गलत स्कोर वाले उत्तर पर निर्धारित अंश)')}.</p>}
           </section>}
           {released&&Array.isArray(attempt.qualifying_sections)&&attempt.qualifying_sections.length>0&&<section className={styles.resultDetails}>
             <div className={styles.resultDetailsHeading}>
               <h3>{t('Qualifying language section','अर्हकारी भाषा अनुभाग')}</h3>
               <p>{t('Shown separately; these questions are not added to the General Studies + Computer Science score.','इसे अलग दिखाया गया है; इन प्रश्नों के अंक सामान्य अध्ययन + कंप्यूटर विज्ञान के कुल स्कोर में नहीं जोड़े जाते।')}</p>
+              {attempt.scoring_policy_code==='BPSC_TRE_4_2026'&&<p>
+                {t('Minimum required:','न्यूनतम आवश्यक अंक:')} {Number(attempt.language_minimum_score??9).toLocaleString(undefined,{maximumFractionDigits:2})} / {Number(attempt.language_qualifying_max_score??30).toLocaleString(undefined,{maximumFractionDigits:2})}
+                {' · '}<strong>{attempt.language_qualifies?t('Qualified','अर्ह'):t('Not qualified','अर्ह नहीं')}</strong>
+              </p>}
             </div>
             <div className={styles.resultScoreGrid}>
               {attempt.qualifying_sections.map(section=><article className={styles.resultMetric} key={section.section_code}>
-                <strong>{section.correct_count} / {section.question_count}</strong>
+                <strong>{attempt.scoring_policy_code==='BPSC_TRE_4_2026'
+                    ?Number(section.net_score??0).toLocaleString(undefined,{maximumFractionDigits:2})+' / '+Number(section.max_score??0).toLocaleString(undefined,{maximumFractionDigits:2})
+                    :section.correct_count+' / '+section.question_count}</strong>
                 <span>{section.section_name||section.section_code}</span>
-                <small>{section.incorrect_count} {t('incorrect','गलत')} · {section.unanswered_count} {t('unanswered','अनुत्तरित')}</small>
+                <small>{section.incorrect_count} {t('incorrect','गलत')} · {section.unanswered_count} {t('blank','खाली')} · {Number(section.not_attempted_count??0)} {t('E selected','E चुना')}</small>
               </article>)}
             </div>
+          </section>}
+          {released&&attempt.scoring_policy_code==='BPSC_TRE_4_2026'&&Array.isArray(attempt.category_minimums)&&attempt.category_minimums.length>0&&<section className={styles.resultDetails}>
+            <div className={styles.resultDetailsHeading}>
+              <h3>{t('BPSC category minimum qualifying scores','BPSC श्रेणीवार न्यूनतम अर्हता अंक')}</h3>
+              <p>{t('Part I Language is qualifying only. These category thresholds apply to the 120-mark merit score from General Studies + Computer Science.','भाग-I भाषा केवल अर्हकारी है। ये श्रेणीवार सीमाएँ सामान्य अध्ययन + कंप्यूटर विज्ञान के 120 अंकों के मेरिट स्कोर पर लागू होती हैं।')}</p>
+            </div>
+            <div className={styles.resultScoreGrid}>
+              {attempt.category_minimums.map(item=><article className={styles.resultMetric} key={item.category_code}>
+                <strong>{Number(item.minimum_percent).toLocaleString(undefined,{maximumFractionDigits:1})}%</strong>
+                <span>{item.label}</span>
+                <small>{t('Minimum','न्यूनतम')}: {Number(item.minimum_marks).toLocaleString(undefined,{maximumFractionDigits:2})} / {Number(item.denominator_marks).toLocaleString(undefined,{maximumFractionDigits:0})} {t('merit marks','मेरिट अंक')}</small>
+              </article>)}
+            </div>
+            {attempt.category_minimums_basis_note&&<small>{attempt.category_minimums_basis_note}</small>}
+            {attempt.category_minimums.some(item=>item.domicile_note)&&<small>{t('The 32% women/Divyang concession is conditional on Bihar domicile. Do not treat this as your personal cutoff until your category and domicile are confirmed.','महिला/दिव्यांग अभ्यर्थियों के लिए 32% की छूट बिहार के मूल निवासी होने पर निर्भर है। श्रेणी और निवास की पुष्टि से पहले इसे अपना व्यक्तिगत कटऑफ न मानें।')}</small>}
           </section>}
           {released&&Array.isArray(attempt.practice_only_sections)&&attempt.practice_only_sections.length>0&&<section className={styles.resultDetails}>
             <div className={styles.resultDetailsHeading}>
@@ -1007,14 +1075,14 @@ export default function TestsClient(){
                 <thead><tr>
                   <th scope="col">{t('Topic','विषय')}</th><th scope="col">{t('Questions','प्रश्न')}</th>
                   <th scope="col">{t('Correct','सही')}</th><th scope="col">{t('Incorrect','गलत')}</th>
-                  <th scope="col">{t('Unanswered','अनुत्तरित')}</th><th scope="col">{t('Not classified','वर्गीकृत नहीं')}</th><th scope="col">{t('Accuracy','सटीकता')}</th>
+                  <th scope="col">{t('Unanswered','अनुत्तरित')}</th><th scope="col">{t('Not Attempted (E)','E से छोड़े')}</th><th scope="col">{t('Not classified','वर्गीकृत नहीं')}</th><th scope="col">{t('Accuracy','सटीकता')}</th>
                   <th scope="col">{t('Net marks','शुद्ध अंक')}</th>
                 </tr></thead>
                 <tbody>{topicPerformance.map(metric=><tr key={metric.topic}>
                   <th scope="row">{metric.topic}</th><td>{metric.question_count}</td>
                   <td className={styles.topicMetricCorrect}>{metric.correct_count}</td>
                   <td className={styles.topicMetricIncorrect}>{metric.incorrect_count}</td>
-                  <td>{metric.unanswered_count}</td><td>{metric.unscored_count}</td>
+                  <td>{metric.unanswered_count}</td><td>{metric.not_attempted_count}</td><td>{metric.unscored_count}</td>
                   <td>{metric.accuracy_percent===null?'—':metric.accuracy_percent+'%'}</td>
                   <td>{formatMarks(metric.net_marks)} / {formatMarks(metric.max_marks)}</td>
                 </tr>)}</tbody>
@@ -1025,14 +1093,14 @@ export default function TestsClient(){
                 <thead><tr>
                   <th scope="col">{t('Micro-topic','सूक्ष्म-विषय')}</th><th scope="col">{t('Questions','प्रश्न')}</th>
                   <th scope="col">{t('Correct','सही')}</th><th scope="col">{t('Incorrect','गलत')}</th>
-                  <th scope="col">{t('Unanswered','अनुत्तरित')}</th><th scope="col">{t('Not classified','वर्गीकृत नहीं')}</th><th scope="col">{t('Accuracy','सटीकता')}</th>
+                  <th scope="col">{t('Unanswered','अनुत्तरित')}</th><th scope="col">{t('Not Attempted (E)','E से छोड़े')}</th><th scope="col">{t('Not classified','वर्गीकृत नहीं')}</th><th scope="col">{t('Accuracy','सटीकता')}</th>
                   <th scope="col">{t('Net marks','शुद्ध अंक')}</th>
                 </tr></thead>
                 <tbody>{microTopicPerformance.map(metric=><tr key={metric.topic}>
                   <th scope="row">{metric.topic}</th><td>{metric.question_count}</td>
                   <td className={styles.topicMetricCorrect}>{metric.correct_count}</td>
                   <td className={styles.topicMetricIncorrect}>{metric.incorrect_count}</td>
-                  <td>{metric.unanswered_count}</td><td>{metric.unscored_count}</td>
+                  <td>{metric.unanswered_count}</td><td>{metric.not_attempted_count}</td><td>{metric.unscored_count}</td>
                   <td>{metric.accuracy_percent===null?'—':metric.accuracy_percent+'%'}</td>
                   <td>{formatMarks(metric.net_marks)} / {formatMarks(metric.max_marks)}</td>
                 </tr>)}</tbody>
@@ -1217,7 +1285,7 @@ export default function TestsClient(){
         :attempt.status==='ABANDONED'?<div className={styles.pendingResult}><h2>{translateUi(locale, 'legacy.web.this.attempt.is.closed.056ad0ef')}</h2><button className={styles.primaryButton} type="button" onClick={closeAttempt}>{translateUi(locale, 'legacy.web.back.to.tests.0d539e53')}</button></div>
         :attempt.status!=='IN_PROGRESS'||!current?<div className={styles.pendingResult}><h2>{translateUi(locale, 'legacy.web.this.attempt.is.closed.3b00ff63')}</h2><p>{translateUi(locale, 'legacy.web.you.cannot.return.to.the.question.navi.83bf6290')}</p><button className={styles.primaryButton} type="button" onClick={closeAttempt}>{translateUi(locale, 'legacy.web.back.to.tests.and.results.29805d19')}</button></div>
         :<div className={styles.examLayout}>
-          <aside className={styles.questionRail}><div><b>{translateUi(locale, 'legacy.web.questions.b5a33268')}</b><small>{answeredCount}/{attempt.questions.length} {translateUi(locale, 'legacy.web.answered.f3b8dd02')}</small></div><p className={styles.questionRailHint}>{t('Select a number to jump. Only one question is shown at a time.','किसी संख्या को चुनकर उस प्रश्न पर जाएँ। एक समय में एक ही प्रश्न दिखता है।')}</p><div className={styles.questionNumbers}>{attempt.questions.map((q,i)=><button type="button" key={q.attemptQuestionId} className={[i===index?styles.currentNumber:'',!isEmpty(responses[q.attemptQuestionId]??q.answer)?styles.answeredNumber:''].filter(Boolean).join(' ')} onClick={()=>setIndex(i)} aria-label={translateUi(locale, 'legacy.web.question.85099273')+(i+1)}>{i+1}</button>)}</div><div className={styles.railLegend}><span><i className={styles.legendCurrent}/>{translateUi(locale, 'legacy.web.current.e19e8a40')}</span><span><i className={styles.legendAnswered}/>{translateUi(locale, 'legacy.web.answered.5531e37e')}</span></div></aside>
+          <aside className={`${styles.questionRail} ${showQuestionNavigator?styles.questionRailExpanded:''}`}><div className={styles.questionRailHeader}><b>{translateUi(locale, 'legacy.web.questions.b5a33268')}</b><small>{answeredCount}/{attempt.questions.length} {translateUi(locale, 'legacy.web.answered.f3b8dd02')}</small><button type="button" className={styles.questionRailToggle} aria-expanded={showQuestionNavigator} onClick={()=>setShowQuestionNavigator(value=>!value)}>{showQuestionNavigator?t('Hide question list','प्रश्न सूची छिपाएँ'):t('Jump to question','प्रश्न पर जाएँ')}</button></div><p className={styles.questionRailHint}>{t('Select a number to jump. Only one question is shown at a time.','किसी संख्या को चुनकर उस प्रश्न पर जाएँ। एक समय में एक ही प्रश्न दिखता है।')}</p><div className={styles.questionNumbers}>{attempt.questions.map((q,i)=><button type="button" key={q.attemptQuestionId} className={[i===index?styles.currentNumber:'',!isEmpty(responses[q.attemptQuestionId]??q.answer)?styles.answeredNumber:''].filter(Boolean).join(' ')} onClick={()=>{setIndex(i);setShowQuestionNavigator(false);}} aria-label={translateUi(locale, 'legacy.web.question.85099273')+(i+1)} aria-current={i===index?'step':undefined}>{i+1}</button>)}</div><div className={styles.railLegend}><span><i className={styles.legendCurrent}/>{translateUi(locale, 'legacy.web.current.e19e8a40')}</span><span><i className={styles.legendAnswered}/>{translateUi(locale, 'legacy.web.answered.5531e37e')}</span></div></aside>
           <section className={styles.questionPanel}><div className={styles.questionPanelTop}><span>{translateUi(locale, 'legacy.web.question.3b02187f')} {index+1} {translateUi(locale, 'legacy.web.of.205487ae')} {attempt.questions.length}</span><b>{current.maxMarks+' '+translateUi(locale, 'legacy.web.mark.s.a8fb7e84')}</b></div><div className={styles.questionProgress}><i style={{width:((index+1)/attempt.questions.length*100)+'%'}}/></div>
             {!showingQuestionSet&&<QuestionMarkPolicy question={current} attempt={attempt}/>}
             {showingQuestionSet
@@ -1250,6 +1318,11 @@ export default function TestsClient(){
           {uiLanguage==='hi'
             ?'इस TRE 3.0 प्रश्नपत्र में कुल 150 प्रश्न हैं: 40 सामान्य अध्ययन, 80 कंप्यूटर विज्ञान और 30 अर्हकारी भाषा प्रश्न। सामान्य अध्ययन और कंप्यूटर विज्ञान के अंक अलग-अलग दिखाए जाएंगे; भाषा अनुभाग अलग रहेगा और स्कोर किए गए कुल अंकों में नहीं जुड़ेगा।'
             :'The TRE 3.0 source paper contains 150 questions in total: 40 General Studies, 80 Computer Science, and 30 qualifying-language questions. General Studies and Computer Science are scored separately; the language section is shown separately and is not added to the scored total.'}
+        </p>}
+        {pendingTestStart.scoring_policy_code==='BPSC_TRE_4_2026'&&<p role="note">
+          {uiLanguage==='hi'
+            ?'BPSC TRE-4.0 मॉक: कुल 150 प्रश्न और 150 मिनट। इसमें 30 भाषा के अर्हकारी प्रश्न (कम-से-कम 9/30 आवश्यक), 40 सामान्य अध्ययन और 80 कंप्यूटर विज्ञान प्रश्न हैं। मेरिट स्कोर केवल सामान्य अध्ययन + कंप्यूटर विज्ञान के 120 अंकों में से है। सही उत्तर पर +1 अंक; गलत या खाली छोड़े गए उत्तर पर −1/3 अंक। जानबूझकर छोड़ने पर E (Not Attempted) चुनें—इस पर कोई कटौती नहीं होगी। उत्तर खाली छोड़ना E चुनने से अलग है और उस पर −1/3 अंक कटेंगे।'
+            :'BPSC TRE-4.0 mock: 150 questions in 150 minutes. It has 30 qualifying Language questions (at least 9/30 required), 40 General Studies and 80 Computer Science questions. The merit score is based only on General Studies + Computer Science, out of 120. Correct: +1; wrong or truly blank: −1/3. Choose E (Not Attempted) when you intentionally skip; E has no deduction. Leaving the response empty is different from choosing E and incurs the −1/3 deduction.'}
         </p>}
         <p>{t('The timer starts when you continue. Your answers save automatically, and you can submit when you finish.','आगे बढ़ने पर समय शुरू होगा। आपके उत्तर अपने-आप सहेजे जाएंगे और पूरा होने पर आप जमा कर सकते हैं।')}</p>
         <div>

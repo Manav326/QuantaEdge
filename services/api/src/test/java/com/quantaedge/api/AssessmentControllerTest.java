@@ -20,6 +20,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import com.quantaedge.api.scoring.AssessmentScoringPolicyResolver;
+import com.quantaedge.api.scoring.BpscTre2026ScoringPolicy;
+import com.quantaedge.api.scoring.LegacyFractionalScoringPolicy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,7 +51,9 @@ class AssessmentControllerTest {
   @BeforeEach
   void setUp() {
     controller = new AssessmentController(
-        jdbc, authorization, questionHistory, answerService, staffAudit, new ObjectMapper(), assessmentCatalog);
+        jdbc, authorization, questionHistory, answerService, staffAudit, new ObjectMapper(), assessmentCatalog,
+        new AssessmentScoringPolicyResolver(List.of(
+            new LegacyFractionalScoringPolicy(), new BpscTre2026ScoringPolicy())));
     // Existing controller tests exercise assessment eligibility/ownership independently of expiry.
     // Explicitly allow course access by default; access-denial scenarios stub this predicate false.
     lenient().when(jdbc.queryForObject(
@@ -79,6 +84,84 @@ class AssessmentControllerTest {
         ()->controller.updateOfflinePolicy(88L,Map.of("offlineEnabled",true),author,71L,TEST_TENANT));
     assertEquals(400,error.getStatusCode().value());
     verify(jdbc,never()).update(contains("update assessment set offline_enabled"),any(Object[].class));
+  }
+
+  @Test
+  void importedTreReviewProjectsSourcePageCoordinatesAndPaperUrlIntoReviewerContract() throws Exception {
+    when(authorization.requirePermission(author,"CONTENT_REVIEW")).thenReturn(author);
+    when(jdbc.queryForObject(contains("select count(*) from curriculum_program p"),eq(Long.class),any(Object[].class)))
+        .thenReturn(1L);
+    when(jdbc.queryForObject(contains("select count(*) from assessment a where a.id=? and a.course_id=?"),eq(Long.class),any(Object[].class)))
+        .thenReturn(1L);
+    when(jdbc.queryForObject(contains("select exists("),eq(Boolean.class),any(Object[].class)))
+        .thenReturn(true);
+    when(jdbc.queryForObject(contains("source_package_id is not null"),eq(Boolean.class),any(Object[].class)))
+        .thenReturn(true);
+    Map<String,Object> sourceLocations=Map.of(
+        "en",Map.of("pdf_page",40,"column","left","top_y",102.5),
+        "hi",Map.of("pdf_page",41,"column","left","top_y",99.0));
+    Map<String,Object> snapshot=Map.of(
+        "prompt","Which statements are correct?",
+        "source_locations",sourceLocations,
+        "source_file_path","data/TRE-Papres/sources/tre1.pdf");
+    when(jdbc.queryForList(contains("select aq.sequence_no,aq.max_marks,aq.question_snapshot::text"),any(Object[].class)))
+        .thenReturn(List.of(Map.of(
+            "sequence_no",108,"max_marks",1,"question_snapshot",new ObjectMapper().writeValueAsString(snapshot),
+            "assessment_source_url","https://example.test/tre1.pdf","source_exam_cycle","TRE 1.0")));
+    when(jdbc.queryForObject(contains("select status from assessment"),eq(String.class),any(Object[].class)))
+        .thenReturn("DRAFT");
+
+    Map<String,Object> result=controller.portablePackageQuestions(88L,71L,author,TEST_TENANT);
+    @SuppressWarnings("unchecked")
+    Map<String,Object> item=(Map<String,Object>)((List<?>)result.get("items")).getFirst();
+    @SuppressWarnings("unchecked")
+    Map<String,Object> question=(Map<String,Object>)item.get("question");
+
+    assertEquals(sourceLocations,question.get("source_location"));
+    assertEquals("https://example.test/tre1.pdf",question.get("source_ref"));
+    assertEquals("TRE 1.0 question paper",question.get("source_title"));
+  }
+
+  @Test
+  void treBilingualQuestionCannotBeApprovedWithoutEnglishAndHindiExplanations() throws Exception {
+    when(authorization.requirePermission(author,"CONTENT_REVIEW")).thenReturn(author);
+    when(jdbc.queryForObject(contains("select count(*) from curriculum_program p"),eq(Long.class),any(Object[].class)))
+        .thenReturn(1L);
+    when(jdbc.queryForObject(contains("select count(*) from assessment a where a.id=? and a.course_id=?"),eq(Long.class),any(Object[].class)))
+        .thenReturn(1L);
+    when(jdbc.queryForObject(contains("select exists("),eq(Boolean.class),any(Object[].class)))
+        .thenReturn(true);
+
+    Map<String,Object> snapshot=new LinkedHashMap<>();
+    snapshot.put("question_type","MCQ");
+    snapshot.put("prompt","Which option is correct?");
+    snapshot.put("source_exam_cycle","TRE 1.0");
+    snapshot.put("content_language_policy","BILINGUAL_SOURCE_VARIANTS");
+    snapshot.put("options",List.of(Map.of("key","A","label","Option A")));
+    snapshot.put("answer_payload",Map.of("kind","OPTION","value","A"));
+    snapshot.put("explanation","");
+    Map<String,Object> row=new LinkedHashMap<>();
+    row.put("id",501L);
+    row.put("question_snapshot",new ObjectMapper().writeValueAsString(snapshot));
+    row.put("source_package_id",null);
+    row.put("status","DRAFT");
+    row.put("course_type_code","ASSESSMENT");
+    row.put("delivery_mode","ASSESSMENT_ONLY");
+    row.put("has_attempts",false);
+    when(jdbc.queryForList(contains("select aq.id,aq.question_snapshot::text as question_snapshot"),any(Object[].class)))
+        .thenReturn(List.of(row));
+
+    ResponseStatusException error=assertThrows(ResponseStatusException.class,
+        ()->controller.reviewImportedPackageQuestion(88L,1,71L,Map.of(
+            "reviewStatus","APPROVED",
+            "answerPayload",Map.of("kind","OPTION","value","A"),
+            "explanation","Option A is the correct answer.",
+            "explanationI18n",Map.of("en","Option A is the correct answer."),
+            "reviewerNote","Reviewed source question and answer key."
+        ),author,TEST_TENANT));
+
+    assertEquals(400,error.getStatusCode().value());
+    verify(jdbc,never()).update(contains("update assessment_question set question_snapshot"),any(Object[].class));
   }
 
   @Test

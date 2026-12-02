@@ -20,6 +20,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+from tre_source_corrections import apply_source_question_corrections
+
 try:
     import pymupdf as fitz
 except ImportError:
@@ -57,7 +59,7 @@ PAPERS = {
         "total_questions": 120,
         "duration_minutes": 120,
         "negative_marking_fraction": 0.25,
-        "exam_date": "2023-08-24",
+        "exam_date": "2023-08-26",
         "pdf_name": "BPSC_TRE1_0_COMPUTER_11_12 by csestudy247.pdf",
         "source_key": "TRE 1.0",
     },
@@ -334,16 +336,43 @@ def _question_is_allowed(cycle: str, identity: str, number: int, prefix: str) ->
     return section_for_number(cycle, number) is not None
 
 
-def _split_block_questions(text: str, cycle: str) -> tuple[str, list[tuple[str, int, str, str]]]:
-    """Split a PDF text block at every question label, even when a passage/directive precedes Q1."""
+def _split_block_questions(
+    text: str,
+    cycle: str,
+    *,
+    block_x: float | None = None,
+    question_column_origin: float | None = None,
+    line_x_positions: list[float] | None = None,
+) -> tuple[str, list[tuple[str, int, str, str]]]:
+    """Split real question labels without mistaking numbered content for new questions.
+
+    BPSC stems can contain numbered statements and source-code lines. PyMuPDF may keep
+    a complete stem, its numbered code and its options in one text block, so block-level
+    coordinates alone are insufficient. Use each physical line's x-position when it
+    aligns with the text block; question numbers sit at the column margin while nested
+    list/code labels are indented. Explicit E-/H- language identities remain supported.
+    """
+    lines = text.splitlines(keepends=True)
+    aligned_line_x = (
+        line_x_positions
+        if line_x_positions is not None and len(line_x_positions) == len(lines)
+        else None
+    )
     offsets: list[tuple[int, str, int, str]] = []
     cursor = 0
-    for line in text.splitlines(keepends=True):
+    for line_index, line in enumerate(lines):
         parsed = _question_prefix(line)
         if parsed:
             identity, number, _ = parsed
             prefix = identity.split("-", 1)[0] if "-" in identity else ""
-            if _question_is_allowed(cycle, identity, number, prefix):
+            label_x = aligned_line_x[line_index] if aligned_line_x is not None else block_x
+            indented_numeric_label = (
+                not prefix
+                and label_x is not None
+                and question_column_origin is not None
+                and label_x > question_column_origin + 20
+            )
+            if not indented_numeric_label and _question_is_allowed(cycle, identity, number, prefix):
                 offsets.append((cursor, identity, number, prefix))
         cursor += len(line)
     if not offsets:
@@ -568,6 +597,23 @@ def extract_page_questions(pdf: Any, cycle: str, meta: dict[str, Any]) -> list[d
             column = "left" if x0 < PAGE_SPLIT_X else "right"
             columns[column].append((float(y0), str(block_text), float(x0)))
 
+        # Question labels sit at the left edge of each physical column. Stem body text,
+        # options and numbered statements are indented relative to that origin.
+        column_question_origins = {
+            column: min((item[2] for item in blocks), default=0.0)
+            for column, blocks in columns.items()
+        }
+
+        def block_line_x_positions(y0: float, x0: float, block_text: str) -> list[float] | None:
+            metadata = block_metadata.get((round(y0, 2), round(x0, 2)), {})
+            line_rows = metadata.get("lines", [])
+            text_lines = block_text.splitlines()
+            # Only bind coordinates when PyMuPDF's line sequence matches the block text.
+            # Otherwise the existing block-level fallback remains conservative.
+            if not line_rows or len(line_rows) != len(text_lines):
+                return None
+            return [float(line.get("bbox", (x0,))[0]) for line in line_rows]
+
         # Passage ranges are page-local and language-neutral. They let each question retain a
         # shared stimulus identity without making copies of the paragraph in the content model.
         passage_specs: list[dict[str, Any]] = []
@@ -607,7 +653,11 @@ def extract_page_questions(pdf: Any, cycle: str, meta: dict[str, Any]) -> list[d
             for y0, block_text, x0 in blocks:
                 if y0 <= spec["header_y"] or block_text == spec["header_text"]:
                     continue
-                preamble, question_parts = _split_block_questions(block_text, cycle)
+                preamble, question_parts = _split_block_questions(
+                    block_text, cycle, block_x=x0,
+                    question_column_origin=column_question_origins[spec["column"]],
+                    line_x_positions=block_line_x_positions(y0, x0, block_text),
+                )
                 matching_part = next((
                     part for identity, number, prefix, part in question_parts
                     if number == spec["first"] and
@@ -671,8 +721,12 @@ def extract_page_questions(pdf: Any, cycle: str, meta: dict[str, Any]) -> list[d
         # non-empty line. This fixes missed E-1/E-6 labels after a passage or direction paragraph.
         for column, blocks in columns.items():
             numbered_x: list[float] = []
-            for _, candidate_text, candidate_x in blocks:
-                _, candidates = _split_block_questions(candidate_text, cycle)
+            for candidate_y, candidate_text, candidate_x in blocks:
+                _, candidates = _split_block_questions(
+                    candidate_text, cycle, block_x=candidate_x,
+                    question_column_origin=column_question_origins[column],
+                    line_x_positions=block_line_x_positions(candidate_y, candidate_x, candidate_text),
+                )
                 if candidates:
                     numbered_x.append(candidate_x)
             column_origin = min(numbered_x) if numbered_x else min((item[2] for item in blocks), default=0)
@@ -708,7 +762,11 @@ def extract_page_questions(pdf: Any, cycle: str, meta: dict[str, Any]) -> list[d
             logical: list[tuple[float, str, float, str | None, int | None, str | None, str | None]] = []
             block_question_counts: dict[tuple[str, float, float], tuple[int, bool]] = {}
             for y0, block_text, x0 in blocks:
-                preamble, question_parts = _split_block_questions(block_text, cycle)
+                preamble, question_parts = _split_block_questions(
+                    block_text, cycle, block_x=x0,
+                    question_column_origin=column_question_origins[column],
+                    line_x_positions=block_line_x_positions(y0, x0, block_text),
+                )
                 block_question_counts[(column, round(y0, 2), round(x0, 2))] = (
                     len(question_parts), bool(preamble.strip())
                 )
@@ -1324,6 +1382,10 @@ def build_inventory(zip_path: Path, output_dir: Path, repo_root: Path) -> dict[s
         "papers":records,
         "publication_state":"SOURCE_INVENTORY_ONLY_NOT_READY_FOR_STUDENT_DELIVERY",
     }
+    # Resolve the reviewed correction registry from the checked-out application repository.
+    # The importer may invoke this extractor with a temporary output/repo-root directory.
+    correction_registry=Path(__file__).resolve().parents[1]/"data"/"TRE-Papres"/"question-corrections.json"
+    inventory=apply_source_question_corrections(inventory,correction_registry)
     out_path=output_dir/"tre-question-inventory.json"
     out_path.write_text(json.dumps(inventory,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
 

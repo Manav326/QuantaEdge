@@ -113,7 +113,8 @@ fun QuestionCard(
     status: String? = null,
     submitLabel: String = "उत्तर सुरक्षित करें",
     onTutorHelp: (() -> Unit)? = null,
-    showSubmitButton: Boolean = true
+    showSubmitButton: Boolean = true,
+    language: String = "hi"
 ) {
     val options = jsonArrayValue(question.opt("options")).objectItems()
     val prompt = question.textAny("prompt", "question", "title").ifBlank { "प्रश्न" }
@@ -240,7 +241,9 @@ fun QuestionCard(
                 options.isNotEmpty() -> {
                     options.forEach { option ->
                         val key = option.textAny("key", "option_key", "value")
-                        val label = option.textAny("label", "text").ifBlank { key }
+                        val label = if (option.optBoolean("notAttempted")) {
+                            if (language == "en") "Not Attempted (E)" else "प्रयास नहीं किया (E)"
+                        } else option.textAny("label", "text").ifBlank { key }
                         Row(
                             modifier = Modifier.fillMaxWidth().selectable(
                                 selected = answer == key,

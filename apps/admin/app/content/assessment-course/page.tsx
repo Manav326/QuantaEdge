@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useContext, useState, type ChangeEvent, type FormEvent } from 'react';
 import AdminSidebar from '../../components/AdminSidebar';
+import styles from './AssessmentCourse.module.css';
 import { apiFetch } from '../../components/apiClient';
 import { AdminWorkspaceContext } from '../../components/AdminWorkspaceContext';
 
@@ -67,6 +68,7 @@ const EXAMPLE_PACKAGE = {
   configuration: {
     duration_minutes: 60,
     marks_per_question: 1,
+    scoring_policy_code: 'LEGACY_FRACTIONAL',
     negative_marking_fraction: 0,
     unanswered_mark: 0,
     max_attempts: 1
@@ -233,7 +235,23 @@ export default function AssessmentCourseStudioPage() {
           : area === 'configuration' && ['marks_per_question', 'negative_marking_fraction', 'unanswered_mark'].includes(key)
             ? (value.trim() ? Number(value) : value)
             : value;
-        pkg[rootKey] = { ...target, [key]: parsed };
+        const next = { ...target, [key]: parsed };
+        if (area === 'configuration' && key === 'scoring_policy_code'
+            && value === 'BPSC_TRE_4_2026') {
+          // Apply notification-mandated defaults; server validation remains authoritative.
+          next.duration_minutes = 150;
+          next.marks_per_question = 1;
+          next.negative_marking_fraction = 0.33;
+          next.unanswered_mark = 0;
+          // Normalize existing imported/editable rows to the profile's one-mark rule before locking them.
+          if (Array.isArray(pkg.questions)) {
+            pkg.questions = pkg.questions.map((question: Record<string, any>) => ({
+              ...question,
+              marks: 1
+            }));
+          }
+        }
+        pkg[rootKey] = next;
       }
     });
   }
@@ -635,26 +653,38 @@ export default function AssessmentCourseStudioPage() {
                           </select>
                         </div>
                         <div>
+                          <label htmlFor={'scoring-profile-' + index}>Scoring profile</label>
+                          <select id={'scoring-profile-' + index}
+                            value={String(config.scoring_policy_code || 'LEGACY_FRACTIONAL')}
+                            onChange={event => updatePackageField(index, 'configuration', 'scoring_policy_code', event.target.value)}>
+                            <option value="LEGACY_FRACTIONAL">QuantaEdge standard / सामान्य</option>
+                            <option value="BPSC_TRE_4_2026">BPSC TRE-4.0 · Class 11–12 Computer Science</option>
+                          </select>
+                        </div>
+                        <div>
                           <label htmlFor={'duration-' + index}>Duration (minutes)</label>
-                          <input id={'duration-' + index} type="number" min={1} max={240} value={String(config.duration_minutes ?? '')} onChange={event => updatePackageField(index, 'configuration', 'duration_minutes', event.target.value)} placeholder="120" />
+                          <input id={'duration-' + index} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'} type="number" min={1} max={240} value={String(config.duration_minutes ?? '')} onChange={event => updatePackageField(index, 'configuration', 'duration_minutes', event.target.value)} placeholder="120" />
                         </div>
                         <div>
                           <label htmlFor={'marks-' + index}>Marks per question</label>
-                          <input id={'marks-' + index} type="number" min={0} max={1000} step="any" value={String(config.marks_per_question ?? '')} onChange={event => updatePackageField(index, 'configuration', 'marks_per_question', event.target.value)} placeholder="1" />
+                          <input id={'marks-' + index} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'} type="number" min={0} max={1000} step="any" value={String(config.marks_per_question ?? '')} onChange={event => updatePackageField(index, 'configuration', 'marks_per_question', event.target.value)} placeholder="1" />
                         </div>
                         <div>
                           <label htmlFor={'negative-' + index}>Negative-marking fraction (0–1)</label>
-                          <input id={'negative-' + index} type="number" min={0} max={1} step="any" value={String(config.negative_marking_fraction ?? '')} onChange={event => updatePackageField(index, 'configuration', 'negative_marking_fraction', event.target.value)} placeholder="0.25" />
+                          <input id={'negative-' + index} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'} type="number" min={0} max={1} step="any" value={String(config.negative_marking_fraction ?? '')} onChange={event => updatePackageField(index, 'configuration', 'negative_marking_fraction', event.target.value)} placeholder="0.25" />
                         </div>
                         <div>
                           <label htmlFor={'unanswered-' + index}>Unanswered mark</label>
-                          <input id={'unanswered-' + index} type="number" step="any" value={String(config.unanswered_mark ?? '')} onChange={event => updatePackageField(index, 'configuration', 'unanswered_mark', event.target.value)} placeholder="0" />
+                          <input id={'unanswered-' + index} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'} type="number" step="any" value={String(config.unanswered_mark ?? '')} onChange={event => updatePackageField(index, 'configuration', 'unanswered_mark', event.target.value)} placeholder="0" />
                         </div>
                         <div>
                           <label htmlFor={'attempts-' + index}>Maximum attempts</label>
                           <input id={'attempts-' + index} type="number" min={1} max={10} value={String(config.max_attempts ?? '')} onChange={event => updatePackageField(index, 'configuration', 'max_attempts', event.target.value)} placeholder="1" />
                         </div>
                       </div>
+                      {config.scoring_policy_code === 'BPSC_TRE_4_2026' && <p role="note" style={{ margin: '8px 0 0', color: 'var(--admin-muted, #5b6472)' }}>
+                        BPSC profile locks the paper to 150 minutes, 150 one-mark MCQs, 30 Language qualifying questions (30%), 40 General Studies and 80 Computer Science. Source options must be A–D; option E (Not Attempted) is supplied by the student attempt screen. Completely blank responses receive the one-third deduction. Every source answer and explanation remains subject to human review before release.
+                      </p>}
                       {((!Array.isArray(pkg.sections) || !pkg.sections.length || !Array.isArray(pkg.questions) || !pkg.questions.length) || entry.editorOpen) && <section style={{ marginTop: 16, padding: 14, border: '1px solid var(--admin-border, #d8dce5)', borderRadius: 10 }}>
                         <h4>{missingQuestionContent(entry) ? 'Complete missing sections or questions' : 'Section and question editor'}</h4>
                         {!entry.questionEditorOpen && currentQuestions(pkg).length > 0 && <button className="button button-dark" type="button" onClick={() => setPackages(current => current.map((row, rowIndex) => rowIndex === index ? { ...row, editorOpen: true, questionEditorOpen: true, validation: undefined, validatedSignature: undefined } : row))}>Edit existing question rows</button>}
@@ -680,7 +710,7 @@ export default function AssessmentCourseStudioPage() {
                             <div><label htmlFor={'q-source-number-' + index + '-' + questionIndex}>Source question number</label><input id={'q-source-number-' + index + '-' + questionIndex} value={String(question.source_question_number || '')} onChange={event => updateQuestionField(index, questionIndex, 'source_question_number', event.target.value)} placeholder="Q-1" /></div>
                             <div><label htmlFor={'q-type-' + index + '-' + questionIndex}>Question type</label><select id={'q-type-' + index + '-' + questionIndex} value={String(question.question_type || 'MCQ')} onChange={event => updateQuestionField(index, questionIndex, 'question_type', event.target.value)}>{['MCQ','TRUE_FALSE','INFERENCE','INPUT','NUMERICAL','SHORT_ANSWER','LONG_ANSWER','CASE_BASED','SOURCE_BASED','DIAGRAM','MAP','ASSERTION_REASON','MATCH','ORDER'].map(type => <option value={type} key={type}>{type.replaceAll('_', ' ')}</option>)}</select></div>
                             <div><label htmlFor={'q-section-' + index + '-' + questionIndex}>Section</label><select id={'q-section-' + index + '-' + questionIndex} value={String(question.section_code || '')} onChange={event => updateQuestionField(index, questionIndex, 'section_code', event.target.value)}>{currentSections(pkg).map(section => <option value={String(section.code)} key={String(section.code)}>{String(section.name_i18n?.en || section.code)}</option>)}</select></div>
-                            <div><label htmlFor={'q-marks-' + index + '-' + questionIndex}>Marks</label><input id={'q-marks-' + index + '-' + questionIndex} type="number" min={0} max={1000} step="any" value={String(question.marks ?? 1)} onChange={event => updateQuestionField(index, questionIndex, 'marks', event.target.value)} /></div>
+                            <div><label htmlFor={'q-marks-' + index + '-' + questionIndex}>Marks</label><input id={'q-marks-' + index + '-' + questionIndex} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'} type="number" min={0} max={1000} step="any" value={String(question.marks ?? 1)} onChange={event => updateQuestionField(index, questionIndex, 'marks', event.target.value)} /></div>
                             <div><label htmlFor={'q-difficulty-' + index + '-' + questionIndex}>Difficulty</label><select id={'q-difficulty-' + index + '-' + questionIndex} value={String(question.difficulty || 'CORE')} onChange={event => updateQuestionField(index, questionIndex, 'difficulty', event.target.value)}><option value="FOUNDATION">Foundation</option><option value="CORE">Core</option><option value="CHALLENGE">Challenge</option></select></div>
                             <div><label htmlFor={'q-topics-' + index + '-' + questionIndex}>Topics (comma-separated)</label><input id={'q-topics-' + index + '-' + questionIndex} value={(Array.isArray(question.topic_tags) ? question.topic_tags : []).join(', ')} onChange={event => updateQuestionField(index, questionIndex, 'topic_tags', event.target.value)} placeholder="Data structures, Algorithms" /></div>
                             <div><label htmlFor={'q-answer-key-' + index + '-' + questionIndex}>Proposed answer key (still requires review)</label><select id={'q-answer-key-' + index + '-' + questionIndex} value={String(question.proposed_answer?.option_key || '')} onChange={event => updateQuestionField(index, questionIndex, 'answer_key', event.target.value)}><option value="">Unresolved — reviewer decides</option>{(Array.isArray(question.options) ? question.options : []).map((option: Record<string, any>) => <option key={String(option.key)} value={String(option.key)}>{String(option.key)} — {String(option.text_i18n?.en || option.text || 'Option')}</option>)}</select></div>
@@ -688,13 +718,13 @@ export default function AssessmentCourseStudioPage() {
                             <div style={{ gridColumn: '1 / -1' }}><label htmlFor={'q-prompt-hi-' + index + '-' + questionIndex}>Question text (Hindi, if present)</label><textarea id={'q-prompt-hi-' + index + '-' + questionIndex} value={String(question.prompt_i18n?.hi || '')} onChange={event => updateQuestionField(index, questionIndex, 'prompt_hi', event.target.value)} rows={3} placeholder="स्रोत में उपलब्ध हिंदी प्रश्न यहाँ लिखें।" /></div>
                           </div>
                           <h5 style={{ marginBottom: 8 }}>Options (for MCQ / true-false)</h5>
-                          {(Array.isArray(question.options) ? question.options : []).map((option: Record<string, any>, optionIndex: number) => <div key={String(option.key || optionIndex)} style={{ display: 'grid', gridTemplateColumns: '32px repeat(2,minmax(0,1fr)) 82px', gap: 8, marginBottom: 8 }}>
+                          {(Array.isArray(question.options) ? question.options : []).map((option: Record<string, any>, optionIndex: number) => <div key={String(option.key || optionIndex)} className={styles.optionEditorRow}>
                             <label>{String(option.key || String.fromCharCode(65 + optionIndex))}</label>
                             <input aria-label={'Option ' + String(option.key) + ' English text'} value={String(option.text_i18n?.en || option.text || '')} onChange={event => updateQuestionOption(index, questionIndex, optionIndex, 'en', event.target.value)} placeholder="Option text (English)" />
                             <input aria-label={'Option ' + String(option.key) + ' Hindi text'} value={String(option.text_i18n?.hi || '')} onChange={event => updateQuestionOption(index, questionIndex, optionIndex, 'hi', event.target.value)} placeholder="विकल्प (हिंदी)" />
-                            <button className="button button-dark" type="button" disabled={(question.options || []).length <= 2} onClick={() => removeQuestionOption(index, questionIndex, optionIndex)}>Remove</button>
+                            <button className="button button-dark" type="button" disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026' || (question.options || []).length <= 2} onClick={() => removeQuestionOption(index, questionIndex, optionIndex)}>Remove</button>
                           </div>)}
-                          <button className="button button-dark" type="button" disabled={(question.options || []).length >= 5} onClick={() => addQuestionOption(index, questionIndex)}>Add option (up to 5)</button>
+                          <button className="button button-dark" type="button" disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026' || (question.options || []).length >= 5} onClick={() => addQuestionOption(index, questionIndex)}>Add option (up to 5)</button>
                           <div><label htmlFor={'q-explanation-' + index + '-' + questionIndex}>Proposed explanation (review required)</label><textarea id={'q-explanation-' + index + '-' + questionIndex} value={String(question.proposed_answer?.explanation || '')} onChange={event => updateQuestionField(index, questionIndex, 'explanation', event.target.value)} rows={2} placeholder="Add a concise explanation from a verified source; a reviewer must approve it." /></div>
                           <p>Answer key remains unresolved unless supplied in the package. Reviewers must approve the correct answer and explanation before publishing.</p>
                         </div>)}

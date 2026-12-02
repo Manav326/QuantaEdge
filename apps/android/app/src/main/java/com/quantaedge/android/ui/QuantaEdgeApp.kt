@@ -2518,6 +2518,9 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
         runTask {
             val assessmentId = item.longAny("assessment_id", "assessmentId", "id")
             if (assessmentId <= 0L) throw IOException("इस टेस्ट की पहचान नहीं मिली।")
+            val attemptCourseId = item.longAny("course_id", "courseId", "program_id")
+                .takeIf { it > 0L } ?: currentCourseId
+            if (attemptCourseId < 1L) throw IOException("टेस्ट शुरू करने से पहले एक enrolled course चुनें।")
             val localRecord = withContext(Dispatchers.IO) {
                 val localId = item.optLongAny("in_progress_attempt_id", "attempt_id")
                 if (item.optBoolean("offline_local") && localId > 0L) offlineAssessmentStore.loadRecord(localId)
@@ -2526,11 +2529,14 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
             if (localRecord != null) {
                 val localAttempt = localRecord.optJSONObject("attempt") ?: JSONObject()
                 val localAttemptId = localAttempt.longAny("attempt_id", "attemptId", "id")
+                val localCourseId = localAttempt.longAny("course_id", "courseId", "program_id")
+                    .takeIf { it > 0L } ?: attemptCourseId
                 val localState = localRecord.textAny("state")
                 val serverAttempt = if (localAttemptId > 0L &&
                     localState in setOf("QUEUED", "SYNC_ERROR", "SYNCED")) {
                     try {
-                        ApiClient.getObject("/api/v1/learning/assessment-attempts/" + localAttemptId)
+                        ApiClient.getObject("/api/v1/learning/assessment-attempts/" + localAttemptId +
+                            "?courseId=" + localCourseId)
                     } catch (_: Exception) {
                         null
                     }
@@ -2553,8 +2559,6 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                 route = AppRoute.ASSESSMENT_ATTEMPT
                 return@runTask
             }
-            val attemptCourseId = item.longAny("course_id", "courseId", "program_id").takeIf { it > 0L } ?: currentCourseId
-            if (attemptCourseId < 1L) throw IOException("टेस्ट शुरू करने से पहले एक enrolled course चुनें।")
             assessmentAttempt = ApiClient.postObject(
                 "/api/v1/learning/assessments/" + assessmentId + "/attempts?courseId=" + attemptCourseId +
                     "&language=" + learningContentLanguage
@@ -2564,7 +2568,8 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
             if (assessmentAttempt.optBoolean("offlineMode")) {
                 if (assessmentAttempt.textAny("offlinePackageToken").isBlank()) {
                     val refreshed = ApiClient.postObject(
-                        "/api/v1/learning/assessment-attempts/" + attemptId + "/offline-package-token"
+                        "/api/v1/learning/assessment-attempts/" + attemptId +
+                            "/offline-package-token?courseId=" + attemptCourseId
                     )
                     val token = refreshed.textAny("offlinePackageToken")
                     if (token.isBlank()) throw IOException("सुरक्षित offline package token server से नहीं मिला।")
@@ -3562,6 +3567,35 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
         }
     }
 
+    suspend fun persistPendingAssessmentAnswers(
+        attemptSnapshot: JSONObject,
+        pendingAnswersByQuestion: Map<String, String>
+    ) {
+        if (attemptSnapshot.optBoolean("offlineMode")) {
+            withContext(Dispatchers.IO) {
+                offlineAssessmentStore.saveAttempt(attemptSnapshot, pendingAnswersByQuestion, "DRAFT")
+            }
+            return
+        }
+        if (pendingAnswersByQuestion.isEmpty()) return
+        val attemptId = attemptSnapshot.longAny("attempt_id", "attemptId", "id")
+        val courseId = attemptSnapshot.longAny("course_id", "courseId", "program_id")
+            .takeIf { it > 0L } ?: currentCourseId
+        if (attemptId <= 0L || courseId <= 0L) {
+            throw IOException("The active test could not be saved because its course or attempt identity is missing.")
+        }
+        val payload = JSONArray()
+        pendingAnswersByQuestion.forEach { (rawQuestionId, answer) ->
+            val questionId = rawQuestionId.toLongOrNull()
+                ?: throw IOException("One of the pending test answers has an invalid question ID.")
+            payload.put(JSONObject().put("attemptQuestionId", questionId).put("answer", answer))
+        }
+        ApiClient.putObject(
+            "/api/v1/learning/assessment-attempts/" + attemptId + "/answers?courseId=" + courseId,
+            JSONObject().put("answers", payload)
+        )
+    }
+
     fun saveAssessmentAnswer(question: JSONObject, answer: String, onSaved: () -> Unit = {}) {
         runTask {
             val attemptId = assessmentAttempt.longAny("attempt_id", "attemptId", "id")
@@ -3575,8 +3609,12 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                 onSaved()
                 return@runTask
             }
+            val attemptCourseId = assessmentAttempt.longAny("course_id", "courseId", "program_id")
+                .takeIf { it > 0L } ?: currentCourseId
+            if (attemptCourseId < 1L) throw IOException("इस test का enrolled course नहीं मिला।")
             ApiClient.putObject(
-                "/api/v1/learning/assessment-attempts/" + attemptId + "/answers/" + questionId,
+                "/api/v1/learning/assessment-attempts/" + attemptId + "/answers/" + questionId +
+                    "?courseId=" + attemptCourseId,
                 JSONObject().put("answer", answer)
             )
             feedbacks[questionId.toString()] = "उत्तर सर्वर पर सुरक्षित है।"
@@ -3587,13 +3625,17 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
     fun submitAssessment() {
         runTask {
             val id = assessmentAttempt.longAny("attempt_id", "attemptId", "id")
+            val attemptCourseId = assessmentAttempt.longAny("course_id", "courseId", "program_id")
+                .takeIf { it > 0L } ?: currentCourseId
+            if (attemptCourseId < 1L) throw IOException("इस test का enrolled course नहीं मिला।")
             if (assessmentAttempt.optBoolean("offlinePendingSync")) {
                 val localRecord = withContext(Dispatchers.IO) { offlineAssessmentStore.recordForAttempt(id) }
                 val state = localRecord?.optString("state")
                 val catalog = localRecord?.optJSONObject("catalogueItem") ?: JSONObject()
                 if (state == "SYNC_ERROR") {
                     val refreshed = ApiClient.postObject(
-                        "/api/v1/learning/assessment-attempts/" + id + "/offline-package-token"
+                        "/api/v1/learning/assessment-attempts/" + id +
+                            "/offline-package-token?courseId=" + attemptCourseId
                     )
                     val token = refreshed.textAny("offlinePackageToken")
                     if (token.isBlank()) throw IOException("Server ने protected offline token refresh नहीं किया।")
@@ -3621,8 +3663,11 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                 status = "उत्तर इस device पर encrypted सुरक्षित हैं। Internet उपलब्ध होने पर server पर sync होंगे; अभी कोई स्थानीय score नहीं दिखाया जाएगा।"
                 return@runTask
             }
+            // Save every in-session edit, including the final question, in one transaction
+            // before the server locks and grades the attempt. The same helper protects Back navigation.
+            persistPendingAssessmentAnswers(assessmentAttempt, answers.toMap())
             assessmentAttempt = ApiClient.postObject(
-                "/api/v1/learning/assessment-attempts/" + id + "/submit"
+                "/api/v1/learning/assessment-attempts/" + id + "/submit?courseId=" + attemptCourseId
             )
             route = AppRoute.ASSESSMENT_ATTEMPT
             if (assessmentAttempt.optBoolean("resultReleased")) {
@@ -4222,6 +4267,22 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
     )
 
     fun goBack() {
+        if (route == AppRoute.ASSESSMENT_ATTEMPT &&
+            assessmentAttempt.textAny("status") == "IN_PROGRESS" &&
+            !assessmentAttempt.optBoolean("offlinePendingSync")) {
+            val attemptSnapshot = JSONObject(assessmentAttempt.toString())
+            val pendingAnswerSnapshot = answers.toMap()
+            runTask {
+                persistPendingAssessmentAnswers(attemptSnapshot, pendingAnswerSnapshot)
+                route = AppRoute.ASSESSMENTS
+                status = if (language == "hi") {
+                    "आपके उत्तर सुरक्षित हैं। टेस्ट बाद में जारी रख सकते हैं।"
+                } else {
+                    "Your answers are saved. You can resume this test later."
+                }
+            }
+            return
+        }
         if (liveBroadcastVideoId.isNotBlank()) {
             liveBroadcastVideoId = ""
             liveBroadcastTitle = ""
@@ -5220,7 +5281,13 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                     }
                     @Composable
                     fun renderAssessmentsRoute() {
+                        val focusedCourse = studentPrograms.firstOrNull {
+                            it.longAny("id", "course_id") == currentCourseId
+                        } ?: JSONObject()
+                        val assessmentOnlyCourse = focusedCourse.textAny("course_type_code").uppercase() == "ASSESSMENT" ||
+                            focusedCourse.textAny("delivery_mode").uppercase() == "ASSESSMENT_ONLY"
                         AssessmentListScreen(
+                        assessmentOnlyCourse = assessmentOnlyCourse,
                         noEnrolledCourses = studentHasNoCourses(),
                         subject = assessmentSubjectFilter,
                         assessmentItems = assessments,
@@ -7281,6 +7348,7 @@ private fun DiagnosticScreen(
 
 @Composable
 private fun AssessmentListScreen(
+    assessmentOnlyCourse: Boolean = false,
     noEnrolledCourses: Boolean,
     subject: String,
     assessmentItems: List<JSONObject>,
@@ -7320,25 +7388,32 @@ private fun AssessmentListScreen(
         Text(localizedUiText("टेस्ट और मूल्यांकन"), style = MaterialTheme.typography.headlineSmall)
         if (compact) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                if (subject == "ALL") Button(onClick = { onSubject("ALL") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(t("All", "सभी")) }
-                else TextButton(onClick = { onSubject("ALL") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(t("All", "सभी")) }
-                if (subject == "maths") Button(onClick = { onSubject("maths") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("गणित")) }
-                else TextButton(onClick = { onSubject("maths") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("गणित")) }
-                if (subject == "science") Button(onClick = { onSubject("science") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("विज्ञान")) }
-                else TextButton(onClick = { onSubject("science") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("विज्ञान")) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                if (!assessmentOnlyCourse) {
+                    if (subject == "ALL") Button(onClick = { onSubject("ALL") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(t("All", "सभी")) }
+                    else TextButton(onClick = { onSubject("ALL") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(t("All", "सभी")) }
+                    if (subject == "maths") Button(onClick = { onSubject("maths") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("गणित")) }
+                    else TextButton(onClick = { onSubject("maths") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("गणित")) }
+                    if (subject == "science") Button(onClick = { onSubject("science") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("विज्ञान")) }
+                    else TextButton(onClick = { onSubject("science") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("विज्ञान")) }
+                } else {
+                    Text(t("Exam series", "परीक्षा श्रृंखला"), modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium)
+                }
                 TextButton(onClick = onResults, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("मेरे परिणाम")) }
                 TextButton(onClick = onRefresh, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("रिफ्रेश")) }
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                if (subject == "ALL") Button(onClick = { onSubject("ALL") }, enabled = !busy) { Text(t("All subjects", "सभी विषय")) }
-                else TextButton(onClick = { onSubject("ALL") }, enabled = !busy) { Text(t("All subjects", "सभी विषय")) }
-                if (subject == "maths") Button(onClick = { onSubject("maths") }, enabled = !busy) { Text(localizedUiText("गणित")) }
-                else TextButton(onClick = { onSubject("maths") }, enabled = !busy) { Text(localizedUiText("गणित")) }
-                if (subject == "science") Button(onClick = { onSubject("science") }, enabled = !busy) { Text(localizedUiText("विज्ञान")) }
-                else TextButton(onClick = { onSubject("science") }, enabled = !busy) { Text(localizedUiText("विज्ञान")) }
+                if (!assessmentOnlyCourse) {
+                    if (subject == "ALL") Button(onClick = { onSubject("ALL") }, enabled = !busy) { Text(t("All subjects", "सभी विषय")) }
+                    else TextButton(onClick = { onSubject("ALL") }, enabled = !busy) { Text(t("All subjects", "सभी विषय")) }
+                    if (subject == "maths") Button(onClick = { onSubject("maths") }, enabled = !busy) { Text(localizedUiText("गणित")) }
+                    else TextButton(onClick = { onSubject("maths") }, enabled = !busy) { Text(localizedUiText("गणित")) }
+                    if (subject == "science") Button(onClick = { onSubject("science") }, enabled = !busy) { Text(localizedUiText("विज्ञान")) }
+                    else TextButton(onClick = { onSubject("science") }, enabled = !busy) { Text(localizedUiText("विज्ञान")) }
+                } else {
+                    Text(t("Exam series", "परीक्षा श्रृंखला"), style = MaterialTheme.typography.labelMedium)
+                }
                 TextButton(onClick = onResults, enabled = !busy) { Text(localizedUiText("मेरे परिणाम")) }
                 TextButton(onClick = onRefresh, enabled = !busy) { Text(localizedUiText("रिफ्रेश")) }
             }
@@ -7432,6 +7507,9 @@ private fun AssessmentRowCard(
     val max = item.optInt("max_attempts", 1)
     val offlineLocal = item.optBoolean("offline_local")
     val pendingSync = item.textAny("offline_state") == "QUEUED" || item.textAny("offline_state") == "SYNC_ERROR"
+    val isBpscTreMock = item.textAny("scoring_policy_code") == "BPSC_TRE_4_2026"
+    val hasInProgressAttempt = item.optLong("in_progress_attempt_id", 0L) > 0L
+    var showBpscStartConfirm by remember(item.optLong("assessment_id", 0L)) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(item.textAny("title").ifBlank { t("Assessment", "मूल्यांकन") }, style = MaterialTheme.typography.titleMedium)
@@ -7454,8 +7532,11 @@ private fun AssessmentRowCard(
                 }
                 Text(stateLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
-            Button(onClick = { onOpen(item) }, enabled = !busy &&
-                (offlineLocal || item.optLong("in_progress_attempt_id", 0L) > 0L || used < max),
+            Button(onClick = {
+                if (isBpscTreMock && !offlineLocal && !hasInProgressAttempt) showBpscStartConfirm = true
+                else onOpen(item)
+            }, enabled = !busy &&
+                (offlineLocal || hasInProgressAttempt || used < max),
                 modifier = Modifier.fillMaxWidth()) {
                 Text(when {
                     pendingSync -> t("Offline attempt / sync status", "ऑफ़लाइन प्रयास / sync स्थिति")
@@ -7472,6 +7553,35 @@ private fun AssessmentRowCard(
             }
         }
     }
+    if (showBpscStartConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) showBpscStartConfirm = false },
+            title = { Text(t("Before you start · BPSC TRE mock", "शुरू करने से पहले · BPSC TRE मॉक")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t("150 questions · 150 minutes", "150 प्रश्न · 150 मिनट"))
+                    Text(t("Part I: 30 Language questions. You need at least 9/30 to qualify; these marks do not add to merit.",
+                        "भाग I: भाषा के 30 प्रश्न। अर्ह होने के लिए कम-से-कम 9/30 चाहिए; ये अंक मेरिट में नहीं जुड़ते।"))
+                    Text(t("Parts II and III: 40 General Studies + 80 Computer Science = 120 merit marks.",
+                        "भाग II और III: 40 सामान्य अध्ययन + 80 कंप्यूटर विज्ञान = 120 मेरिट अंक।"))
+                    Text(t("Choose A–D to answer. Choose E (Not Attempted) for zero marks with no penalty. Leaving the response blank attracts a one-third deduction.",
+                        "उत्तर देने के लिए A–D चुनें। E (प्रयास नहीं किया) चुनने पर शून्य अंक और कोई कटौती नहीं। उत्तर खाली छोड़ने पर एक-तिहाई अंक कटेंगे।"))
+                    Text(t("The timer starts only after you confirm. Your answers are saved to this attempt; you cannot change them after submission.",
+                        "पुष्टि करने के बाद ही समय शुरू होगा। उत्तर इसी प्रयास में सुरक्षित होंगे; जमा करने के बाद बदले नहीं जा सकेंगे।"))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBpscStartConfirm = false; onOpen(item) }, enabled = !busy) {
+                    Text(t("Start 150-minute test", "150 मिनट का टेस्ट शुरू करें"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBpscStartConfirm = false }, enabled = !busy) {
+                    Text(t("Not now", "अभी नहीं"))
+                }
+            }
+        )
+    }
 }
 
 
@@ -7481,6 +7591,7 @@ private data class StudentAssessmentTopicMetric(
     val correct: Int,
     val incorrect: Int,
     val unanswered: Int,
+    val notAttempted: Int,
     val unscored: Int,
     val maxMarks: Double,
     val earnedMarks: Double,
@@ -7518,6 +7629,7 @@ private fun studentAssessmentTopicMetrics(
         var correct: Int = 0,
         var incorrect: Int = 0,
         var unanswered: Int = 0,
+        var notAttempted: Int = 0,
         var unscored: Int = 0,
         var maxMarks: Double = 0.0,
         var earnedMarks: Double = 0.0,
@@ -7539,10 +7651,11 @@ private fun studentAssessmentTopicMetrics(
             val metric = groups.getOrPut(topic) { Accumulator() }
             metric.questions++
             when {
+                question.optBoolean("isNotAttempted") -> metric.notAttempted++
                 question.has("isCorrect") && !question.isNull("isCorrect") && question.optBoolean("isCorrect") ->
                     metric.correct++
                 question.has("isCorrect") && !question.isNull("isCorrect") -> metric.incorrect++
-                question.opt("answer") == null || question.isNull("answer") ||
+                question.optBoolean("isBlank") || question.opt("answer") == null || question.isNull("answer") ||
                     question.opt("answer") == JSONObject.NULL ||
                     question.opt("answer").toString().isBlank() ||
                     question.opt("answer").toString() == "\"\"" ||
@@ -7563,14 +7676,14 @@ private fun studentAssessmentTopicMetrics(
     }
     return groups.map { (topic, metric) ->
         StudentAssessmentTopicMetric(topic, metric.questions, metric.correct, metric.incorrect,
-            metric.unanswered, metric.unscored, metric.maxMarks, metric.earnedMarks, metric.penaltyMarks)
+            metric.unanswered, metric.notAttempted, metric.unscored, metric.maxMarks, metric.earnedMarks, metric.penaltyMarks)
     }.sortedWith(compareBy<StudentAssessmentTopicMetric> { it.accuracyPercent ?: 101.0 }
         .thenByDescending { it.incorrect }
         .thenBy { it.name.lowercase(Locale.ROOT) })
 }
 
 @Composable
-private fun AssessmentAttemptScreen(
+internal fun AssessmentAttemptScreen(
     attempt: JSONObject,
     answers: MutableMap<String, String>,
     feedbacks: MutableMap<String, String>,
@@ -7596,6 +7709,7 @@ private fun AssessmentAttemptScreen(
     val released = attempt.optBoolean("resultReleased")
     val offlinePendingSync = attempt.optBoolean("offlinePendingSync")
     val inProgress = phase == "IN_PROGRESS" && !offlinePendingSync
+    var showSubmitConfirmation by rememberSaveable(attemptId) { mutableStateOf(false) }
     val deadlineText = attempt.textAny("deadline_at", "deadlineAt")
     val deadlineEpochMillis = remember(deadlineText) {
         AssessmentTimer.deadlineEpochMillis(deadlineText)
@@ -7715,8 +7829,90 @@ private fun AssessmentAttemptScreen(
             }
         }
         if (released) {
-            Text(localizedUiText("अंक: ") + attempt.textAny("final_score") + " / " + attempt.textAny("max_score"),
-                style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+            val bpscTreResult = attempt.textAny("scoring_policy_code") == "BPSC_TRE_4_2026"
+            val displayedScore = if (bpscTreResult) attempt.textAny("merit_score").ifBlank { attempt.textAny("final_score") }
+                else attempt.textAny("final_score")
+            val displayedMaximum = if (bpscTreResult) attempt.textAny("merit_max_score").ifBlank { attempt.textAny("max_score") }
+                else attempt.textAny("max_score")
+            Text(
+                (if (bpscTreResult) t("Merit score: ", "मेरिट अंक: ") else localizedUiText("अंक: ")) +
+                    displayedScore + " / " + displayedMaximum,
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp)
+            )
+            if (bpscTreResult) {
+                fun mark(value: String): String = value.toBigDecimalOrNull()
+                    ?.stripTrailingZeros()?.toPlainString() ?: value.ifBlank { "0" }
+                val scoredSections = attempt.optJSONArray("section_results")?.objectItems() ?: emptyList()
+                val qualifyingSections = attempt.optJSONArray("qualifying_sections")?.objectItems() ?: emptyList()
+                val categories = attempt.optJSONArray("category_minimums")?.objectItems() ?: emptyList()
+                val languageScore = mark(attempt.textAny("language_qualifying_score"))
+                val languageMaximum = mark(attempt.textAny("language_qualifying_max_score"))
+                val languageMinimum = mark(attempt.textAny("language_minimum_score"))
+                val languageQualified = attempt.optBoolean("language_qualifies")
+                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(t("BPSC TRE score breakdown", "BPSC TRE अंक विवरण"),
+                            style = MaterialTheme.typography.titleMedium)
+                        Text(t("Merit score", "मेरिट अंक") + ": " +
+                            mark(attempt.textAny("merit_score")) + " / " +
+                            mark(attempt.textAny("merit_max_score")),
+                            style = MaterialTheme.typography.titleSmall)
+                        Text(t("Language qualifying score", "भाषा अर्हता अंक") + ": " +
+                            languageScore + " / " + languageMaximum + " · " +
+                            t("minimum", "न्यूनतम") + " " + languageMinimum + " / " + languageMaximum,
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (languageQualified) t("Language requirement: Qualified", "भाषा अर्हता: उत्तीर्ण")
+                            else t("Language requirement: Not qualified", "भाषा अर्हता: उत्तीर्ण नहीं"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (languageQualified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        )
+                        if (scoredSections.isNotEmpty()) {
+                            Text(t("Merit sections", "मेरिट अनुभाग"), style = MaterialTheme.typography.titleSmall)
+                            scoredSections.forEach { section ->
+                                val name = section.textAny("section_name", "section_code")
+                                Text(name + ": " + mark(section.textAny("net_score")) + " / " +
+                                    mark(section.textAny("max_score")) +
+                                    " · " + t("Correct", "सही") + " " + section.optInt("correct_count") +
+                                    " · " + t("Incorrect", "गलत") + " " + section.optInt("incorrect_count") +
+                                    " · " + t("Blank", "खाली") + " " + section.optInt("blank_count") +
+                                    " · E " + section.optInt("not_attempted_count"),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (qualifyingSections.isNotEmpty()) {
+                            Text(t("Qualifying section detail", "अर्हकारी अनुभाग विवरण"),
+                                style = MaterialTheme.typography.titleSmall)
+                            qualifyingSections.forEach { section ->
+                                Text(section.textAny("section_name", "section_code") + ": " +
+                                    mark(section.textAny("net_score")) + " / " + mark(section.textAny("max_score")) +
+                                    " · " + t("Incorrect", "गलत") + " " + section.optInt("incorrect_count") +
+                                    " · " + t("Blank", "खाली") + " " + section.optInt("blank_count") +
+                                    " · E " + section.optInt("not_attempted_count"),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (categories.isNotEmpty()) {
+                            Text(t("Category minimums (reference only)", "श्रेणीवार न्यूनतम अंक (केवल संदर्भ)"),
+                                style = MaterialTheme.typography.titleSmall)
+                            categories.forEach { category ->
+                                Text(category.textAny("label") + ": " +
+                                    mark(category.textAny("minimum_marks")) + " / " +
+                                    mark(category.textAny("denominator_marks")) + " (" +
+                                    mark(category.textAny("minimum_percent")) + "%)",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(attempt.textAny("category_minimums_basis_note"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(t("These are reference thresholds, not a personal pass/fail result. Candidate category and domicile are not inferred.",
+                                "ये संदर्भ हेतु सीमाएँ हैं, व्यक्तिगत उत्तीर्ण/अनुत्तीर्ण परिणाम नहीं। अभ्यर्थी की श्रेणी या निवास का अनुमान नहीं लगाया गया है।"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
             val certificate = certificateEligibility[attemptId]
             val certificateStatus = certificate?.optString("certificate_status").orEmpty()
             val certificateId = certificate?.optLongAny("certificate_id", "certificateId") ?: 0L
@@ -7875,6 +8071,7 @@ private fun AssessmentAttemptScreen(
                                                 " · " + t("Correct: ", "सही: ") + metric.correct +
                                                 " · " + t("Incorrect: ", "गलत: ") + metric.incorrect +
                                                 " · " + t("Unanswered: ", "खाली: ") + metric.unanswered +
+                                                " · " + t("Not Attempted (E): ", "E से छोड़े: ") + metric.notAttempted +
                                                 " · " + t("Not classified: ", "वर्गीकृत नहीं: ") + metric.unscored,
                                                 style = MaterialTheme.typography.bodySmall)
                                             Text(t("Net marks: ", "शुद्ध अंक: ") +
@@ -7899,6 +8096,7 @@ private fun AssessmentAttemptScreen(
                                                 Text(t("Correct ", "सही ") + metric.correct +
                                                     " · " + t("Incorrect ", "गलत ") + metric.incorrect +
                                                     " · " + t("Unanswered ", "खाली ") + metric.unanswered +
+                                                    " · " + t("Not Attempted (E) ", "E से छोड़े ") + metric.notAttempted +
                                                     " · " + t("Not classified ", "वर्गीकृत नहीं ") + metric.unscored +
                                                     " · " + t("Accuracy ", "सटीकता ") +
                                                     (metric.accuracyPercent?.let { "%.1f%%".format(Locale.ROOT, it) } ?: "—"),
@@ -8086,14 +8284,21 @@ private fun AssessmentAttemptScreen(
                         onSubmit = { onSave(question, value) {} },
                         locked = !inProgress || deadlineReached,
                         saving = busy,
+                        language = language,
                         feedback = feedbacks[id],
                         status = if (released) {
+                            val bpscTreAssessment = attempt.textAny("scoring_policy_code") == "BPSC_TRE_4_2026"
                             val correctness = when {
+                                bpscTreAssessment && question.optBoolean("isNotAttempted") ->
+                                    t("E selected · zero marks, no penalty", "E चुना · शून्य अंक, कोई कटौती नहीं")
+                                bpscTreAssessment && question.optBoolean("isBlank") ->
+                                    t("Blank · one-third penalty", "खाली · एक-तिहाई कटौती")
                                 question.has("isCorrect") && !question.isNull("isCorrect") ->
-                                    if (question.optBoolean("isCorrect")) "सही" else "गलत"
-                                else -> "जाँच पूरी"
+                                    if (question.optBoolean("isCorrect")) t("Correct", "सही") else t("Incorrect", "गलत")
+                                else -> t("Reviewed", "जाँच पूरी")
                             }
-                            "परिणाम: " + correctness + " • अंक: " + question.textAny("awardedMarks", "maxMarks")
+                            t("Result: ", "परिणाम: ") + correctness + " • " +
+                                t("Marks: ", "अंक: ") + question.textAny("awardedMarks", "maxMarks")
                         } else null,
                         submitLabel = "उत्तर सहेजें",
                         showSubmitButton = false
@@ -8182,14 +8387,8 @@ private fun AssessmentAttemptScreen(
             }
         }
         if (inProgress) {
-            Button(onClick = onSubmit, enabled = !busy && attemptId > 0, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Text(
-                    when {
-                        deadlineReached && attempt.optBoolean("offlineMode") -> t("Time is up — sync answers", "समय पूरा — उत्तर sync करें")
-                        deadlineReached -> t("Time is up — submit test", "समय पूरा — टेस्ट जमा करें")
-                        else -> t("Submit test", "टेस्ट जमा करें")
-                    }
-                )
+            Button(onClick = { showSubmitConfirmation = true }, enabled = !busy && attemptId > 0 && !deadlineReached, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text(t("Submit test", "टेस्ट जमा करें"))
             }
         } else if (offlinePendingSync) {
             Button(onClick = onSubmit, enabled = !busy && attemptId > 0,
@@ -8201,6 +8400,29 @@ private fun AssessmentAttemptScreen(
                 Text(localizedUiText("परिणाम की स्थिति रिफ्रेश करें"))
             }
         }
+    }
+    if (showSubmitConfirmation && inProgress) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) showSubmitConfirmation = false },
+            title = { Text(t("Submit this test?", "क्या यह टेस्ट जमा करें?")) },
+            text = { Text(t(
+                "Your saved answers will be graded and this attempt will be final. You cannot change your answers after submission.",
+                "आपके सुरक्षित उत्तरों का मूल्यांकन होगा और यह प्रयास अंतिम हो जाएगा। जमा करने के बाद उत्तर नहीं बदले जा सकेंगे।"
+            )) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSubmitConfirmation = false
+                    onSubmit()
+                }, enabled = !busy) {
+                    Text(t("Submit now", "अभी जमा करें"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSubmitConfirmation = false }, enabled = !busy) {
+                    Text(t("Continue test", "टेस्ट जारी रखें"))
+                }
+            }
+        )
     }
 }
 

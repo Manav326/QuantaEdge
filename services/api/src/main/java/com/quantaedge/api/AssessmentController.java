@@ -14,6 +14,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.quantaedge.api.scoring.AssessmentScoringPolicy;
+import com.quantaedge.api.scoring.AssessmentScoringPolicyResolver;
+import com.quantaedge.api.scoring.BpscTre2026ScoringPolicy;
+import com.quantaedge.api.scoring.LegacyFractionalScoringPolicy;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -99,10 +104,13 @@ public class AssessmentController {
   private final StaffAuditService staffAudit;
   private final ObjectMapper mapper;
   private final AssessmentCatalogService assessmentCatalog;
+  private final AssessmentScoringPolicyResolver scoringPolicyResolver;
 
+  @Autowired
   public AssessmentController(JdbcTemplate jdbc, AuthorizationService authorization,
       QuestionHistoryService questionHistory, QuestionAnswerService answerService,
-      StaffAuditService staffAudit, ObjectMapper mapper,AssessmentCatalogService assessmentCatalog) {
+      StaffAuditService staffAudit, ObjectMapper mapper,AssessmentCatalogService assessmentCatalog,
+      AssessmentScoringPolicyResolver scoringPolicyResolver) {
     this.jdbc = jdbc;
     this.authorization = authorization;
     this.questionHistory = questionHistory;
@@ -110,6 +118,16 @@ public class AssessmentController {
     this.staffAudit = staffAudit;
     this.mapper = mapper;
     this.assessmentCatalog=assessmentCatalog;
+    this.scoringPolicyResolver=scoringPolicyResolver;
+  }
+
+  /** Compatibility constructor for focused unit tests and legacy direct instantiation. */
+  AssessmentController(JdbcTemplate jdbc, AuthorizationService authorization,
+      QuestionHistoryService questionHistory, QuestionAnswerService answerService,
+      StaffAuditService staffAudit, ObjectMapper mapper,AssessmentCatalogService assessmentCatalog) {
+    this(jdbc,authorization,questionHistory,answerService,staffAudit,mapper,assessmentCatalog,
+        new AssessmentScoringPolicyResolver(List.of(
+            new LegacyFractionalScoringPolicy(),new BpscTre2026ScoringPolicy())));
   }
 
   // ---------- Admin: assessment authoring and publication ----------
@@ -578,6 +596,11 @@ public class AssessmentController {
         || negativeMarkingFraction.compareTo(BigDecimal.ONE) > 0) {
       throw badRequest("Negative-marking fraction must be between 0 and 1.");
     }
+    String scoringPolicyCode=safeText(body.get("scoringPolicyCode"),64);
+    AssessmentScoringPolicy scoringPolicy=resolveScoringPolicy(scoringPolicyCode);
+    if(BpscTre2026ScoringPolicy.CODE.equals(scoringPolicy.code())) {
+      negativeMarkingFraction=new BigDecimal("0.3333");
+    }
     Long chapterId = optionalLong(body.get("chapterId"), "chapterId");
     Object rawIds = body.get("questionIds");
     if (!(rawIds instanceof List<?> values) || values.isEmpty() || values.size() > 200) {
@@ -634,13 +657,18 @@ public class AssessmentController {
       if (snapshot.isEmpty()) throw badRequest("Question " + questionId + " could not be snapshotted.");
       snapshots.put(questionId, snapshot);
     }
+    try {
+      scoringPolicy.validateAssessment(new ArrayList<>(snapshots.values()),duration);
+    } catch(IllegalArgumentException ex) {
+      throw badRequest(ex.getMessage());
+    }
 
     Long assessmentId = jdbc.queryForObject("""
       insert into assessment(course_id,title,description,subject_id,chapter_id,duration_minutes,max_attempts,
-        negative_marking_fraction,status,created_by_staff_id)
-      values(?,?,?,?,?,?,?,?, 'DRAFT',?) returning id
+        negative_marking_fraction,scoring_policy_code,scoring_policy_version,status,created_by_staff_id)
+      values(?,?,?,?,?,?,?,?,?,?, 'DRAFT',?) returning id
       """, Long.class, courseId, title, description.isBlank() ? null : description, subjectId, chapterId,
-        duration, maxAttempts, negativeMarkingFraction, context.staffId());
+        duration, maxAttempts, negativeMarkingFraction,scoringPolicy.code(),scoringPolicy.version(),context.staffId());
 
     BigDecimal maxScore = BigDecimal.ZERO;
     int sequence = 1;
@@ -687,6 +715,23 @@ public class AssessmentController {
     List<String> issues=new ArrayList<>((List<String>)target.get("issues"));
     Map<String,Object> pkg=stringMap(body.get("package"));
     issues.addAll(validatePortablePackage(pkg));
+    String selectedPolicyCode=LegacyFractionalScoringPolicy.CODE;
+    if(pkg!=null) {
+      Map<String,Object> config=stringMapOrEmpty(pkg.get("configuration"));
+      selectedPolicyCode=String.valueOf(config.getOrDefault("scoring_policy_code",LegacyFractionalScoringPolicy.CODE));
+      if(issues.isEmpty()) {
+        try {
+          AssessmentScoringPolicy selectedPolicy=scoringPolicyResolver.resolve(selectedPolicyCode);
+          List<?> rawQuestions=(List<?>)pkg.get("questions");
+          List<Map<String,Object>> policyQuestions=new ArrayList<>();
+          for(Object rawQuestion:rawQuestions) policyQuestions.add(stringMap(rawQuestion));
+          selectedPolicy.validateAssessment(policyQuestions,
+              integer(config.get("duration_minutes"),"Duration",1,240));
+        } catch(IllegalArgumentException ex) {
+          issues.add("$.package.configuration.scoring_policy_code: "+ex.getMessage());
+        }
+      }
+    }
     Map<String,Object> result=new LinkedHashMap<>();
     result.put("valid",issues.isEmpty());
     result.put("issues",issues);
@@ -699,6 +744,7 @@ public class AssessmentController {
     result.put("sectionCount",pkg!=null&&pkg.get("sections") instanceof List<?> ss?ss.size():0);
     result.put("title",pkg==null?"":String.valueOf(pkg.getOrDefault("title","")));
     result.put("assessmentType",pkg==null?"":String.valueOf(pkg.getOrDefault("assessment_type","")));
+    result.put("scoringPolicyCode",selectedPolicyCode);
     Map<String,Object> config=pkg==null?Map.of():stringMapOrEmpty(pkg.get("configuration"));
     result.put("durationMinutes",config.getOrDefault("duration_minutes",0));
     result.put("maxAttempts",config.getOrDefault("max_attempts",1));
@@ -748,8 +794,16 @@ public class AssessmentController {
     if(negativeMarking.signum()<0||negativeMarking.compareTo(BigDecimal.ONE)>0) {
       throw badRequest("Negative-marking fraction must be between 0 and 1.");
     }
+    String scoringPolicyCode=String.valueOf(config.getOrDefault("scoring_policy_code",LegacyFractionalScoringPolicy.CODE));
+    AssessmentScoringPolicy scoringPolicy=resolveScoringPolicy(scoringPolicyCode);
+    if(BpscTre2026ScoringPolicy.CODE.equals(scoringPolicy.code())) negativeMarking=new BigDecimal("0.3333");
     BigDecimal defaultMarks=decimal(config.get("marks_per_question"),"Default question marks");
     BigDecimal unansweredMark=decimal(config.getOrDefault("unanswered_mark",BigDecimal.ZERO),"Unanswered mark");
+    List<?> questions=(List<?>)pkg.get("questions");
+    List<Map<String,Object>> policyQuestions=new ArrayList<>();
+    for(Object rawQuestion:questions) policyQuestions.add(stringMap(rawQuestion));
+    try { scoringPolicy.validateAssessment(policyQuestions,duration); }
+    catch(IllegalArgumentException ex) { throw badRequest(ex.getMessage()); }
     final String canonicalPackage;
     final String digest;
     try {
@@ -796,17 +850,16 @@ public class AssessmentController {
     Long assessmentId=jdbc.queryForObject("""
       insert into assessment(
         course_id,title,description,subject_id,chapter_id,duration_minutes,max_attempts,
-        negative_marking_fraction,status,assessment_type,is_generated,source_package_id,
+        negative_marking_fraction,scoring_policy_code,scoring_policy_version,status,assessment_type,is_generated,source_package_id,
         source_package_version,source_package_sha256,source_exam_cycle,source_url,portable_assessment_type
-      ) values(?,?,?,?,?,?,?,?,'DRAFT','PREVIOUS_YEAR_PAPER',false,?,?,?,?,?,?)
+      ) values(?,?,?,?,?,?,?,?,?,?,'DRAFT','PREVIOUS_YEAR_PAPER',false,?,?,?,?,?,?)
       returning id
       """,Long.class,courseId,title,description.isBlank()?null:description,target.get("subjectId"),
-      target.get("chapterId"),duration,maxAttempts,negativeMarking,packageId,packageVersion,digest,
+      target.get("chapterId"),duration,maxAttempts,negativeMarking,scoringPolicy.code(),scoringPolicy.version(),packageId,packageVersion,digest,
       source.get("cycle")==null?null:String.valueOf(source.get("cycle")),
       source.get("source_url")==null?null:String.valueOf(source.get("source_url")),assessmentType);
     if(assessmentId==null) throw new IllegalStateException("The assessment draft could not be created.");
 
-    List<?> questions=(List<?>)pkg.get("questions");
     Map<String,Map<String,Object>> sectionsByCode=new LinkedHashMap<>();
     for(Object raw:((List<?>)pkg.get("sections"))) {
       Map<String,Object> section=stringMap(raw);
@@ -853,6 +906,7 @@ public class AssessmentController {
       snapshot.put("explanation",proposed.get("explanation"));
       snapshot.put("explanation_i18n",proposed.getOrDefault("explanation_i18n",Map.of()));
       snapshot.put("question_review_status","PENDING_HUMAN_REVIEW");
+      snapshot.put("answer_review_status","PENDING_HUMAN_REVIEW");
       snapshot.put("review_notes",proposed.getOrDefault("reviewer_notes",""));
       snapshot.put("answer_source",proposed.getOrDefault("answer_source","UNRESOLVED"));
       snapshot.put("answer_confidence",proposed.getOrDefault("confidence","UNRESOLVED"));
@@ -951,14 +1005,31 @@ public class AssessmentController {
     if(!Boolean.TRUE.equals(imported))
       throw badRequest("This endpoint is only for assessments imported from a portable JSON package.");
     List<Map<String,Object>> rows=jdbc.queryForList("""
-      select aq.sequence_no,aq.max_marks,aq.question_snapshot::text as question_snapshot
+      select aq.sequence_no,aq.max_marks,aq.question_snapshot::text as question_snapshot,
+             a.source_url as assessment_source_url,a.source_exam_cycle
       from assessment_question aq
+      join assessment a on a.id=aq.assessment_id
       where aq.assessment_id=?
       order by aq.sequence_no,aq.id
       """,assessmentId);
     List<Map<String,Object>> items=new ArrayList<>();
     for(Map<String,Object> row:rows) {
       Map<String,Object> snapshot=parseObject(String.valueOf(row.get("question_snapshot")));
+      // The TRE source importer retains bilingual page coordinates under source_locations.
+      // Adapt them to the admin review contract, which also supports portable-package snapshots.
+      if(!snapshot.containsKey("source_location") && snapshot.get("source_locations") instanceof Map<?,?> locations) {
+        snapshot.put("source_location",locations);
+      }
+      Object sourceRef=snapshot.get("source_ref");
+      if(sourceRef==null || String.valueOf(sourceRef).isBlank()) {
+        Object assessmentSourceUrl=row.get("assessment_source_url");
+        if(assessmentSourceUrl!=null && !String.valueOf(assessmentSourceUrl).isBlank()) {
+          snapshot.put("source_ref",String.valueOf(assessmentSourceUrl));
+        }
+      }
+      if(!snapshot.containsKey("source_title") && row.get("source_exam_cycle")!=null) {
+        snapshot.put("source_title",String.valueOf(row.get("source_exam_cycle"))+" question paper");
+      }
       Map<String,Object> item=new LinkedHashMap<>();
       item.put("sequenceNo",row.get("sequence_no"));
       item.put("maxMarks",row.get("max_marks"));
@@ -1105,6 +1176,16 @@ public class AssessmentController {
       Object explanation=snapshot.get("explanation");
       if(!(explanation instanceof String txt)||txt.isBlank())
         throw badRequest("Add an explanation before approving this question.");
+      if(Set.of("TRE 1.0","TRE 2.0","TRE 3.0")
+          .contains(String.valueOf(snapshot.getOrDefault("source_exam_cycle","")))
+          && "BILINGUAL_SOURCE_VARIANTS".equals(
+              String.valueOf(snapshot.getOrDefault("content_language_policy","")))) {
+        Map<String,Object> explanationI18n=stringMapOrEmpty(snapshot.get("explanation_i18n"));
+        if(!(explanationI18n.get("en") instanceof String en)||en.isBlank()
+            ||!(explanationI18n.get("hi") instanceof String hi)||hi.isBlank()) {
+          throw badRequest("TRE previous-year questions using bilingual source variants require both English and Hindi explanations before approval.");
+        }
+      }
     }
     Object previousHumanReviewValue=snapshot.get("human_review_note");
     String existingHumanReviewNote=previousHumanReviewValue==null?"":String.valueOf(previousHumanReviewValue).trim();
@@ -1674,13 +1755,20 @@ public class AssessmentController {
     context = requireGrader(context);
     requireAttemptInCourse(attemptId,courseId,tenant);
     List<Map<String, Object>> attempts = jdbc.queryForList("""
-      select id,assessment_id,status,auto_score,max_score
+      select id,assessment_id,status,auto_score,max_score,assessment_snapshot::text as assessment_snapshot
       from student_assessment_attempt where id=? and institution_id=? for update
       """, attemptId,tenant.institutionId());
     if (attempts.isEmpty()) throw notFound("Assessment attempt", attemptId);
     Map<String, Object> attempt = attempts.getFirst();
     long assessmentId = ((Number) attempt.get("assessment_id")).longValue();
     requireAssignment(context, assessmentId);
+    Map<String, Object> attemptSnapshot = attempt.get("assessment_snapshot") == null
+        ? new LinkedHashMap<>()
+        : parseObject(String.valueOf(attempt.get("assessment_snapshot")));
+    AssessmentScoringPolicy scoringPolicy = resolveScoringPolicy(
+        String.valueOf(attemptSnapshot.getOrDefault(
+            "scoringPolicyCode", LegacyFractionalScoringPolicy.CODE)),
+        attemptSnapshot.getOrDefault("scoringPolicyVersion", 1));
     String previous = String.valueOf(attempt.get("status"));
     if (!Set.of("AWAITING_REVIEW", "GRADED").contains(previous)) {
       throw conflict("This test is not waiting for manual grading.");
@@ -1726,15 +1814,23 @@ public class AssessmentController {
       join student_assessment_answer ans on ans.attempt_question_id=aq.id
       where aq.attempt_id=? and ans.answer_status='PENDING_REVIEW'
       """, Long.class, attemptId);
-    BigDecimal score = jdbc.queryForObject("""
-      select greatest(0::numeric,coalesce(sum(case
-        when coalesce(aq.question_snapshot->>'section_result_policy','SCORED') in ('QUALIFYING_ONLY','PRACTICE_ONLY')
-          or coalesce(aq.question_snapshot->>'section_code','')='LANGUAGE_QUALIFYING' then 0
-        else coalesce(ans.awarded_marks,0)-coalesce(ans.penalty_marks,0) end),0))
+    Map<String, Object> scoreTotals = jdbc.queryForList("""
+      select
+        coalesce(sum(case
+          when coalesce(aq.question_snapshot->>'section_result_policy','SCORED') in ('QUALIFYING_ONLY','PRACTICE_ONLY')
+            or coalesce(aq.question_snapshot->>'section_code','')='LANGUAGE_QUALIFYING' then 0
+          else coalesce(ans.awarded_marks,0) end),0) as earned_marks,
+        coalesce(sum(case
+          when coalesce(aq.question_snapshot->>'section_result_policy','SCORED') in ('QUALIFYING_ONLY','PRACTICE_ONLY')
+            or coalesce(aq.question_snapshot->>'section_code','')='LANGUAGE_QUALIFYING' then 0
+          else coalesce(ans.penalty_marks,0) end),0) as penalty_marks
       from student_assessment_attempt_question aq
       left join student_assessment_answer ans on ans.attempt_question_id=aq.id
       where aq.attempt_id=?
-      """, BigDecimal.class, attemptId);
+      """, attemptId).getFirst();
+    BigDecimal earnedMarks = new BigDecimal(String.valueOf(scoreTotals.get("earned_marks")));
+    BigDecimal penaltyMarks = new BigDecimal(String.valueOf(scoreTotals.get("penalty_marks")));
+    BigDecimal score = scoringPolicy.finalScore(earnedMarks, penaltyMarks);
     String next = (pending != null && pending > 0) ? "AWAITING_REVIEW" : "GRADED";
     if (!"GRADED".equals(next)) {
       jdbc.update("update student_assessment_attempt set status='AWAITING_REVIEW',updated_at=now() where id=?", attemptId);
@@ -1834,7 +1930,7 @@ public class AssessmentController {
     String sql= ("""
       with tenant_scope as (select ?::bigint as institution_id)
       select a.id as assessment_id,a.public_id as test_id,coalesce(max(at.title),a.title) as title,
-             coalesce(max(at.description),a.description) as description,a.duration_minutes,a.max_attempts,
+             coalesce(max(at.description),a.description) as description,a.duration_minutes,a.scoring_policy_code,a.max_attempts,
              a.assessment_type,a.portable_assessment_type,a.lesson_id,a.is_generated,a.generation_version,a.offline_enabled,
              a.created_at,a.published_at,s.code as subject_code,coalesce(max(subject_tx.display_name),s.display_name) as subject_name,
              c.code as class_code,p.id as course_id,p.code as course_code,p.display_name as course_name,
@@ -2008,7 +2104,13 @@ public class AssessmentController {
       released_attempts as (
         select att.id as attempt_id, att.student_id,
                coalesce(nullif(btrim(st.display_name), ''), 'Student') as student_name,
-               att.final_score as score, att.max_score,
+               att.final_score as score,
+               case when att.assessment_snapshot->>'scoringPolicyCode'='BPSC_TRE_4_2026' then
+                 coalesce((select sum(aq.max_marks) from student_assessment_attempt_question aq
+                   where aq.attempt_id=att.id
+                     and coalesce(aq.question_snapshot->>'section_result_policy','SCORED')='SCORED'
+                     and coalesce(aq.question_snapshot->>'section_code','')<>'LANGUAGE_QUALIFYING'),0)
+                 else att.max_score end as max_score,
                greatest(0, floor(extract(epoch from (att.submitted_at - att.started_at))))::bigint
                  as time_taken_seconds,
                att.submitted_at
@@ -2157,6 +2259,7 @@ public class AssessmentController {
       select a.id,coalesce(max(at.title),a.title) as title,
              coalesce(max(at.description),a.description) as description,
              a.duration_minutes,a.max_attempts,a.status,a.offline_enabled,a.negative_marking_fraction,a.portable_assessment_type,
+             a.scoring_policy_code,a.scoring_policy_version,
              s.id as subject_id,s.code as subject_code,coalesce(max(subject_tx.display_name),s.display_name) as subject_name,
              c.code as class_code,ch.id as chapter_id,coalesce(max(ct.display_name),ch.display_name) as chapter_name,
              selected_course.id as course_id,selected_course.code as course_code,selected_course.display_name as course_name,
@@ -2279,6 +2382,8 @@ public class AssessmentController {
     assessmentSnapshot.put("questionCount", questionCount);
     assessmentSnapshot.put("maxScore", assessment.get("max_score"));
     assessmentSnapshot.put("negativeMarkingFraction", assessment.getOrDefault("negative_marking_fraction", BigDecimal.ZERO));
+    assessmentSnapshot.put("scoringPolicyCode",assessment.getOrDefault("scoring_policy_code",LegacyFractionalScoringPolicy.CODE));
+    assessmentSnapshot.put("scoringPolicyVersion",assessment.getOrDefault("scoring_policy_version",1));
     assessmentSnapshot.put("subjectCode", assessment.get("subject_code"));
     assessmentSnapshot.put("subjectName", assessment.get("subject_name"));
     assessmentSnapshot.put("chapterName", assessment.get("chapter_name"));
@@ -2709,6 +2814,9 @@ public class AssessmentController {
     if(negativeFraction.signum()<0||negativeFraction.compareTo(BigDecimal.ONE)>0) {
       throw new IllegalStateException("Stored assessment negative-marking fraction is outside [0,1].");
     }
+    AssessmentScoringPolicy scoringPolicy=resolveScoringPolicy(
+         String.valueOf(attemptSnapshot.getOrDefault("scoringPolicyCode",LegacyFractionalScoringPolicy.CODE)),
+         attemptSnapshot.getOrDefault("scoringPolicyVersion",1));
     BigDecimal autoScore = BigDecimal.ZERO;
     BigDecimal penaltyScore = BigDecimal.ZERO;
     boolean needsReview = false;
@@ -2723,13 +2831,19 @@ public class AssessmentController {
       Boolean correct = null;
       BigDecimal awarded;
       BigDecimal questionPenalty=BigDecimal.ZERO;
-      if (isEmptyAnswer(response)) {
-        // An unanswered question is not a wrong answer and must never attract negative marks.
+      if(scoringPolicy.isExplicitNotAttempted(response)) {
+        // BPSC option E is an intentional skip and is distinct from a fully blank response.
+        correct=null;
+        awarded=BigDecimal.ZERO;
+        answerStatus="GRADED";
+      } else if (isEmptyAnswer(response)) {
         correct = null;
         awarded = BigDecimal.ZERO;
         answerStatus = "GRADED";
+        questionPenalty=scoringPolicy.unansweredPenalty(maxMarks);
+        if(includeInScoredTotal) penaltyScore=penaltyScore.add(questionPenalty);
       } else if (isAutoGradedType(questionType)) {
-        String answerPayload = String.valueOf(snapshot.getOrDefault("answer_payload", "{}"));
+        Object answerPayload = snapshot.getOrDefault("answer_payload", "{}");
         QuestionAnswerService.Evaluation evaluation = answerService.evaluate(answerPayload, response);
         if (!evaluation.autoGraded()) {
           correct = null;
@@ -2740,13 +2854,13 @@ public class AssessmentController {
           correct = evaluation.correct();
           awarded = Boolean.TRUE.equals(correct) ? maxMarks : BigDecimal.ZERO;
           answerStatus = "AUTO_GRADED";
-          if(includeInScoredTotal) {
-            if(Boolean.TRUE.equals(correct)) {
-              autoScore = autoScore.add(awarded);
-            } else if(Boolean.FALSE.equals(correct)) {
-              questionPenalty=penaltyForIncorrectAnswer(snapshot,maxMarks,negativeFraction);
-              penaltyScore=penaltyScore.add(questionPenalty);
-            }
+          if(Boolean.TRUE.equals(correct) && includeInScoredTotal) {
+            autoScore = autoScore.add(awarded);
+          } else if(Boolean.FALSE.equals(correct)) {
+            // Qualifying sections are not part of the merit total, but their own result must
+            // still reflect the notification's negative-marking rule.
+            questionPenalty=scoringPolicy.incorrectPenalty(snapshot,maxMarks,negativeFraction);
+            if(includeInScoredTotal) penaltyScore=penaltyScore.add(questionPenalty);
           }
         }
       } else {
@@ -2763,7 +2877,9 @@ public class AssessmentController {
         """, answerStatus, correct, awarded, questionPenalty, answerStatus, row.get("answer_id"));
     }
     String next = needsReview ? "AWAITING_REVIEW" : "RELEASED";
-    BigDecimal finalScore = needsReview ? null : autoScore.subtract(penaltyScore).max(BigDecimal.ZERO);
+    // Keep the exact aggregate through persistence; result views round only for display.
+    // This preserves one wrong answer as 0.333333333333 marks rather than 0.33.
+    BigDecimal finalScore = needsReview ? null : scoringPolicy.finalScore(autoScore,penaltyScore);
     jdbc.update("""
       update student_assessment_attempt set status=?,submitted_at=now(),auto_score=?,penalty_score=?,final_score=?,
         graded_at=case when ?='RELEASED' then now() else null end,
@@ -2830,7 +2946,15 @@ public class AssessmentController {
       with tenant_scope as (select ?::bigint as institution_id),
       ranked as (
         select att.id as attempt_id,att.assessment_id,a.public_id as test_id,att.attempt_number,att.status,att.submitted_at,
-               att.graded_at,att.released_at,att.final_score,att.max_score,a.assessment_type,a.is_generated,
+               att.graded_at,att.released_at,att.final_score,
+               case when att.assessment_snapshot->>'scoringPolicyCode'='BPSC_TRE_4_2026' then
+                 coalesce((select sum(aq.max_marks) from student_assessment_attempt_question aq
+                   where aq.attempt_id=att.id
+                     and coalesce(aq.question_snapshot->>'section_result_policy','SCORED')='SCORED'
+                     and coalesce(aq.question_snapshot->>'section_code','')<>'LANGUAGE_QUALIFYING'),0)
+                 else att.max_score end as max_score,
+               att.assessment_snapshot->>'scoringPolicyCode' as scoring_policy_code,
+               a.assessment_type,a.is_generated,
                coalesce((select t.title from assessment_translation t
                  where t.assessment_id=a.id and t.language=? and t.translation_status='PUBLISHED'
                    and t.source_hash::text=md5(jsonb_build_object('title',a.title,'description',a.description)::text)
@@ -2874,7 +2998,7 @@ public class AssessmentController {
         group by assessment_id
       )
       select latest.attempt_id,latest.assessment_id,latest.test_id,latest.attempt_number,latest.status,
-             latest.submitted_at,latest.released_at,latest.final_score,latest.max_score,
+             latest.submitted_at,latest.released_at,latest.final_score,latest.max_score,latest.scoring_policy_code,
              latest.assessment_type,latest.is_generated,latest.assessment_title,latest.subject_code,latest.subject_name,
              latest.chapter_name,latest.question_count,
              grouped.best_score,grouped.attempt_count,grouped.attempts_json
@@ -3000,6 +3124,11 @@ public class AssessmentController {
     // This is assessment configuration, not answer-key data, so it is safe to expose on active attempts.
     attempt.put("negative_marking_fraction",
         assessmentSnapshot.getOrDefault("negativeMarkingFraction", BigDecimal.ZERO));
+    AssessmentScoringPolicy scoringPolicy=resolveScoringPolicy(
+         String.valueOf(assessmentSnapshot.getOrDefault("scoringPolicyCode",LegacyFractionalScoringPolicy.CODE)),
+         assessmentSnapshot.getOrDefault("scoringPolicyVersion",1));
+    attempt.put("scoring_policy_code",scoringPolicy.code());
+    attempt.put("scoring_policy_version",assessmentSnapshot.getOrDefault("scoringPolicyVersion",scoringPolicy.version()));
     if(!assessmentSnapshot.isEmpty()){
       attempt.put("assessment_title",assessmentSnapshot.getOrDefault("title",attempt.get("assessment_title")));
       attempt.put("subject_name",assessmentSnapshot.getOrDefault("subjectName",attempt.get("subject_name")));
@@ -3033,10 +3162,18 @@ public class AssessmentController {
     for (Map<String, Object> row : rows) {
       Map<String, Object> snapshot = parseObject(String.valueOf(row.get("question_snapshot")));
       Map<String, Object> item = publicSnapshot(snapshot,displayLanguage);
+      if(BpscTre2026ScoringPolicy.CODE.equals(scoringPolicy.code())) {
+        @SuppressWarnings("unchecked") List<Map<String,Object>> responseOptions=(List<Map<String,Object>>)item.get("options");
+        responseOptions.add(new LinkedHashMap<>(Map.of(
+            "key","E","label","Not Attempted (प्रयास नहीं किया)","notAttempted",true)));
+      }
       item.put("attemptQuestionId", row.get("attempt_question_id"));
       item.put("answerId", row.get("answer_id"));
       item.put("maxMarks", row.get("max_marks"));
-      item.put("answer", parseValue(String.valueOf(row.get("response_payload"))));
+      Object submittedResponse=parseValue(String.valueOf(row.get("response_payload")));
+      item.put("answer", submittedResponse);
+      item.put("isNotAttempted",scoringPolicy.isExplicitNotAttempted(submittedResponse));
+      item.put("isBlank",isEmptyAnswer(submittedResponse));
       item.put("answerStatus", row.get("answer_status"));
       // Explanations are also grading feedback: do not expose them in active or awaiting-review attempts.
       if (resultReleased || staffView) {
@@ -3052,13 +3189,25 @@ public class AssessmentController {
       // keys while an attempt is still in progress or awaiting manual grading.
       if (resultReleased && !staffView) {
         Object correctAnswer = snapshot.get("answer_payload");
-        // Stored question snapshots encode answer_payload as a JSON string, while
-        // some legacy snapshots may already contain an object. Return a consistent
-        // object shape to the review UI in either case.
+        // Stored question snapshots may encode answer_payload as a JSON string or an object.
+        // Never label an unresolved key as the correct answer after a manual-grading result.
         if (correctAnswer instanceof String serialized && !serialized.isBlank()) {
           correctAnswer = parseObject(serialized);
         }
-        item.put("correctAnswer", correctAnswer);
+        Map<String, Object> normalizedAnswer = stringMap(correctAnswer);
+        if (normalizedAnswer != null) {
+          String answerKind = String.valueOf(normalizedAnswer.getOrDefault("kind", ""))
+              .toUpperCase(Locale.ROOT);
+          Object answerValue = normalizedAnswer.get("value");
+          boolean populatedValue = answerValue != null
+              && (!(answerValue instanceof String text) || !text.isBlank())
+              && (!(answerValue instanceof List<?> values) || !values.isEmpty())
+              && (!(answerValue instanceof Map<?, ?> values) || !values.isEmpty());
+          if (Set.of("OPTION", "MULTI_OPTION", "TEXT", "NUMERIC", "ORDER", "MATCH")
+              .contains(answerKind) && populatedValue) {
+            item.put("correctAnswer", normalizedAnswer);
+          }
+        }
       }
       if (staffView) {
         item.put("manualReviewRequired", "PENDING_REVIEW".equals(String.valueOf(row.get("answer_status"))));
@@ -3080,6 +3229,8 @@ public class AssessmentController {
           created.put("correct_count",0);
           created.put("incorrect_count",0);
           created.put("unanswered_count",0);
+          created.put("blank_count",0);
+          created.put("not_attempted_count",0);
           created.put("max_score",BigDecimal.ZERO);
           created.put("earned_marks",BigDecimal.ZERO);
           created.put("penalty_marks",BigDecimal.ZERO);
@@ -3093,8 +3244,12 @@ public class AssessmentController {
         section.put("max_score",((BigDecimal)section.get("max_score")).add(qMax));
         section.put("earned_marks",((BigDecimal)section.get("earned_marks")).add(qEarned));
         section.put("penalty_marks",((BigDecimal)section.get("penalty_marks")).add(qPenalty));
-        if(isEmptyAnswer(parseValue(String.valueOf(row.get("response_payload"))))) {
+        Object sectionResponse=parseValue(String.valueOf(row.get("response_payload")));
+        if(scoringPolicy.isExplicitNotAttempted(sectionResponse)) {
+          section.put("not_attempted_count",((Number)section.get("not_attempted_count")).intValue()+1);
+        } else if(isEmptyAnswer(sectionResponse)) {
           section.put("unanswered_count",((Number)section.get("unanswered_count")).intValue()+1);
+          section.put("blank_count",((Number)section.get("blank_count")).intValue()+1);
         } else if(Boolean.TRUE.equals(row.get("is_correct"))) {
           section.put("correct_count",((Number)section.get("correct_count")).intValue()+1);
         } else if(Boolean.FALSE.equals(row.get("is_correct"))) {
@@ -3109,6 +3264,11 @@ public class AssessmentController {
       List<Map<String,Object>> practiceOnlySections=new ArrayList<>();
       for(Map<String,Object> section:sectionSummary.values()) {
         BigDecimal sectionNet=((BigDecimal)section.get("earned_marks")).subtract((BigDecimal)section.get("penalty_marks"));
+        if(BpscTre2026ScoringPolicy.CODE.equals(scoringPolicy.code())) {
+          section.put("earned_marks",((BigDecimal)section.get("earned_marks")).setScale(2,RoundingMode.HALF_UP));
+          section.put("penalty_marks",((BigDecimal)section.get("penalty_marks")).setScale(2,RoundingMode.HALF_UP));
+          sectionNet=sectionNet.setScale(2,RoundingMode.HALF_UP);
+        }
         section.put("net_score",sectionNet);
         String policy=String.valueOf(section.get("result_policy"));
         if("SCORED".equals(policy)) scoredSections.add(section);
@@ -3121,6 +3281,7 @@ public class AssessmentController {
         if(!practiceOnlySections.isEmpty()) attempt.put("practice_only_sections",practiceOnlySections);
         attempt.put("negative_marking_fraction",assessmentSnapshot.getOrDefault("negativeMarkingFraction",BigDecimal.ZERO));
       }
+      scoringPolicy.populateResultMetadata(attempt, scoredSections, qualifyingSections);
     }
     if (assessmentSnapshot.containsKey("language")) {
       attempt.put("translation_complete", questions.stream()
@@ -3134,7 +3295,8 @@ public class AssessmentController {
   private Map<String, Object> assessmentDetails(long id, boolean includeQuestionBankDetails) {
     List<Map<String, Object>> rows = jdbc.queryForList("""
       select a.id as assessment_id,a.public_id as test_id,a.title,a.description,a.duration_minutes,a.max_attempts,a.status,
-             a.offline_enabled,a.negative_marking_fraction,a.source_package_id,a.source_package_version,a.source_package_sha256,a.portable_assessment_type,
+             a.offline_enabled,a.negative_marking_fraction,a.scoring_policy_code,a.scoring_policy_version,
+             a.source_package_id,a.source_package_version,a.source_package_sha256,a.portable_assessment_type,
              a.source_exam_cycle,a.source_url,a.created_at,a.published_at,s.code as subject_code,s.display_name as subject_name,
              c.code as class_code,ch.id as chapter_id,ch.code as chapter_code,ch.display_name as chapter_name
       from assessment a
@@ -3449,6 +3611,23 @@ public class AssessmentController {
     if (value == null) return null;
     try { return OffsetDateTime.parse(String.valueOf(value)); }
     catch (RuntimeException ex) { return null; }
+  }
+
+  private AssessmentScoringPolicy resolveScoringPolicy(String code) {
+    try { return scoringPolicyResolver.resolve(code); }
+    catch(IllegalArgumentException ex) { throw badRequest(ex.getMessage()); }
+  }
+
+  private AssessmentScoringPolicy resolveScoringPolicy(String code,Object rawVersion) {
+    final int version;
+    try {
+      version=rawVersion instanceof Number number
+          ? number.intValue() : Integer.parseInt(String.valueOf(rawVersion));
+    } catch(RuntimeException ex) {
+      throw badRequest("Stored assessment scoring-policy version is invalid.");
+    }
+    try { return scoringPolicyResolver.resolve(code,version); }
+    catch(IllegalArgumentException ex) { throw badRequest(ex.getMessage()); }
   }
 
   private boolean isEmptyAnswer(Object value) {

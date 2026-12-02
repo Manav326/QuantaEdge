@@ -1,0 +1,436 @@
+{
+  "schema": "quantaedge.tre-source-question-corrections.v1",
+  "updated_on": "2026-12-01",
+  "purpose": "Explicit, page-verified repairs for source-inventory alignment/extraction defects. These repairs do not approve question wording or answer explanations.",
+  "source_papers": [
+    {
+      "cycle": "TRE 1.0",
+      "source_pdf_sha256": "dbe1ad2dec6ba8625911e2044361a6a5233b8fd80f39dd51e3fe1de38d7052b4",
+      "booklet_series": "A"
+    }
+  ],
+  "corrections": [
+    {
+      "correction_id": "TRE1-GS-Q2-MATH-PRODUCT",
+      "cycle": "TRE 1.0",
+      "source_question_number": "2",
+      "source_pages": [
+        2,
+        3
+      ],
+      "reason": "The PDF text extractor split stacked fractions and product symbols into separate lines. The source image shows a telescoping product (1+1/2)(1+1/3)...(1+1/120).",
+      "patch": {
+        "source_variants": {
+          "en": {
+            "prompt_raw": "The value of (1 + 1/2)(1 + 1/3)(1 + 1/4) ... (1 + 1/120) is",
+            "prompt_i18n": "The value of (1 + 1/2)(1 + 1/3)(1 + 1/4) ... (1 + 1/120) is"
+          },
+          "hi": {
+            "prompt_ocr_text": "निम्नलिखित गुणनफल का मान है: (1 + 1/2)(1 + 1/3)(1 + 1/4) ... (1 + 1/120)",
+            "prompt_i18n": "निम्नलिखित गुणनफल का मान है: (1 + 1/2)(1 + 1/3)(1 + 1/4) ... (1 + 1/120)",
+            "prompt_ocr_status": "MATH_LAYOUT_RECONSTRUCTED_FROM_SOURCE_PAGE_REQUIRES_HUMAN_REVIEW"
+          }
+        },
+        "review_flags": [
+          "HINDI_FONT_DETECTION_UNCERTAIN",
+          "MATH_STEM_RECONSTRUCTED_FROM_SOURCE_PAGE_REQUIRES_HUMAN_REVIEW"
+        ]
+      }
+    },
+    {
+      "correction_id": "TRE1-GS-Q4-RESTORE-MISSING-COLUMN-QUESTION",
+      "cycle": "TRE 1.0",
+      "source_question_number": "4",
+      "source_pages": [
+        2,
+        3
+      ],
+      "reason": "The inventory incorrectly attached the Q25 location-list fragment (Parichha) to Q4. The original Series-A booklet page shows Q4 is the 10%-loss-on-selling-price question.",
+      "patch": {
+        "source_variants": {
+          "en": {
+            "prompt_raw": "10% loss on selling price is what percent loss on cost price?",
+            "prompt_i18n": "10% loss on selling price is what percent loss on cost price?",
+            "options": [
+              {
+                "key": "A",
+                "raw_text": "9 1/11%",
+                "text": "9 1/11%",
+                "text_i18n": "9 1/11%",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "B",
+                "raw_text": "9 2/11%",
+                "text": "9 2/11%",
+                "text_i18n": "9 2/11%",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "C",
+                "raw_text": "10%",
+                "text": "10%",
+                "text_i18n": "10%",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "D",
+                "raw_text": "More than one of the above",
+                "text": "More than one of the above",
+                "text_i18n": "More than one of the above",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "E",
+                "raw_text": "None of the above",
+                "text": "None of the above",
+                "text_i18n": "None of the above",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              }
+            ]
+          },
+          "hi": {
+            "prompt_raw": "{dH´$` _yÎ` na 10% H$s hm{Z, bmJV _yÎ` na {H$VZo ‡{VeV H$s hm{Z h°?",
+            "prompt_ocr_text": "विक्रय मूल्य पर 10% की हानि, लागत मूल्य पर कितने प्रतिशत की हानि है?",
+            "prompt_ocr_status": "OCR_SHREEDEV_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW",
+            "prompt_i18n": "विक्रय मूल्य पर 10% की हानि, लागत मूल्य पर कितने प्रतिशत की हानि है?",
+            "options": [
+              {
+                "key": "A",
+                "raw_text": "9 1/11%",
+                "text": "9 1/11%",
+                "text_i18n": "9 1/11%",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "B",
+                "raw_text": "9 2/11%",
+                "text": "9 2/11%",
+                "text_i18n": "9 2/11%",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "C",
+                "raw_text": "10%",
+                "text": "10%",
+                "text_i18n": "10%",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "D",
+                "raw_text": "Cn`w©∫$ _| go EH$ go A{YH$",
+                "text": "Cn`w©∫$ _| go EH$ go A{YH$",
+                "text_i18n": "उपर्युक्त में से एक से अधिक",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": [],
+                "hindi_ocr_status": "OCR_SHREEDEV_OPTION_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW"
+              },
+              {
+                "key": "E",
+                "raw_text": "Cn`w©∫$ _| go H$moB© Zht",
+                "text": "Cn`w©∫$ _| go H$moB© Zht",
+                "text_i18n": "उपर्युक्त में से कोई नहीं",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": [],
+                "hindi_ocr_status": "OCR_SHREEDEV_OPTION_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW"
+              }
+            ]
+          }
+        },
+        "source_locations": {
+          "en": {
+            "pdf_page": 2,
+            "column": "right",
+            "top_y": 262.76
+          },
+          "hi": {
+            "pdf_page": 3,
+            "column": "right",
+            "top_y": 249.57
+          }
+        },
+        "review_flags": [
+          "HINDI_FONT_DETECTION_UNCERTAIN",
+          "SOURCE_QUESTION_IDENTITY_CORRECTED_FROM_PAGE_IMAGE"
+        ]
+      }
+    },
+    {
+      "correction_id": "TRE1-GS-Q25-RESTORE-THERMAL-PROJECT-OPTIONS",
+      "cycle": "TRE 1.0",
+      "source_question_number": "25",
+      "source_pages": [
+        8,
+        9
+      ],
+      "reason": "The extractor split the Q25 location list into the Q4 record and left Q25 without choices. The original page shows the four project names and five answer options.",
+      "patch": {
+        "source_variants": {
+          "en": {
+            "prompt_raw": "Arrange the following thermal power projects of India from east to west: 1. Kota; 2. Namrup; 3. Obra; 4. Parichha.",
+            "prompt_i18n": "Arrange the following thermal power projects of India from east to west: 1. Kota; 2. Namrup; 3. Obra; 4. Parichha.",
+            "options": [
+              {
+                "key": "A",
+                "raw_text": "1, 2, 3, 4",
+                "text": "1, 2, 3, 4",
+                "text_i18n": "1, 2, 3, 4",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "B",
+                "raw_text": "2, 4, 1, 3",
+                "text": "2, 4, 1, 3",
+                "text_i18n": "2, 4, 1, 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "C",
+                "raw_text": "2, 3, 4, 1",
+                "text": "2, 3, 4, 1",
+                "text_i18n": "2, 3, 4, 1",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "D",
+                "raw_text": "More than one of the above",
+                "text": "More than one of the above",
+                "text_i18n": "More than one of the above",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "E",
+                "raw_text": "None of the above",
+                "text": "None of the above",
+                "text_i18n": "None of the above",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              }
+            ]
+          },
+          "hi": {
+            "prompt_ocr_text": "भारत के निम्नलिखित थर्मल पावर प्रोजेक्टों को पूर्व से पश्चिम दिशा में व्यवस्थित कीजिए: 1. कोटा; 2. नामरूप; 3. ओबरा; 4. परिछा।",
+            "prompt_i18n": "भारत के निम्नलिखित थर्मल पावर प्रोजेक्टों को पूर्व से पश्चिम दिशा में व्यवस्थित कीजिए: 1. कोटा; 2. नामरूप; 3. ओबरा; 4. परिछा।",
+            "options": [
+              {
+                "key": "A",
+                "raw_text": "1, 2, 3, 4",
+                "text": "1, 2, 3, 4",
+                "text_i18n": "1, 2, 3, 4",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "B",
+                "raw_text": "2, 4, 1, 3",
+                "text": "2, 4, 1, 3",
+                "text_i18n": "2, 4, 1, 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "C",
+                "raw_text": "2, 3, 4, 1",
+                "text": "2, 3, 4, 1",
+                "text_i18n": "2, 3, 4, 1",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "D",
+                "raw_text": "Cn`w©∫$ _| go EH$ go A{YH$",
+                "text": "Cn`w©∫$ _| go EH$ go A{YH$",
+                "text_i18n": "उपर्युक्त में से एक से अधिक",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": [],
+                "hindi_ocr_status": "OCR_SHREEDEV_OPTION_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW"
+              },
+              {
+                "key": "E",
+                "raw_text": "Cn`w©∫$ _| go H$moB© Zht",
+                "text": "Cn`w©∫$ _| go H$moB© Zht",
+                "text_i18n": "उपर्युक्त में से कोई नहीं",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": [],
+                "hindi_ocr_status": "OCR_SHREEDEV_OPTION_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW"
+              }
+            ]
+          }
+        },
+        "review_flags": [
+          "HINDI_FONT_DETECTION_UNCERTAIN",
+          "SOURCE_QUESTION_OPTIONS_RECONSTRUCTED_FROM_PAGE_IMAGE"
+        ]
+      }
+    },
+    {
+      "correction_id": "TRE1-CS-Q108-RESTORE-MISSING-OPTIONS",
+      "cycle": "TRE 1.0",
+      "source_question_number": "108",
+      "source_pages": [
+        40,
+        41
+      ],
+      "reason": "The two-column PDF extractor retained Q108's English and Hindi stems but dropped every option from both language variants. The source booklet page images show all five choices A-E on English page 40 and Hindi page 41; restore the printed choices without changing the adopted final-key answer.",
+      "patch": {
+        "source_variants": {
+          "en": {
+            "prompt_raw": "Which of the following statements is/are correct?\n1. It is not possible to combine two or more file opening modes in the open() method.\n2. It is possible to combine two or more file opening modes in the open() method.\n3. ios::in and ios::out are input and output file opening modes respectively.",
+            "prompt_i18n": "Which of the following statements is/are correct?\n1. It is not possible to combine two or more file opening modes in the open() method.\n2. It is possible to combine two or more file opening modes in the open() method.\n3. ios::in and ios::out are input and output file opening modes respectively.",
+            "options": [
+              {
+                "key": "A",
+                "raw_text": "1, 3",
+                "text": "1, 3",
+                "text_i18n": "1, 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "B",
+                "raw_text": "2, 3",
+                "text": "2, 3",
+                "text_i18n": "2, 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "C",
+                "raw_text": "3 only",
+                "text": "3 only",
+                "text_i18n": "3 only",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "D",
+                "raw_text": "More than one of the above",
+                "text": "More than one of the above",
+                "text_i18n": "More than one of the above",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "E",
+                "raw_text": "None of the above",
+                "text": "None of the above",
+                "text_i18n": "None of the above",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              }
+            ]
+          },
+          "hi": {
+            "prompt_raw": "{ZÂZ{b{IV _| go H$m°Z-gm/go H$WZ ghr h°/h¢?",
+            "prompt_ocr_text": "निम्नलिखित में से कौन-सा/से कथन सही है/हैं?",
+            "prompt_ocr_status": "OCR_SHREEDEV_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW",
+            "prompt_i18n": "निम्नलिखित में से कौन-सा/से कथन सही है/हैं?\n1. open() विधि में दो या अधिक फाइल ओपनिंग मोड को संयोजित करना संभव नहीं है।\n2. open() विधि में दो या अधिक फाइल ओपनिंग मोड को संयोजित करना संभव है।\n3. ios::in और ios::out क्रमशः इनपुट और आउटपुट फाइल ओपनिंग मोड हैं।",
+            "options": [
+              {
+                "key": "A",
+                "raw_text": "(A) 1, 3",
+                "text": "1, 3",
+                "text_i18n": "1, 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "B",
+                "raw_text": "(B) 2, 3",
+                "text": "2, 3",
+                "text_i18n": "2, 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "C",
+                "raw_text": "(C) Ho$db 3",
+                "text": "Ho$db 3",
+                "text_i18n": "केवल 3",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": []
+              },
+              {
+                "key": "D",
+                "raw_text": "(D) Cn`w©∫$ _| go EH$ go A{YH$",
+                "text": "Cn`w©∫$ _| go EH$ go A{YH$",
+                "text_i18n": "उपर्युक्त में से एक से अधिक",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": [],
+                "hindi_ocr_status": "OCR_SHREEDEV_OPTION_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW"
+              },
+              {
+                "key": "E",
+                "raw_text": "(E) Cn`w©∫$ _| go H$moB© Zht",
+                "text": "Cn`w©∫$ _| go H$moB© Zht",
+                "text_i18n": "उपर्युक्त में से कोई नहीं",
+                "content_kind": "PROSE",
+                "code_line_indices": [],
+                "math_line_indices": [],
+                "hindi_ocr_status": "OCR_SHREEDEV_OPTION_RECONSTRUCTED_REQUIRES_HUMAN_REVIEW"
+              }
+            ]
+          }
+        },
+        "source_locations": {
+          "en": {
+            "pdf_page": 40,
+            "column": "left",
+            "top_y": 338.54
+          },
+          "hi": {
+            "pdf_page": 41,
+            "column": "left",
+            "top_y": 324.38
+          }
+        },
+        "review_flags": [
+          "HINDI_FONT_DETECTION_UNCERTAIN",
+          "SOURCE_OPTIONS_RECONSTRUCTED_FROM_PAGE_IMAGE_REQUIRES_HUMAN_REVIEW",
+          "SOURCE_QUESTION_WORDING_REQUIRES_HUMAN_REVIEW"
+        ]
+      }
+    }
+  ]
+}

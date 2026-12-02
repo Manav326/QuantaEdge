@@ -14,6 +14,16 @@ class QuestionAnswerServiceTest {
     assertTrue(e.autoGraded()); assertTrue(e.correct());
   }
 
+  @Test void importedOptionAnswerPayloadObjectIsGradedLikeLegacyEncodedJson(){
+    var objectPayload=service.evaluate(Map.of("kind","OPTION","value","D"),"D");
+    assertTrue(objectPayload.autoGraded());
+    assertTrue(objectPayload.correct());
+
+    var incorrectObjectPayload=service.evaluate(Map.of("kind","OPTION","value","D"),"A");
+    assertTrue(incorrectObjectPayload.autoGraded());
+    assertFalse(incorrectObjectPayload.correct());
+  }
+
   @Test void numericToleranceWorks(){
     var e=service.evaluate("{\"kind\":\"NUMERIC\",\"value\":\"10.0\",\"tolerance\":\"0.1\"}","10.05");
     assertTrue(e.autoGraded()); assertTrue(e.correct());

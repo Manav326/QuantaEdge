@@ -135,7 +135,7 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
         self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}", workflow)
         self.assertIn("max-parallel: 16", workflow)
 
-    def test_cancelled_class6_to8_run_is_resumed_by_separate_coordinator(self):
+    def test_cancelled_class6_to8_run_requires_manual_coordinator_wakeup(self):
         workflow = read("textbook-visual-candidates-v3.yml")
         planner = (ROOT / "scripts" / "plan_textbook_layer45_matrix.py").read_text(encoding="utf-8")
         self.assertNotIn("workflow_run:", workflow)
@@ -146,13 +146,13 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
         self.assertIn("max-parallel: 16", workflow)
         self.assertIn("Wake checkpoint coordinator after each book-worker round", workflow)
         coordinator = read("resume-textbook-layers-4-5-automatically.yml")
-        self.assertIn("push:", coordinator)
-        self.assertIn('".github/workflows/resume-textbook-layers-4-5-automatically.yml"', coordinator)
-        self.assertIn("schedule:", coordinator)
-        self.assertIn('cron: "*/5 * * * *"', coordinator)
-        self.assertIn("workflow_run:", coordinator)
-        self.assertIn("types: [completed]", coordinator)
-        self.assertIn("branches: [main]", coordinator)
+        self.assertNotIn("push:", coordinator)
+        self.assertNotIn("schedule:", coordinator)
+        self.assertIn("workflow_dispatch:", coordinator)
+        # Textbook auto-resume is intentionally paused; keep only the manual wake-up.
+        self.assertNotIn('cron: "*/5 * * * *"', coordinator)
+        self.assertNotIn("\n  schedule:\n", coordinator)
+        self.assertNotIn("\n  workflow_run:\n", coordinator)
         self.assertIn("actions: write", coordinator)
         self.assertIn("/actions/workflows/textbook-visual-candidates-v3.yml/dispatches", coordinator)
         self.assertIn("resume_layers_4_5", coordinator)
