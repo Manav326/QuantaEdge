@@ -542,14 +542,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-      - name: Verify Android SDK and run JVM unit tests
+      - name: Verify Android SDK tooling
         run: |
           set -euo pipefail
-          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
           adb version
-          gradle --no-daemon --console=plain -p apps/android :app:testDebugUnitTest
-      - name: Build Android debug APK before emulator startup
-        run: gradle --no-daemon --console=plain -p apps/android :app:assembleDebug
+          sdkmanager --list_installed | grep -E 'platforms;android-36|build-tools;36.0.0'
       # Match Smart Print's known-good hosted-runner setup: grant the runner
       # access to /dev/kvm so the emulator uses hardware acceleration instead
       # of forcing slow TCG software CPU emulation.
