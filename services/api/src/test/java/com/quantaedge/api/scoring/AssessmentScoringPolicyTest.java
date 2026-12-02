@@ -278,6 +278,14 @@ class AssessmentScoringPolicyTest {
     assertThrows(IllegalArgumentException.class, () -> resolver.resolve("UNKNOWN"));
   }
 
+
+  @Test
+  void resolverRejectsDuplicateCodeAndVersionRegistrations() {
+    IllegalStateException error=assertThrows(IllegalStateException.class,
+        ()->new AssessmentScoringPolicyResolver(List.of(legacy,bpsc,bpsc)));
+    assertTrue(error.getMessage().contains("Duplicate assessment scoring policy registered"));
+  }
+
   private List<Map<String, Object>> validBpscPaper() {
     List<Map<String, Object>> paper = new java.util.ArrayList<>();
     for (int number = 1; number <= 150; number++) {
