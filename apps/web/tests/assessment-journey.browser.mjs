@@ -366,7 +366,8 @@ async function runStudentJourney(browser, viewport, options = {}) {
   }, { locale: "english", learningLanguage: "en", appearance: theme });
   const page = await context.newPage();
   const pageErrors = [];
-  page.on("pageerror", error => pageErrors.push(error.message));
+  page.on("pageerror", error => { pageErrors.push(error.stack || error.message); console.error("[QA-PAGE-ERROR] " + label + " | " + (error.stack || error.message)); });
+  page.on("console", message => { if (message.type() === "error") console.error("[QA-BROWSER-CONSOLE] " + label + " | " + message.text()); });
   await fixture.install(page);
 
   try {
@@ -497,7 +498,7 @@ async function runStudentJourney(browser, viewport, options = {}) {
       "The catalogue must prevent a learner from starting a new attempt after the configured limit.");
     assert.equal(fixture.state.startCount, 1, "The exhausted attempt must not be recreated.");
     await page.getByRole("button", { name: /My results/i }).click();
-    await page.getByRole("button", { name: /Top 20 leaderboard/i }).waitFor({ state: "visible", timeout: 20000 });
+    await page.getByRole("button", { name: /^Leaderboard$/i }).waitFor({ state: "visible", timeout: 20000 });
     assert.equal(fixture.state.startCount, 1);
     assert.equal(fixture.state.submissionCount, 1);
     assert.equal(pageErrors.length, 0, "Browser runtime errors: " + pageErrors.join(" | "));
