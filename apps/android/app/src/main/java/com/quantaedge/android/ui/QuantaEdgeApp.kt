@@ -3567,6 +3567,35 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
         }
     }
 
+    suspend fun persistPendingAssessmentAnswers(
+        attemptSnapshot: JSONObject,
+        pendingAnswersByQuestion: Map<String, String>
+    ) {
+        if (attemptSnapshot.optBoolean("offlineMode")) {
+            withContext(Dispatchers.IO) {
+                offlineAssessmentStore.saveAttempt(attemptSnapshot, pendingAnswersByQuestion, "DRAFT")
+            }
+            return
+        }
+        if (pendingAnswersByQuestion.isEmpty()) return
+        val attemptId = attemptSnapshot.longAny("attempt_id", "attemptId", "id")
+        val courseId = attemptSnapshot.longAny("course_id", "courseId", "program_id")
+            .takeIf { it > 0L } ?: currentCourseId
+        if (attemptId <= 0L || courseId <= 0L) {
+            throw IOException("The active test could not be saved because its course or attempt identity is missing.")
+        }
+        val payload = JSONArray()
+        pendingAnswersByQuestion.forEach { (rawQuestionId, answer) ->
+            val questionId = rawQuestionId.toLongOrNull()
+                ?: throw IOException("One of the pending test answers has an invalid question ID.")
+            payload.put(JSONObject().put("attemptQuestionId", questionId).put("answer", answer))
+        }
+        ApiClient.putObject(
+            "/api/v1/learning/assessment-attempts/" + attemptId + "/answers?courseId=" + courseId,
+            JSONObject().put("answers", payload)
+        )
+    }
+
     fun saveAssessmentAnswer(question: JSONObject, answer: String, onSaved: () -> Unit = {}) {
         runTask {
             val attemptId = assessmentAttempt.longAny("attempt_id", "attemptId", "id")
@@ -4236,35 +4265,6 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
         AppRoute.RESOURCES, AppRoute.DOCUMENT_READER, AppRoute.CLASSES,
         AppRoute.RECORDING_PLAYER
     )
-
-    suspend fun persistPendingAssessmentAnswers(
-        attemptSnapshot: JSONObject,
-        pendingAnswersByQuestion: Map<String, String>
-    ) {
-        if (attemptSnapshot.optBoolean("offlineMode")) {
-            withContext(Dispatchers.IO) {
-                offlineAssessmentStore.saveAttempt(attemptSnapshot, pendingAnswersByQuestion, "DRAFT")
-            }
-            return
-        }
-        if (pendingAnswersByQuestion.isEmpty()) return
-        val attemptId = attemptSnapshot.longAny("attempt_id", "attemptId", "id")
-        val courseId = attemptSnapshot.longAny("course_id", "courseId", "program_id")
-            .takeIf { it > 0L } ?: currentCourseId
-        if (attemptId <= 0L || courseId <= 0L) {
-            throw IOException("The active test could not be saved because its course or attempt identity is missing.")
-        }
-        val payload = JSONArray()
-        pendingAnswersByQuestion.forEach { (rawQuestionId, answer) ->
-            val questionId = rawQuestionId.toLongOrNull()
-                ?: throw IOException("One of the pending test answers has an invalid question ID.")
-            payload.put(JSONObject().put("attemptQuestionId", questionId).put("answer", answer))
-        }
-        ApiClient.putObject(
-            "/api/v1/learning/assessment-attempts/" + attemptId + "/answers?courseId=" + courseId,
-            JSONObject().put("answers", payload)
-        )
-    }
 
     fun goBack() {
         if (route == AppRoute.ASSESSMENT_ATTEMPT &&
