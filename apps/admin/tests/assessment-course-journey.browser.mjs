@@ -98,6 +98,9 @@ function createFixture() {
           is_default: true
         });
       }
+      if (method === "GET" && path === "/api/v1/admin/notifications/inbox") {
+        return json(route, { items: [], nextBeforeId: null });
+      }
       if (method === "POST" && path === "/api/v1/admin/content/courses") {
         const body = request.postDataJSON();
         state.courseCreateCount += 1;
