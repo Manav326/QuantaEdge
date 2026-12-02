@@ -548,10 +548,18 @@ class AssessmentLifecycleIntegrationTest {
         new BigDecimal(String.valueOf(allSkipped.get("language_qualifying_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
     assertEquals(new BigDecimal("0.00"),
         new BigDecimal(String.valueOf(allSkipped.get("penalty_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
-    assertEquals(150,jdbc.queryForObject(
-        "select count(*) from student_assessment_attempt_answer where attempt_id=? and answer_payload->>'value'='E'",
-        Integer.class,skipAttemptId),
-        "All 150 deliberate E responses must persist as explicit skips, not blanks.");
+    assertEquals(150,jdbc.queryForObject("""
+        select count(*) from student_assessment_answer ans
+        join student_assessment_attempt_question aq on aq.id=ans.attempt_question_id
+        where aq.attempt_id=?
+        """,Integer.class,skipAttemptId),
+        "All 150 deliberate E responses must persist against their attempt questions.");
+    List<Map<String,Object>> releasedSkipQuestions=(List<Map<String,Object>>)allSkipped.get("questions");
+    assertEquals(150,releasedSkipQuestions.size());
+    assertTrue(releasedSkipQuestions.stream().allMatch(q ->
+        "E".equals(q.get("answer")) && Boolean.TRUE.equals(q.get("isNotAttempted"))
+            && Boolean.FALSE.equals(q.get("isBlank"))),
+        "Every deliberate E must remain distinguishable from a blank response after release.");
   }
 
   @Test
