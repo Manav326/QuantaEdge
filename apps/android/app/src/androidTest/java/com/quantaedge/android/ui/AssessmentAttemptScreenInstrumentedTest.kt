@@ -167,7 +167,15 @@ class AssessmentAttemptScreenInstrumentedTest {
 
         assertEquals(0, harness.submitCount)
         composeRule.onNodeWithText("Submit test").performClick()
-        assertEquals(1, harness.submitCount)
+        composeRule.onNodeWithText("Submit this test?").assertIsDisplayed()
+        assertEquals(0, harness.submitCount)
+
+        composeRule.onNodeWithText("Continue test").performClick()
+        assertEquals(0, harness.submitCount, "The learner must be able to cancel and continue the attempt.")
+
+        composeRule.onNodeWithText("Submit test").performClick()
+        composeRule.onNodeWithText("Submit now").performClick()
+        assertEquals(1, harness.submitCount, "Only explicit confirmation may submit the attempt.")
     }
 
     @Test
