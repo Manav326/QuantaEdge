@@ -2264,8 +2264,8 @@ public class AssessmentController {
              c.code as class_code,ch.id as chapter_id,coalesce(max(ct.display_name),ch.display_name) as chapter_name,
              selected_course.id as course_id,selected_course.code as course_code,selected_course.display_name as course_name,
              count(aq.id) as question_count,
-             coalesce(sum(case when coalesce(aq.question_snapshot->>'answer_key_status',
-                                                   aq.question_snapshot->>'answer_key_value')='DELETED'
+             coalesce(sum(case when (coalesce(aq.question_snapshot->>'answer_key_status','')='DELETED'
+                       or coalesce(aq.question_snapshot->>'answer_key_value','')='DELETED')
                        or aq.question_snapshot->>'section_result_policy' in ('QUALIFYING_ONLY','PRACTICE_ONLY')
                        or aq.question_snapshot->>'section_code'='LANGUAGE_QUALIFYING'
                        then 0 else aq.max_marks end),0) as max_score
@@ -2409,8 +2409,8 @@ public class AssessmentController {
         attempt_id,source_assessment_question_id,source_question_id,sequence_no,max_marks,question_snapshot
       )
       select ?,aq.id,aq.source_question_id,aq.sequence_no,
-             case when coalesce(aq.question_snapshot->>'answer_key_status',
-                                aq.question_snapshot->>'answer_key_value')='DELETED'
+             case when (coalesce(aq.question_snapshot->>'answer_key_status','')='DELETED'
+                    or coalesce(aq.question_snapshot->>'answer_key_value','')='DELETED')
                   then 0 else aq.max_marks end,
              case when aqt.id is null then
                jsonb_set(aq.question_snapshot,'{_translation_applied}','false'::jsonb,true)
