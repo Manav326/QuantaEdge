@@ -504,6 +504,58 @@ class AssessmentLifecycleIntegrationTest {
 
   @Test
   @SuppressWarnings("unchecked")
+  void bpscTreAllIncorrectAndAllExplicitEAttemptsPersistDistinctNegativeAndZeroResults() {
+    Fixture allWrongFixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    Map<String,Object> wrongStarted=controller.startOrResumeAttempt(
+        allWrongFixture.assessmentId(),allWrongFixture.courseId(),"en",false,
+        allWrongFixture.student(),allWrongFixture.tenant());
+    long wrongAttemptId=((Number)wrongStarted.get("attempt_id")).longValue();
+    List<Map<String,Object>> wrongQuestions=(List<Map<String,Object>>)wrongStarted.get("questions");
+    List<Map<String,Object>> wrongAnswers=new java.util.ArrayList<>();
+    for(Map<String,Object> question:wrongQuestions) {
+      wrongAnswers.add(Map.of("attemptQuestionId",question.get("attemptQuestionId"),"answer","B"));
+    }
+    controller.saveAnswers(wrongAttemptId,allWrongFixture.courseId(),
+        Map.of("answers",wrongAnswers),allWrongFixture.student(),allWrongFixture.tenant());
+    Map<String,Object> allWrong=controller.submitAttempt(wrongAttemptId,allWrongFixture.courseId(),
+        Map.of(),allWrongFixture.student(),allWrongFixture.tenant());
+    assertEquals(new BigDecimal("-40.00"),
+        new BigDecimal(String.valueOf(allWrong.get("merit_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(new BigDecimal("-10.00"),
+        new BigDecimal(String.valueOf(allWrong.get("language_qualifying_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(new BigDecimal("-40.00"),jdbc.queryForObject(
+        "select final_score from student_assessment_attempt where id=?",BigDecimal.class,wrongAttemptId)
+        .setScale(2,java.math.RoundingMode.HALF_UP),
+        "An all-wrong attempt must retain its negative merit score in PostgreSQL.");
+
+    Fixture allSkipFixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    Map<String,Object> skipStarted=controller.startOrResumeAttempt(
+        allSkipFixture.assessmentId(),allSkipFixture.courseId(),"en",false,
+        allSkipFixture.student(),allSkipFixture.tenant());
+    long skipAttemptId=((Number)skipStarted.get("attempt_id")).longValue();
+    List<Map<String,Object>> skipQuestions=(List<Map<String,Object>>)skipStarted.get("questions");
+    List<Map<String,Object>> skipAnswers=new java.util.ArrayList<>();
+    for(Map<String,Object> question:skipQuestions) {
+      skipAnswers.add(Map.of("attemptQuestionId",question.get("attemptQuestionId"),"answer","E"));
+    }
+    controller.saveAnswers(skipAttemptId,allSkipFixture.courseId(),
+        Map.of("answers",skipAnswers),allSkipFixture.student(),allSkipFixture.tenant());
+    Map<String,Object> allSkipped=controller.submitAttempt(skipAttemptId,allSkipFixture.courseId(),
+        Map.of(),allSkipFixture.student(),allSkipFixture.tenant());
+    assertEquals(new BigDecimal("0.00"),
+        new BigDecimal(String.valueOf(allSkipped.get("merit_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(new BigDecimal("0.00"),
+        new BigDecimal(String.valueOf(allSkipped.get("language_qualifying_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(new BigDecimal("0.00"),
+        new BigDecimal(String.valueOf(allSkipped.get("penalty_score"))).setScale(2,java.math.RoundingMode.HALF_UP));
+    assertEquals(150,jdbc.queryForObject(
+        "select count(*) from student_assessment_attempt_answer where attempt_id=? and answer_payload->>'value'='E'",
+        Integer.class,skipAttemptId),
+        "All 150 deliberate E responses must persist as explicit skips, not blanks.");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
   void legacyPaperTreatsOptionEAsTheAuthoredAnswerRatherThanTheBpscSkip() {
     Fixture fixture=fixture("COMPLETED",false,"K12",false,true);
     String snapshot="""
