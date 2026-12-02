@@ -5281,7 +5281,13 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                     }
                     @Composable
                     fun renderAssessmentsRoute() {
+                        val focusedCourse = studentPrograms.firstOrNull {
+                            it.longAny("id", "course_id") == currentCourseId
+                        } ?: JSONObject()
+                        val assessmentOnlyCourse = focusedCourse.textAny("course_type_code").uppercase() == "ASSESSMENT" ||
+                            focusedCourse.textAny("delivery_mode").uppercase() == "ASSESSMENT_ONLY"
                         AssessmentListScreen(
+                        assessmentOnlyCourse = assessmentOnlyCourse,
                         noEnrolledCourses = studentHasNoCourses(),
                         subject = assessmentSubjectFilter,
                         assessmentItems = assessments,
@@ -7342,6 +7348,7 @@ private fun DiagnosticScreen(
 
 @Composable
 private fun AssessmentListScreen(
+    assessmentOnlyCourse: Boolean = false,
     noEnrolledCourses: Boolean,
     subject: String,
     assessmentItems: List<JSONObject>,
@@ -7381,25 +7388,32 @@ private fun AssessmentListScreen(
         Text(localizedUiText("टेस्ट और मूल्यांकन"), style = MaterialTheme.typography.headlineSmall)
         if (compact) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                if (subject == "ALL") Button(onClick = { onSubject("ALL") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(t("All", "सभी")) }
-                else TextButton(onClick = { onSubject("ALL") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(t("All", "सभी")) }
-                if (subject == "maths") Button(onClick = { onSubject("maths") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("गणित")) }
-                else TextButton(onClick = { onSubject("maths") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("गणित")) }
-                if (subject == "science") Button(onClick = { onSubject("science") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("विज्ञान")) }
-                else TextButton(onClick = { onSubject("science") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("विज्ञान")) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                if (!assessmentOnlyCourse) {
+                    if (subject == "ALL") Button(onClick = { onSubject("ALL") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(t("All", "सभी")) }
+                    else TextButton(onClick = { onSubject("ALL") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(t("All", "सभी")) }
+                    if (subject == "maths") Button(onClick = { onSubject("maths") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("गणित")) }
+                    else TextButton(onClick = { onSubject("maths") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("गणित")) }
+                    if (subject == "science") Button(onClick = { onSubject("science") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("विज्ञान")) }
+                    else TextButton(onClick = { onSubject("science") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("विज्ञान")) }
+                } else {
+                    Text(t("Exam series", "परीक्षा श्रृंखला"), modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium)
+                }
                 TextButton(onClick = onResults, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("मेरे परिणाम")) }
                 TextButton(onClick = onRefresh, enabled = !busy, modifier = Modifier.weight(1f)) { Text(localizedUiText("रिफ्रेश")) }
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                if (subject == "ALL") Button(onClick = { onSubject("ALL") }, enabled = !busy) { Text(t("All subjects", "सभी विषय")) }
-                else TextButton(onClick = { onSubject("ALL") }, enabled = !busy) { Text(t("All subjects", "सभी विषय")) }
-                if (subject == "maths") Button(onClick = { onSubject("maths") }, enabled = !busy) { Text(localizedUiText("गणित")) }
-                else TextButton(onClick = { onSubject("maths") }, enabled = !busy) { Text(localizedUiText("गणित")) }
-                if (subject == "science") Button(onClick = { onSubject("science") }, enabled = !busy) { Text(localizedUiText("विज्ञान")) }
-                else TextButton(onClick = { onSubject("science") }, enabled = !busy) { Text(localizedUiText("विज्ञान")) }
+                if (!assessmentOnlyCourse) {
+                    if (subject == "ALL") Button(onClick = { onSubject("ALL") }, enabled = !busy) { Text(t("All subjects", "सभी विषय")) }
+                    else TextButton(onClick = { onSubject("ALL") }, enabled = !busy) { Text(t("All subjects", "सभी विषय")) }
+                    if (subject == "maths") Button(onClick = { onSubject("maths") }, enabled = !busy) { Text(localizedUiText("गणित")) }
+                    else TextButton(onClick = { onSubject("maths") }, enabled = !busy) { Text(localizedUiText("गणित")) }
+                    if (subject == "science") Button(onClick = { onSubject("science") }, enabled = !busy) { Text(localizedUiText("विज्ञान")) }
+                    else TextButton(onClick = { onSubject("science") }, enabled = !busy) { Text(localizedUiText("विज्ञान")) }
+                } else {
+                    Text(t("Exam series", "परीक्षा श्रृंखला"), style = MaterialTheme.typography.labelMedium)
+                }
                 TextButton(onClick = onResults, enabled = !busy) { Text(localizedUiText("मेरे परिणाम")) }
                 TextButton(onClick = onRefresh, enabled = !busy) { Text(localizedUiText("रिफ्रेश")) }
             }
