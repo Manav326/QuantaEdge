@@ -1188,7 +1188,8 @@ html[data-qe-appearance] .resultScorePrimary > strong {
   scrollbar-gutter:stable;
 }
 .questionNumbers button { min-height:36px; }
-.examLayout { min-width:0; }
+.examLayout { grid-template-columns:220px minmax(0,1fr); min-width:0; }
+.questionNumbers { grid-template-columns:repeat(4,minmax(0,1fr)); }
 .questionPanel { min-width:0; }
 .questionFooter { flex-wrap:wrap; }
 .questionFooter>span { min-width:0; }
@@ -1205,7 +1206,7 @@ html[data-qe-appearance] .resultScorePrimary > strong {
 @media(max-width:820px) {
   .examLayout { grid-template-columns:minmax(0,1fr); }
   .questionRail { padding:12px; }
-  .questionRail .questionRailHeader {
+  .questionRail>div.questionRailHeader {
     display:grid;
     grid-template-columns:minmax(0,1fr) auto;
     grid-template-areas:"title count" "toggle toggle";
