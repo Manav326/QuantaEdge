@@ -58,7 +58,7 @@ type Attempt = {
 type ResultAttempt = {attempt_id:number;attempt_number:number;status:string;submitted_at?:string|null;released_at?:string|null;final_score:number|string;max_score:number|string;scoring_policy_code?:string|null};
 type Result = {attempt_id:number;assessment_id:number;test_id?:string|null;attempt_number:number;status:string;submitted_at:string;released_at:string;final_score:number|string;max_score:number|string;scoring_policy_code?:string|null;best_score?:number|string;attempt_count?:number;attempts?:ResultAttempt[];assessment_title:string;assessment_type?:string;subject_name:string;chapter_name?:string|null;question_count:number};
 type IncorrectPracticeProgress = {attempt_question_id:number;practiceable:boolean;practice_count:number|string;last_correct?:boolean|null;ever_correct?:boolean;last_practiced_at?:string|null};
-type TopicMetric = {topic:string;question_count:number;correct_count:number;incorrect_count:number;unanswered_count:number;unscored_count:number;max_marks:number;earned_marks:number;penalty_marks:number;net_marks:number;accuracy_percent:number|null};
+type TopicMetric = {topic:string;question_count:number;correct_count:number;incorrect_count:number;unanswered_count:number;not_attempted_count:number;unscored_count:number;max_marks:number;earned_marks:number;penalty_marks:number;net_marks:number;accuracy_percent:number|null};
 type CertificateEligibility = {
   attempt_id:number;eligible:boolean;eligibility_reason?:string|null;certificate_id?:number|null;
   course_id?:number|null;course_name?:string|null;program_id?:number|null;
@@ -91,13 +91,14 @@ function buildTopicMetrics(questions:AttemptQuestion[],secondary=false):TopicMet
     const labels=secondary?secondaryQuestionTopics(question):[primaryQuestionTopic(question)];
     for(const topic of labels){
       const metric=grouped.get(topic)||{
-        topic,question_count:0,correct_count:0,incorrect_count:0,unanswered_count:0,unscored_count:0,
+        topic,question_count:0,correct_count:0,incorrect_count:0,unanswered_count:0,not_attempted_count:0,unscored_count:0,
         max_marks:0,earned_marks:0,penalty_marks:0,net_marks:0,accuracy_percent:null
       };
       metric.question_count++;
-      if(question.isCorrect===true)metric.correct_count++;
+      if(question.isNotAttempted===true)metric.not_attempted_count++;
+      else if(question.isCorrect===true)metric.correct_count++;
       else if(question.isCorrect===false)metric.incorrect_count++;
-      else if(emptyPracticeResponse(question.answer))metric.unanswered_count++;
+      else if(question.isBlank===true||emptyPracticeResponse(question.answer))metric.unanswered_count++;
       else metric.unscored_count++;
       metric.max_marks+=Number(question.maxMarks)||0;
       metric.earned_marks+=Number(question.awardedMarks)||0;
@@ -1066,14 +1067,14 @@ export default function TestsClient(){
                 <thead><tr>
                   <th scope="col">{t('Topic','विषय')}</th><th scope="col">{t('Questions','प्रश्न')}</th>
                   <th scope="col">{t('Correct','सही')}</th><th scope="col">{t('Incorrect','गलत')}</th>
-                  <th scope="col">{t('Unanswered','अनुत्तरित')}</th><th scope="col">{t('Not classified','वर्गीकृत नहीं')}</th><th scope="col">{t('Accuracy','सटीकता')}</th>
+                  <th scope="col">{t('Unanswered','अनुत्तरित')}</th><th scope="col">{t('Not Attempted (E)','E से छोड़े')}</th><th scope="col">{t('Not classified','वर्गीकृत नहीं')}</th><th scope="col">{t('Accuracy','सटीकता')}</th>
                   <th scope="col">{t('Net marks','शुद्ध अंक')}</th>
                 </tr></thead>
                 <tbody>{topicPerformance.map(metric=><tr key={metric.topic}>
                   <th scope="row">{metric.topic}</th><td>{metric.question_count}</td>
                   <td className={styles.topicMetricCorrect}>{metric.correct_count}</td>
                   <td className={styles.topicMetricIncorrect}>{metric.incorrect_count}</td>
-                  <td>{metric.unanswered_count}</td><td>{metric.unscored_count}</td>
+                  <td>{metric.unanswered_count}</td><td>{metric.not_attempted_count}</td><td>{metric.unscored_count}</td>
                   <td>{metric.accuracy_percent===null?'—':metric.accuracy_percent+'%'}</td>
                   <td>{formatMarks(metric.net_marks)} / {formatMarks(metric.max_marks)}</td>
                 </tr>)}</tbody>
@@ -1084,14 +1085,14 @@ export default function TestsClient(){
                 <thead><tr>
                   <th scope="col">{t('Micro-topic','सूक्ष्म-विषय')}</th><th scope="col">{t('Questions','प्रश्न')}</th>
                   <th scope="col">{t('Correct','सही')}</th><th scope="col">{t('Incorrect','गलत')}</th>
-                  <th scope="col">{t('Unanswered','अनुत्तरित')}</th><th scope="col">{t('Not classified','वर्गीकृत नहीं')}</th><th scope="col">{t('Accuracy','सटीकता')}</th>
+                  <th scope="col">{t('Unanswered','अनुत्तरित')}</th><th scope="col">{t('Not Attempted (E)','E से छोड़े')}</th><th scope="col">{t('Not classified','वर्गीकृत नहीं')}</th><th scope="col">{t('Accuracy','सटीकता')}</th>
                   <th scope="col">{t('Net marks','शुद्ध अंक')}</th>
                 </tr></thead>
                 <tbody>{microTopicPerformance.map(metric=><tr key={metric.topic}>
                   <th scope="row">{metric.topic}</th><td>{metric.question_count}</td>
                   <td className={styles.topicMetricCorrect}>{metric.correct_count}</td>
                   <td className={styles.topicMetricIncorrect}>{metric.incorrect_count}</td>
-                  <td>{metric.unanswered_count}</td><td>{metric.unscored_count}</td>
+                  <td>{metric.unanswered_count}</td><td>{metric.not_attempted_count}</td><td>{metric.unscored_count}</td>
                   <td>{metric.accuracy_percent===null?'—':metric.accuracy_percent+'%'}</td>
                   <td>{formatMarks(metric.net_marks)} / {formatMarks(metric.max_marks)}</td>
                 </tr>)}</tbody>

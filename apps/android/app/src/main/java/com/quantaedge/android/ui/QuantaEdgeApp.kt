@@ -7591,6 +7591,7 @@ private data class StudentAssessmentTopicMetric(
     val correct: Int,
     val incorrect: Int,
     val unanswered: Int,
+    val notAttempted: Int,
     val unscored: Int,
     val maxMarks: Double,
     val earnedMarks: Double,
@@ -7628,6 +7629,7 @@ private fun studentAssessmentTopicMetrics(
         var correct: Int = 0,
         var incorrect: Int = 0,
         var unanswered: Int = 0,
+        var notAttempted: Int = 0,
         var unscored: Int = 0,
         var maxMarks: Double = 0.0,
         var earnedMarks: Double = 0.0,
@@ -7649,10 +7651,11 @@ private fun studentAssessmentTopicMetrics(
             val metric = groups.getOrPut(topic) { Accumulator() }
             metric.questions++
             when {
+                question.optBoolean("isNotAttempted") -> metric.notAttempted++
                 question.has("isCorrect") && !question.isNull("isCorrect") && question.optBoolean("isCorrect") ->
                     metric.correct++
                 question.has("isCorrect") && !question.isNull("isCorrect") -> metric.incorrect++
-                question.opt("answer") == null || question.isNull("answer") ||
+                question.optBoolean("isBlank") || question.opt("answer") == null || question.isNull("answer") ||
                     question.opt("answer") == JSONObject.NULL ||
                     question.opt("answer").toString().isBlank() ||
                     question.opt("answer").toString() == "\"\"" ||
@@ -7673,7 +7676,7 @@ private fun studentAssessmentTopicMetrics(
     }
     return groups.map { (topic, metric) ->
         StudentAssessmentTopicMetric(topic, metric.questions, metric.correct, metric.incorrect,
-            metric.unanswered, metric.unscored, metric.maxMarks, metric.earnedMarks, metric.penaltyMarks)
+            metric.unanswered, metric.notAttempted, metric.unscored, metric.maxMarks, metric.earnedMarks, metric.penaltyMarks)
     }.sortedWith(compareBy<StudentAssessmentTopicMetric> { it.accuracyPercent ?: 101.0 }
         .thenByDescending { it.incorrect }
         .thenBy { it.name.lowercase(Locale.ROOT) })
@@ -8067,6 +8070,7 @@ private fun AssessmentAttemptScreen(
                                                 " · " + t("Correct: ", "सही: ") + metric.correct +
                                                 " · " + t("Incorrect: ", "गलत: ") + metric.incorrect +
                                                 " · " + t("Unanswered: ", "खाली: ") + metric.unanswered +
+                                                " · " + t("Not Attempted (E): ", "E से छोड़े: ") + metric.notAttempted +
                                                 " · " + t("Not classified: ", "वर्गीकृत नहीं: ") + metric.unscored,
                                                 style = MaterialTheme.typography.bodySmall)
                                             Text(t("Net marks: ", "शुद्ध अंक: ") +
@@ -8091,6 +8095,7 @@ private fun AssessmentAttemptScreen(
                                                 Text(t("Correct ", "सही ") + metric.correct +
                                                     " · " + t("Incorrect ", "गलत ") + metric.incorrect +
                                                     " · " + t("Unanswered ", "खाली ") + metric.unanswered +
+                                                    " · " + t("Not Attempted (E) ", "E से छोड़े ") + metric.notAttempted +
                                                     " · " + t("Not classified ", "वर्गीकृत नहीं ") + metric.unscored +
                                                     " · " + t("Accuracy ", "सटीकता ") +
                                                     (metric.accuracyPercent?.let { "%.1f%%".format(Locale.ROOT, it) } ?: "—"),
