@@ -44,6 +44,16 @@ class AssessmentAdminScoringProfileContractTests(unittest.TestCase):
             "The admin must not be able to edit individual BPSC questions away from one mark.",
         )
 
+    def test_bpsc_source_option_count_is_locked_to_a_through_d(self):
+        self.assertIn(
+            "disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026' || (question.options || []).length <= 2}",
+            self.source,
+        )
+        self.assertIn(
+            "disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026' || (question.options || []).length >= 5}",
+            self.source,
+        )
+
     def test_admin_is_told_about_section_structure_skip_semantics_and_human_review(self):
         for required in (
             "150 minutes", "150 one-mark MCQs", "30 Language qualifying questions",
