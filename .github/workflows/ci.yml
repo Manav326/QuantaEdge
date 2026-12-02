@@ -544,6 +544,10 @@ jobs:
           gradle-version: "8.11.1"
       - name: Run real Android assessment screen interactions on emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Newer Android emulator builds disable TCG unless explicitly opted in.
+          # Hosted runners without KVM otherwise exit before the AVD can boot.
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 36
           target: google_apis
