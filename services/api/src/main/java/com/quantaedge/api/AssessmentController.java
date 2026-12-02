@@ -1004,14 +1004,31 @@ public class AssessmentController {
     if(!Boolean.TRUE.equals(imported))
       throw badRequest("This endpoint is only for assessments imported from a portable JSON package.");
     List<Map<String,Object>> rows=jdbc.queryForList("""
-      select aq.sequence_no,aq.max_marks,aq.question_snapshot::text as question_snapshot
+      select aq.sequence_no,aq.max_marks,aq.question_snapshot::text as question_snapshot,
+             a.source_url as assessment_source_url,a.source_exam_cycle
       from assessment_question aq
+      join assessment a on a.id=aq.assessment_id
       where aq.assessment_id=?
       order by aq.sequence_no,aq.id
       """,assessmentId);
     List<Map<String,Object>> items=new ArrayList<>();
     for(Map<String,Object> row:rows) {
       Map<String,Object> snapshot=parseObject(String.valueOf(row.get("question_snapshot")));
+      // The TRE source importer retains bilingual page coordinates under source_locations.
+      // Adapt them to the admin review contract, which also supports portable-package snapshots.
+      if(!snapshot.containsKey("source_location") && snapshot.get("source_locations") instanceof Map<?,?> locations) {
+        snapshot.put("source_location",locations);
+      }
+      Object sourceRef=snapshot.get("source_ref");
+      if(sourceRef==null || String.valueOf(sourceRef).isBlank()) {
+        Object assessmentSourceUrl=row.get("assessment_source_url");
+        if(assessmentSourceUrl!=null && !String.valueOf(assessmentSourceUrl).isBlank()) {
+          snapshot.put("source_ref",String.valueOf(assessmentSourceUrl));
+        }
+      }
+      if(!snapshot.containsKey("source_title") && row.get("source_exam_cycle")!=null) {
+        snapshot.put("source_title",String.valueOf(row.get("source_exam_cycle"))+" question paper");
+      }
       Map<String,Object> item=new LinkedHashMap<>();
       item.put("sequenceNo",row.get("sequence_no"));
       item.put("maxMarks",row.get("max_marks"));
