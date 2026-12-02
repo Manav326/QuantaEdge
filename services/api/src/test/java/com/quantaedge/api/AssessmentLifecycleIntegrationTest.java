@@ -743,6 +743,9 @@ class AssessmentLifecycleIntegrationTest {
   @SuppressWarnings("unchecked")
   void bpscManualGradingUsesTheFrozenPolicyAndSeparatesGradedFromReleasedResults() {
     Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    // This policy-version regression models an editable draft-stage assessment. Released course
+    // graphs are intentionally immutable, so preserve that production guard in this test.
+    setCourseReleaseDraft(fixture);
     ManualReviewFixture review=prepareBpscManualReviewAttempt(fixture);
     // The running attempt has frozen BPSC rules. Editing the current assessment must not
     // silently turn its manual grade into a legacy zero-floored score.
@@ -861,6 +864,8 @@ class AssessmentLifecycleIntegrationTest {
   @SuppressWarnings("unchecked")
   void bpscAttemptKeepsItsPinnedScoringPolicyAfterTheAssessmentIsEdited() {
     Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    // Exercise allowed draft-stage edits without weakening released-course immutability.
+    setCourseReleaseDraft(fixture);
     Map<String,Object> started=controller.startOrResumeAttempt(
         fixture.assessmentId(),fixture.courseId(),"en",false,fixture.student(),fixture.tenant());
     long attemptId=((Number)started.get("attempt_id")).longValue();
