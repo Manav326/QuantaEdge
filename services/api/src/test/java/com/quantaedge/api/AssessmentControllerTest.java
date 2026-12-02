@@ -123,6 +123,48 @@ class AssessmentControllerTest {
   }
 
   @Test
+  void treBilingualQuestionCannotBeApprovedWithoutEnglishAndHindiExplanations() throws Exception {
+    when(authorization.requirePermission(author,"CONTENT_REVIEW")).thenReturn(author);
+    when(jdbc.queryForObject(contains("select count(*) from curriculum_program p"),eq(Long.class),any(Object[].class)))
+        .thenReturn(1L);
+    when(jdbc.queryForObject(contains("select count(*) from assessment a where a.id=? and a.course_id=?"),eq(Long.class),any(Object[].class)))
+        .thenReturn(1L);
+    when(jdbc.queryForObject(contains("select exists("),eq(Boolean.class),any(Object[].class)))
+        .thenReturn(true);
+
+    Map<String,Object> snapshot=new LinkedHashMap<>();
+    snapshot.put("question_type","MCQ");
+    snapshot.put("prompt","Which option is correct?");
+    snapshot.put("source_exam_cycle","TRE 1.0");
+    snapshot.put("content_language_policy","BILINGUAL_SOURCE_VARIANTS");
+    snapshot.put("options",List.of(Map.of("key","A","label","Option A")));
+    snapshot.put("answer_payload",Map.of("kind","OPTION","value","A"));
+    snapshot.put("explanation","");
+    Map<String,Object> row=new LinkedHashMap<>();
+    row.put("id",501L);
+    row.put("question_snapshot",new ObjectMapper().writeValueAsString(snapshot));
+    row.put("source_package_id",null);
+    row.put("status","DRAFT");
+    row.put("course_type_code","ASSESSMENT");
+    row.put("delivery_mode","ASSESSMENT_ONLY");
+    row.put("has_attempts",false);
+    when(jdbc.queryForList(contains("select aq.id,aq.question_snapshot::text as question_snapshot"),any(Object[].class)))
+        .thenReturn(List.of(row));
+
+    ResponseStatusException error=assertThrows(ResponseStatusException.class,
+        ()->controller.reviewImportedPackageQuestion(88L,1,71L,Map.of(
+            "reviewStatus","APPROVED",
+            "answerPayload",Map.of("kind","OPTION","value","A"),
+            "explanation","Option A is the correct answer.",
+            "explanationI18n",Map.of("en","Option A is the correct answer."),
+            "reviewerNote","Reviewed source question and answer key."
+        ),author,TEST_TENANT));
+
+    assertEquals(400,error.getStatusCode().value());
+    verify(jdbc,never()).update(contains("update assessment_question set question_snapshot"),any(Object[].class));
+  }
+
+  @Test
   void studentCatalogueRequiresCompletedLessonsAndHidesSupersededGeneratedTestsExceptForResumes() {
     when(authorization.requireStudent(student)).thenReturn(student);
     when(jdbc.queryForObject(contains("select count(*) from student_program_enrollment spe"), eq(Long.class), any(Object[].class)))
