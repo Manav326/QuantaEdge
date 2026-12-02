@@ -13,6 +13,12 @@ on:
 permissions:
   contents: read
 
+# Source extraction is expensive (Hindi OCR + PDF reconstruction). Keep only the
+# newest inspection for this PR/ref instead of running stale copies concurrently.
+concurrency:
+  group: tre-source-inspection-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   inspect-source:
     name: Extract and audit TRE source papers
