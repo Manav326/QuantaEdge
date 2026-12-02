@@ -33,6 +33,10 @@ class AssessmentAdminScoringProfileContractTests(unittest.TestCase):
                 f"{field_id} must remain locked for the BPSC policy.",
             )
 
+    def test_switching_existing_questions_to_bpsc_normalizes_every_question_to_one_mark(self):
+        self.assertIn("pkg.questions = pkg.questions.map((question: Record<string, any>) => ({", self.source)
+        self.assertIn("marks: 1", self.source)
+
     def test_bpsc_question_level_marks_are_locked_to_one(self):
         self.assertIn(
             "id={'q-marks-' + index + '-' + questionIndex} disabled={config.scoring_policy_code === 'BPSC_TRE_4_2026'}",
