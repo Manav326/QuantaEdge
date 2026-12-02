@@ -74,11 +74,12 @@ function buildQuestions(savedAnswers, released) {
     const number = index + 1;
     const id = 10000 + number;
     const sectionCode = number <= 30 ? "LANGUAGE_QUALIFYING" : number <= 70 ? "GENERAL_STUDIES" : "COMPUTER_SCIENCE";
-    const answer = savedAnswers.get(id) || "";
-    const isNotAttempted = released && answer === "E";
-    const isCorrect = released && answer === "A";
-    const isIncorrect = released && Boolean(answer) && answer !== "E" && !isCorrect;
-    const isBlank = released && !answer;
+    const isDeletedQuestion = number === 31;
+    const answer = isDeletedQuestion ? "" : savedAnswers.get(id) || "";
+    const isNotAttempted = released && !isDeletedQuestion && answer === "E";
+    const isCorrect = released && !isDeletedQuestion && answer === "A";
+    const isIncorrect = released && !isDeletedQuestion && Boolean(answer) && answer !== "E" && !isCorrect;
+    const isBlank = released && !isDeletedQuestion && !answer;
     return {
       attemptQuestionId: id, answerId: 20000 + number, question_type: "MCQ",
       prompt: "QA assessment question " + number + ": choose the option that matches this scenario.",
@@ -89,7 +90,8 @@ function buildQuestions(savedAnswers, released) {
         { key: "D", label: "Option D for question " + number },
         { key: "E", label: "Not Attempted (E)", notAttempted: true }
       ],
-      answer, answerStatus: released ? "GRADED" : "PENDING", maxMarks: 1,
+      answer, answerStatus: isDeletedQuestion ? "DELETED" : released ? "GRADED" : "PENDING",
+      maxMarks: isDeletedQuestion ? 0 : 1, isDeletedQuestion,
       section_code: sectionCode,
       section_result_policy: sectionCode === "LANGUAGE_QUALIFYING" ? "QUALIFYING_ONLY" : "SCORED",
       topic: sectionCode, topic_tags: [sectionCode],
@@ -97,7 +99,7 @@ function buildQuestions(savedAnswers, released) {
       isCorrect: released ? (isCorrect ? true : isIncorrect ? false : null) : null,
       awardedMarks: released ? (isCorrect ? 1 : isNotAttempted ? 0 : isIncorrect || isBlank ? -0.333333333333 : 0) : null,
       penaltyMarks: released ? (isIncorrect || isBlank ? 0.333333333333 : 0) : null,
-      correctAnswer: released ? { kind: "OPTION", value: "A" } : null,
+      correctAnswer: released && !isDeletedQuestion ? { kind: "OPTION", value: "A" } : null,
       explanation: released ? "QA explanation for question " + number + "." : undefined
     };
   });
@@ -125,10 +127,11 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60, failAl
     const questions = buildQuestions(state.savedAnswers, released);
     const summarizeSection = (sectionCode, sectionName, resultPolicy) => {
       const rows = questions.filter(question => question.section_code === sectionCode);
-      const correctCount = rows.filter(question => question.isCorrect === true).length;
-      const incorrectCount = rows.filter(question => question.isCorrect === false).length;
-      const blankCount = rows.filter(question => question.isBlank === true).length;
-      const notAttemptedCount = rows.filter(question => question.isNotAttempted === true).length;
+      const scoreableRows = rows.filter(question => !question.isDeletedQuestion);
+      const correctCount = scoreableRows.filter(question => question.isCorrect === true).length;
+      const incorrectCount = scoreableRows.filter(question => question.isCorrect === false).length;
+      const blankCount = scoreableRows.filter(question => question.isBlank === true).length;
+      const notAttemptedCount = scoreableRows.filter(question => question.isNotAttempted === true).length;
       const earnedMarks = correctCount;
       const penaltyMarks = (incorrectCount + blankCount) / 3;
       const decimal = value => Number(value.toFixed(12));
@@ -142,7 +145,7 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60, failAl
         unanswered_count: blankCount,
         blank_count: blankCount,
         not_attempted_count: notAttemptedCount,
-        max_score: rows.length,
+        max_score: scoreableRows.length,
         earned_marks: decimal(earnedMarks),
         penalty_marks: decimal(penaltyMarks),
         net_score: decimal(earnedMarks - penaltyMarks)
@@ -167,8 +170,8 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60, failAl
       // Language is reported separately and must never be folded into the 120-mark merit score.
       final_score: decimal(meritScore), auto_score: decimal(meritScore),
       penalty_score: decimal(meritPenalty), negative_marking_fraction: "0.333333333333",
-      max_score: 120, scoring_policy_code: "BPSC_TRE_4_2026", scoring_policy_version: 1,
-      merit_score: decimal(meritScore), merit_max_score: 120,
+      max_score: 119, scoring_policy_code: "BPSC_TRE_4_2026", scoring_policy_version: 1,
+      merit_score: decimal(meritScore), merit_max_score: 119,
       language_qualifying_score: language.net_score, language_qualifying_max_score: 30,
       language_minimum_score: 9, language_minimum_percent: 30,
       language_qualifies: language.net_score >= 9,
