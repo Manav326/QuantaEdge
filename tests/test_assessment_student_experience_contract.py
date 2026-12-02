@@ -39,6 +39,20 @@ class AssessmentStudentExperienceContractTests(unittest.TestCase):
         self.assertIn('The timer starts only after you confirm.', android)
         self.assertIn('Leaving the response blank attracts a one-third deduction.', android)
 
+    def test_bpsc_skip_and_result_breakdown_are_present_in_android_customer_ui(self):
+        android = (ROOT / "apps/android/app/src/main/java/com/quantaedge/android/ui/QuantaEdgeApp.kt").read_text(encoding="utf-8")
+        widgets = (ROOT / "apps/android/app/src/main/java/com/quantaedge/android/ui/Widgets.kt").read_text(encoding="utf-8")
+        web = (ROOT / "apps/web/app/student/tests/TestsClient.tsx").read_text(encoding="utf-8")
+
+        self.assertIn('language = language,', android)
+        self.assertIn('if (language == "en") "Not Attempted (E)" else "प्रयास नहीं किया (E)"', widgets)
+        self.assertIn('val bpscTreResult = attempt.textAny("scoring_policy_code") == "BPSC_TRE_4_2026"', android)
+        for field in ("language_qualifying_score", "language_qualifying_max_score",
+                      "language_minimum_score", "language_qualifies", "section_results",
+                      "qualifying_sections", "category_minimums", "category_minimums_basis_note"):
+            self.assertIn('"' + field + '"', android)
+        self.assertIn('option.notAttempted?t(\'Not Attempted (E)\',\'प्रयास नहीं किया (E)\')', web)
+
     def test_android_assessment_save_submit_and_resume_are_course_scoped(self):
         android = (ROOT / "apps/android/app/src/main/java/com/quantaedge/android/ui/QuantaEdgeApp.kt").read_text(encoding="utf-8")
         start = android.index("fun submitAssessment()")
