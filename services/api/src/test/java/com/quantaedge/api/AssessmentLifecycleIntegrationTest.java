@@ -903,6 +903,7 @@ class AssessmentLifecycleIntegrationTest {
   @SuppressWarnings("unchecked")
   void deletedQuestionRemainsVisibleReadOnlyAndIsExcludedFromBpscScoring() {
     Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    setCourseReleaseDraft(fixture);
     // TRE source papers retain deleted questions in their original sequence. The status comes
     // from the adopted final key, not from an inferred blank answer or an absent correct option.
     jdbc.update("""
