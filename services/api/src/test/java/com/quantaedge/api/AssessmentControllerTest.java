@@ -87,6 +87,42 @@ class AssessmentControllerTest {
   }
 
   @Test
+  void importedTreReviewProjectsSourcePageCoordinatesAndPaperUrlIntoReviewerContract() {
+    when(authorization.requirePermission(author,"CONTENT_REVIEW")).thenReturn(author);
+    when(jdbc.queryForObject(contains("select count(*) from curriculum_program p"),eq(Long.class),any(Object[].class)))
+        .thenReturn(1L);
+    when(jdbc.queryForObject(contains("select count(*) from assessment a where a.id=? and a.course_id=?"),eq(Long.class),any(Object[].class)))
+        .thenReturn(1L);
+    when(jdbc.queryForObject(contains("select exists("),eq(Boolean.class),any(Object[].class)))
+        .thenReturn(true);
+    when(jdbc.queryForObject(contains("source_package_id is not null"),eq(Boolean.class),any(Object[].class)))
+        .thenReturn(true);
+    Map<String,Object> sourceLocations=Map.of(
+        "en",Map.of("pdf_page",40,"column","left","top_y",102.5),
+        "hi",Map.of("pdf_page",41,"column","left","top_y",99.0));
+    Map<String,Object> snapshot=Map.of(
+        "prompt","Which statements are correct?",
+        "source_locations",sourceLocations,
+        "source_file_path","data/TRE-Papres/sources/tre1.pdf");
+    when(jdbc.queryForList(contains("select aq.sequence_no,aq.max_marks,aq.question_snapshot::text"),any(Object[].class)))
+        .thenReturn(List.of(Map.of(
+            "sequence_no",108,"max_marks",1,"question_snapshot",new ObjectMapper().writeValueAsString(snapshot),
+            "assessment_source_url","https://example.test/tre1.pdf","source_exam_cycle","TRE 1.0")));
+    when(jdbc.queryForObject(contains("select status from assessment"),eq(String.class),any(Object[].class)))
+        .thenReturn("DRAFT");
+
+    Map<String,Object> result=controller.portablePackageQuestions(88L,71L,author,TEST_TENANT);
+    @SuppressWarnings("unchecked")
+    Map<String,Object> item=(Map<String,Object>)((List<?>)result.get("items")).getFirst();
+    @SuppressWarnings("unchecked")
+    Map<String,Object> question=(Map<String,Object>)item.get("question");
+
+    assertEquals(sourceLocations,question.get("source_location"));
+    assertEquals("https://example.test/tre1.pdf",question.get("source_ref"));
+    assertEquals("TRE 1.0 question paper",question.get("source_title"));
+  }
+
+  @Test
   void studentCatalogueRequiresCompletedLessonsAndHidesSupersededGeneratedTestsExceptForResumes() {
     when(authorization.requireStudent(student)).thenReturn(student);
     when(jdbc.queryForObject(contains("select count(*) from student_program_enrollment spe"), eq(Long.class), any(Object[].class)))
