@@ -775,9 +775,8 @@ class AssessmentLifecycleIntegrationTest {
     ),subjectExpert,fixture.courseId(),fixture.tenant());
     assertEquals("GRADED",graded.get("status"));
     assertFalse(Boolean.TRUE.equals(graded.get("resultReleased")));
-    assertEquals(new BigDecimal("-40.00"),
-        new BigDecimal(String.valueOf(graded.get("final_score")))
-            .setScale(2,java.math.RoundingMode.HALF_UP));
+    assertFalse(graded.containsKey("final_score"),
+        "The final score must remain hidden until the subject expert explicitly releases the result.");
     assertEquals("BPSC_TRE_4_2026",graded.get("scoring_policy_code"));
     assertEquals(new BigDecimal("9"),new BigDecimal(
         String.valueOf(graded.get("language_minimum_score"))));
@@ -896,8 +895,8 @@ class AssessmentLifecycleIntegrationTest {
         "en",fixture.courseId(),25,0,fixture.student(),fixture.tenant());
     Map<String,Object> historyItem=((List<Map<String,Object>>)history.get("items")).getFirst();
     assertEquals("BPSC_TRE_4_2026",historyItem.get("scoring_policy_code"));
-    assertEquals(new BigDecimal("120"),
-        new BigDecimal(String.valueOf(historyItem.get("max_score"))));
+    assertEquals(0,new BigDecimal(String.valueOf(historyItem.get("max_score")))
+        .compareTo(new BigDecimal("120.00")));
   }
 
   @Test
