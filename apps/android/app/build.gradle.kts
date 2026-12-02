@@ -199,6 +199,9 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    // The Compose BOM must be declared on the instrumentation-test configuration too;
+    // implementation(platform(...)) does not constrain androidTestImplementation dependencies.
+    androidTestImplementation(platform("androidx.compose:compose-bom:2025.02.00"))
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
