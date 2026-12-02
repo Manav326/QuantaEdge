@@ -2264,9 +2264,7 @@ public class AssessmentController {
              c.code as class_code,ch.id as chapter_id,coalesce(max(ct.display_name),ch.display_name) as chapter_name,
              selected_course.id as course_id,selected_course.code as course_code,selected_course.display_name as course_name,
              count(aq.id) as question_count,
-             coalesce(sum(case when (coalesce(aq.question_snapshot->>'answer_key_status','')='DELETED'
-                       or coalesce(aq.question_snapshot->>'answer_key_value','')='DELETED')
-                       or aq.question_snapshot->>'section_result_policy' in ('QUALIFYING_ONLY','PRACTICE_ONLY')
+             coalesce(sum(case when aq.question_snapshot->>'section_result_policy' in ('QUALIFYING_ONLY','PRACTICE_ONLY')
                        or aq.question_snapshot->>'section_code'='LANGUAGE_QUALIFYING'
                        then 0 else aq.max_marks end),0) as max_score
       from assessment a
@@ -2408,10 +2406,7 @@ public class AssessmentController {
       insert into student_assessment_attempt_question(
         attempt_id,source_assessment_question_id,source_question_id,sequence_no,max_marks,question_snapshot
       )
-      select ?,aq.id,aq.source_question_id,aq.sequence_no,
-             case when (coalesce(aq.question_snapshot->>'answer_key_status','')='DELETED'
-                    or coalesce(aq.question_snapshot->>'answer_key_value','')='DELETED')
-                  then 0 else aq.max_marks end,
+      select ?,aq.id,aq.source_question_id,aq.sequence_no,aq.max_marks,
              case when aqt.id is null then
                jsonb_set(aq.question_snapshot,'{_translation_applied}','false'::jsonb,true)
              else
@@ -2842,18 +2837,20 @@ public class AssessmentController {
       String responseJson = String.valueOf(row.get("response_payload"));
       Object response = parseValue(responseJson);
       boolean deletedQuestion = isDeletedQuestion(snapshot);
-      BigDecimal maxMarks = deletedQuestion ? BigDecimal.ZERO : new BigDecimal(String.valueOf(row.get("max_marks")));
-      boolean includeInScoredTotal = !deletedQuestion && contributesToAggregate(snapshot);
+      BigDecimal maxMarks = new BigDecimal(String.valueOf(row.get("max_marks")));
+      boolean includeInScoredTotal = contributesToAggregate(snapshot);
       String answerStatus;
       Boolean correct = null;
       BigDecimal awarded;
       BigDecimal questionPenalty=BigDecimal.ZERO;
       if (deletedQuestion) {
-        // Keep the database answer-status vocabulary intact. The learner-facing API overrides
-        // it to DELETED from the immutable question snapshot; this row is neither graded nor penalized.
+        // A source-deleted question is read-only, but its paper-specific scoring treatment belongs
+        // to the subject expert. Keep the attempt awaiting review instead of guessing whether to
+        // exclude it or award marks. The learner-facing API still exposes answerStatus=DELETED.
         correct = null;
         awarded = BigDecimal.ZERO;
-        answerStatus = "NOT_ANSWERED";
+        answerStatus = "PENDING_REVIEW";
+        needsReview = true;
       } else if(scoringPolicy.isExplicitNotAttempted(response)) {
         // BPSC option E is an intentional skip and is distinct from a fully blank response.
         correct=null;
@@ -2905,12 +2902,6 @@ public class AssessmentController {
     BigDecimal finalScore = needsReview ? null : scoringPolicy.finalScore(autoScore,penaltyScore);
     jdbc.update("""
       update student_assessment_attempt set status=?,submitted_at=now(),auto_score=?,penalty_score=?,final_score=?,
-        max_score=greatest(0,max_score-coalesce((
-          select sum(aq.max_marks) from student_assessment_attempt_question aq
-          where aq.attempt_id=student_assessment_attempt.id
-            and (coalesce(aq.question_snapshot->>'answer_key_status','')='DELETED'
-                 or coalesce(aq.question_snapshot->>'answer_key_value','')='DELETED')
-        ),0)),
         graded_at=case when ?='RELEASED' then now() else null end,
         released_at=case when ?='RELEASED' then now() else null end,updated_at=now()
       where id=?
@@ -3187,20 +3178,15 @@ public class AssessmentController {
       where aq.attempt_id=? order by aq.sequence_no
       """, attemptId);
     List<Map<String, Object>> questions = new ArrayList<>();
-    BigDecimal deletedQuestionMarks = BigDecimal.ZERO;
     Map<String,Map<String,Object>> sectionSummary=new LinkedHashMap<>();
     for (Map<String, Object> row : rows) {
       Map<String, Object> snapshot = parseObject(String.valueOf(row.get("question_snapshot")));
       boolean deletedQuestion = isDeletedQuestion(snapshot);
-      if (deletedQuestion && row.get("max_marks") != null) {
-        deletedQuestionMarks = deletedQuestionMarks.add(new BigDecimal(String.valueOf(row.get("max_marks"))));
-      }
       Map<String, Object> item = publicSnapshot(snapshot,displayLanguage);
       if (deletedQuestion) {
         // Keep the source question and its options visible, but never surface a stale response.
         item.put("isDeletedQuestion", true);
         item.put("answerStatus", "DELETED");
-        item.put("maxMarks", BigDecimal.ZERO);
       }
       if(BpscTre2026ScoringPolicy.CODE.equals(scoringPolicy.code())) {
         @SuppressWarnings("unchecked") List<Map<String,Object>> responseOptions=(List<Map<String,Object>>)item.get("options");
@@ -3278,7 +3264,7 @@ public class AssessmentController {
           return created;
         });
         section.put("question_count",((Number)section.get("question_count")).intValue()+1);
-        BigDecimal qMax = deletedQuestion ? BigDecimal.ZERO : new BigDecimal(String.valueOf(row.get("max_marks")));
+        BigDecimal qMax = new BigDecimal(String.valueOf(row.get("max_marks")));
         BigDecimal qEarned = deletedQuestion || row.get("awarded_marks")==null
             ? BigDecimal.ZERO : new BigDecimal(String.valueOf(row.get("awarded_marks")));
         BigDecimal qPenalty = deletedQuestion || row.get("penalty_marks")==null
@@ -3300,10 +3286,6 @@ public class AssessmentController {
           section.put("incorrect_count",((Number)section.get("incorrect_count")).intValue()+1);
         }
       }
-    }
-    if (deletedQuestionMarks.signum() > 0 && attempt.get("max_score") != null) {
-      BigDecimal storedMaxScore = new BigDecimal(String.valueOf(attempt.get("max_score")));
-      attempt.put("max_score", storedMaxScore.subtract(deletedQuestionMarks).max(BigDecimal.ZERO));
     }
     attempt.put("questions", questions);
     if(resultReleased || staffView) {
@@ -3492,7 +3474,7 @@ public class AssessmentController {
 
   private boolean contributesToAggregate(Map<String,Object> snapshot) {
     String policy=sectionResultPolicy(snapshot);
-    return !isDeletedQuestion(snapshot) && "SCORED".equals(policy);
+    return "SCORED".equals(policy);
   }
 
   private List<Map<String, Object>> teacherOptions(Map<String, Object> snapshot) {
