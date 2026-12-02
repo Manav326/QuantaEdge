@@ -214,6 +214,8 @@
 .reviewIncorrect{color:#bb3e30}
 .reviewNeutral{color:#7b8495}
 .resultActions{display:flex;justify-content:flex-end;padding-top:3px}
+/* Keep result actions clear of the fixed student bottom navigation when scrolled into view. */
+.resultActions button{scroll-margin-block:16px 104px}
 .resultQuestionNav{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:8px}
 .resultQuestionNav>span{color:#667085;font-size:11px;font-weight:800;white-space:nowrap}
 .resultQuestionNav button:disabled{opacity:.48;cursor:not-allowed}
