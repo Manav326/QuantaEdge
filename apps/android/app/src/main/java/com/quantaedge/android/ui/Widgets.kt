@@ -209,10 +209,12 @@ fun QuestionCard(
                             Checkbox(
                                 checked = key in selectedMulti,
                                 onCheckedChange = { checked ->
-                                    val next = selectedMulti.toMutableSet()
-                                    if (checked) next.add(key) else next.remove(key)
-                                    val selected = optionKeys.filter { it in next }
-                                    onAnswerChange(if (selected.isEmpty()) "" else JSONArray(selected).toString())
+                                    if (!readOnly) {
+                                        val next = selectedMulti.toMutableSet()
+                                        if (checked) next.add(key) else next.remove(key)
+                                        val selected = optionKeys.filter { it in next }
+                                        onAnswerChange(if (selected.isEmpty()) "" else JSONArray(selected).toString())
+                                    }
                                 },
                                 enabled = !readOnly && !saving
                             )
