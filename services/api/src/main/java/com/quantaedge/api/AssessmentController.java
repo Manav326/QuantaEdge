@@ -1175,6 +1175,16 @@ public class AssessmentController {
       Object explanation=snapshot.get("explanation");
       if(!(explanation instanceof String txt)||txt.isBlank())
         throw badRequest("Add an explanation before approving this question.");
+      if(Set.of("TRE 1.0","TRE 2.0","TRE 3.0")
+          .contains(String.valueOf(snapshot.getOrDefault("source_exam_cycle","")))
+          && "BILINGUAL_SOURCE_VARIANTS".equals(
+              String.valueOf(snapshot.getOrDefault("content_language_policy","")))) {
+        Map<String,Object> explanationI18n=stringMapOrEmpty(snapshot.get("explanation_i18n"));
+        if(!(explanationI18n.get("en") instanceof String en)||en.isBlank()
+            ||!(explanationI18n.get("hi") instanceof String hi)||hi.isBlank()) {
+          throw badRequest("TRE previous-year questions using bilingual source variants require both English and Hindi explanations before approval.");
+        }
+      }
     }
     Object previousHumanReviewValue=snapshot.get("human_review_note");
     String existingHumanReviewNote=previousHumanReviewValue==null?"":String.valueOf(previousHumanReviewValue).trim();
