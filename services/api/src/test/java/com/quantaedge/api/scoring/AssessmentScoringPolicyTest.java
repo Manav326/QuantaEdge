@@ -167,6 +167,34 @@ class AssessmentScoringPolicyTest {
   }
 
   @Test
+  void bpscNegativeMarkingScenarioMatrixDistinguishesWrongBlankAndExplicitSkip() {
+    BigDecimal one = BigDecimal.ONE;
+    BigDecimal zero = BigDecimal.ZERO;
+    BigDecimal wrong = bpsc.incorrectPenalty(Map.of(), one, zero);
+    BigDecimal blank = bpsc.unansweredPenalty(one);
+
+    // Full-paper arithmetic: correct +1, wrong -1/3, blank -1/3, explicit E 0.
+    assertEquals(0, bpsc.finalScore(BigDecimal.ZERO, wrong.multiply(new BigDecimal("150")))
+        .compareTo(new BigDecimal("-50")));
+    assertEquals(0, bpsc.finalScore(BigDecimal.ZERO, blank.multiply(new BigDecimal("150")))
+        .compareTo(new BigDecimal("-50")));
+    assertEquals(0, bpsc.finalScore(zero, zero).compareTo(zero),
+        "Explicit E is not a blank response and carries no penalty.");
+
+    assertEquals(0, bpsc.finalScore(new BigDecimal("75"), wrong.multiply(new BigDecimal("75")))
+        .compareTo(new BigDecimal("50")));
+    assertEquals(0, bpsc.finalScore(new BigDecimal("75"), blank.multiply(new BigDecimal("75")))
+        .compareTo(new BigDecimal("50")));
+    assertEquals(0, bpsc.finalScore(new BigDecimal("75"), zero)
+        .compareTo(new BigDecimal("75")));
+
+    BigDecimal mixedPenalty = wrong.multiply(new BigDecimal("50"))
+        .add(blank.multiply(new BigDecimal("50")));
+    assertEquals(0, bpsc.finalScore(new BigDecimal("50"), mixedPenalty)
+        .compareTo(new BigDecimal("16.666666666650")));
+  }
+
+  @Test
   void bpscLanguageQualificationHasInclusiveBoundaryAndNoMeritCredit() {
     BigDecimal minimum = bpsc.minimumLanguageScore(new BigDecimal("30"));
     assertEquals(new BigDecimal("9"), minimum);
