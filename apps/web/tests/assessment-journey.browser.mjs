@@ -318,6 +318,10 @@ async function runStudentJourney(browser, viewport, options = {}) {
     colorScheme: theme,
     reducedMotion: "reduce"
   });
+  // The real student proxy requires a workspace-scoped session cookie before
+  // the mocked /auth/me response can be reached. Keep the fixture isolated
+  // from production credentials while exercising the same route boundary.
+  await context.addCookies([{ name: "QE_STUDENT_SESSION", value: "qa-student-session", url: baseUrl }]);
   await context.addInitScript(values => {
     localStorage.setItem("qe-locale", values.locale);
     localStorage.setItem("qe-learning-language", values.learningLanguage);
