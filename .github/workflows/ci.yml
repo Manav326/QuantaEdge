@@ -562,14 +562,24 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          # udevadm trigger queues the event; wait until the device-node rule
+          # has actually been applied before checking access.
+          sudo udevadm settle --timeout=15
+          # The runner is not guaranteed to be a member of the kvm group.
+          # This hosted runner is ephemeral, so grant access to this device
+          # directly rather than relying on supplementary group membership.
+          sudo chmod 0666 /dev/kvm
+          echo "KVM device diagnostics:"
+          stat -c 'device=%n mode=%a owner=%U group=%G major=%t minor=%T' /dev/kvm
+          id
           if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            echo "::error::The runner cannot read and write /dev/kvm after applying the Smart Print KVM udev rule."
-            ls -l /dev/kvm || true
-            id
+            echo "::error::The runner cannot read and write /dev/kvm after udev settled and device permissions were set."
             exit 1
           fi
-          echo "KVM is present and accessible to the GitHub Actions runner."
-          ls -l /dev/kvm
+          # Check an actual O_RDWR open as well as the shell permission bits.
+          # This catches device/cgroup restrictions that ls -l cannot show.
+          python3 -c 'import os; fd = os.open("/dev/kvm", os.O_RDWR); os.close(fd)'
+          echo "PASS: /dev/kvm is readable, writable, and openable by the GitHub Actions runner."
       - name: Run real Android assessment screen interactions on emulator
         id: android_emulator_tests
         if: steps.android_kvm.outcome == 'success'
