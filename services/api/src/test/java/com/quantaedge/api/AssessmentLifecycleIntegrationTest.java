@@ -564,8 +564,6 @@ class AssessmentLifecycleIntegrationTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  @Test
-  @SuppressWarnings("unchecked")
   void institutionContentEditorValidatesImportsAndReimportsARealDatabaseDraftIdempotently() {
     Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT");
     // The common learner fixture creates a SHAREABLE course release. Importing new assessment
@@ -697,6 +695,71 @@ class AssessmentLifecycleIntegrationTest {
       select question_snapshot->>'question_review_status'
       from assessment_question where assessment_id=? and sequence_no=1
       """,String.class,assessmentId));
+
+    Long reviewerStaffId=jdbc.queryForObject("""
+      insert into staff_account(public_id,mobile_e164,display_name,role,active)
+      values(gen_random_uuid(),null,'Assessment CI subject expert','CONTENT_AUTHOR',true)
+      returning id
+      """,Long.class);
+    jdbc.update("""
+      insert into staff_permission_grant(staff_id,workspace_key,permission_key)
+      values(?,'EDUCATION_ADMIN','CONTENT_REVIEW')
+      on conflict(staff_id,workspace_key,permission_key) do nothing
+      """,reviewerStaffId);
+    AuthContext subjectExpert=new AuthContext(
+        null,null,reviewerStaffId,"CONTENT_AUTHOR","Assessment CI subject expert","EDUCATION_ADMIN");
+
+    ResponseStatusException invalidKey=assertThrows(ResponseStatusException.class,
+        ()->controller.reviewImportedPackageQuestion(assessmentId,1,fixture.courseId(),Map.of(
+            "reviewStatus","APPROVED",
+            "answerPayload",Map.of("kind","OPTION","value","Z"),
+            "explanation","The proposed answer must match one of the actual options.",
+            "reviewerNote","The answer key does not match an authored option."
+        ),subjectExpert,fixture.tenant()));
+    assertEquals(400,invalidKey.getStatusCode().value());
+    assertEquals("PENDING_HUMAN_REVIEW",jdbc.queryForObject("""
+      select question_snapshot->>'question_review_status'
+      from assessment_question where assessment_id=? and sequence_no=1
+      """,String.class,assessmentId),
+      "An invalid answer-key review must not partially approve the question.");
+
+    Long publisherStaffId=jdbc.queryForObject("""
+      insert into staff_account(public_id,mobile_e164,display_name,role,active)
+      values(gen_random_uuid(),null,'Assessment CI publisher','CONTENT_AUTHOR',true)
+      returning id
+      """,Long.class);
+    jdbc.update("""
+      insert into staff_permission_grant(staff_id,workspace_key,permission_key)
+      values(?,'EDUCATION_ADMIN','CONTENT_PUBLISH')
+      on conflict(staff_id,workspace_key,permission_key) do nothing
+      """,publisherStaffId);
+    AuthContext publisher=new AuthContext(
+        null,null,publisherStaffId,"CONTENT_AUTHOR","Assessment CI publisher","EDUCATION_ADMIN");
+    ResponseStatusException publishBlocked=assertThrows(ResponseStatusException.class,
+        ()->controller.changeAssessmentStatus(
+            assessmentId,Map.of("status","PUBLISHED"),publisher,fixture.courseId(),fixture.tenant()));
+    assertEquals(400,publishBlocked.getStatusCode().value());
+    assertEquals("DRAFT",jdbc.queryForObject(
+        "select status from assessment where id=?",String.class,assessmentId),
+        "CONTENT_PUBLISH must not bypass unresolved question/answer review.");
+
+    controller.reviewImportedPackageQuestion(assessmentId,1,fixture.courseId(),Map.of(
+        "reviewStatus","APPROVED",
+        "answerPayload",Map.of("kind","OPTION","value","A"),
+        "explanation","Option A is correct because it satisfies the stated condition.",
+        "reviewerNote","Verified the imported source question and answer against the source."
+    ),subjectExpert,fixture.tenant());
+    assertEquals("APPROVED",jdbc.queryForObject("""
+      select question_snapshot->>'question_review_status'
+      from assessment_question where assessment_id=? and sequence_no=1
+      """,String.class,assessmentId));
+    assertEquals("APPROVED",jdbc.queryForObject("""
+      select question_snapshot->>'answer_review_status'
+      from assessment_question where assessment_id=? and sequence_no=1
+      """,String.class,assessmentId));
+    assertEquals("DRAFT",jdbc.queryForObject(
+        "select status from assessment where id=?",String.class,assessmentId),
+        "Human approval and test publication are separate transitions.");
 
     List<Map<String,Object>> catalogue=(List<Map<String,Object>>)controller.studentAssessmentCatalog(
         null,fixture.courseId(),"en",24,0,fixture.student(),fixture.tenant()).get("items");
@@ -935,6 +998,8 @@ class AssessmentLifecycleIntegrationTest {
       """,Long.class,attemptId,fixture.studentId(),fixture.tenant().institutionId()));
   }
 
+  @Test
+  @SuppressWarnings("unchecked")
   void legacyPaperTreatsOptionEAsTheAuthoredAnswerRatherThanTheBpscSkip() {
     Fixture fixture=fixture("COMPLETED",false,"K12",false,true);
     String snapshot="""
