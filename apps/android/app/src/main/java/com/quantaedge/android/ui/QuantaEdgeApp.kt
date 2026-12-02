@@ -7825,9 +7825,16 @@ private fun AssessmentAttemptScreen(
             }
         }
         if (released) {
-            Text(localizedUiText("अंक: ") + attempt.textAny("final_score") + " / " + attempt.textAny("max_score"),
-                style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
             val bpscTreResult = attempt.textAny("scoring_policy_code") == "BPSC_TRE_4_2026"
+            val displayedScore = if (bpscTreResult) attempt.textAny("merit_score").ifBlank { attempt.textAny("final_score") }
+                else attempt.textAny("final_score")
+            val displayedMaximum = if (bpscTreResult) attempt.textAny("merit_max_score").ifBlank { attempt.textAny("max_score") }
+                else attempt.textAny("max_score")
+            Text(
+                (if (bpscTreResult) t("Merit score: ", "मेरिट अंक: ") else localizedUiText("अंक: ")) +
+                    displayedScore + " / " + displayedMaximum,
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp)
+            )
             if (bpscTreResult) {
                 fun mark(value: String): String = value.toBigDecimalOrNull()
                     ?.stripTrailingZeros()?.toPlainString() ?: value.ifBlank { "0" }
@@ -7842,6 +7849,10 @@ private fun AssessmentAttemptScreen(
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(t("BPSC TRE score breakdown", "BPSC TRE अंक विवरण"),
                             style = MaterialTheme.typography.titleMedium)
+                        Text(t("Merit score", "मेरिट अंक") + ": " +
+                            mark(attempt.textAny("merit_score")) + " / " +
+                            mark(attempt.textAny("merit_max_score")),
+                            style = MaterialTheme.typography.titleSmall)
                         Text(t("Language qualifying score", "भाषा अर्हता अंक") + ": " +
                             languageScore + " / " + languageMaximum + " · " +
                             t("minimum", "न्यूनतम") + " " + languageMinimum + " / " + languageMaximum,
