@@ -901,7 +901,7 @@ class AssessmentLifecycleIntegrationTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void deletedQuestionRemainsVisibleReadOnlyAndDefersBpscScoringToPaperReview() {
+  void deletedQuestionRemainsVisibleReadOnlyAndDefersBpscScoringToPaperReview() throws Exception {
     Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
     setCourseReleaseDraft(fixture);
     // TRE source papers retain deleted questions in their original sequence. The status comes
