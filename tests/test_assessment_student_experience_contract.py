@@ -89,6 +89,34 @@ class AssessmentStudentExperienceContractTests(unittest.TestCase):
         self.assertIn('"?courseId=" + localCourseId', android)
         self.assertIn('"/offline-package-token?courseId=" + attemptCourseId', submit)
 
+    def test_question_navigator_is_compact_on_tablets_and_phones_without_removing_jump_access(self):
+        client = (ROOT / "apps/web/app/student/tests/TestsClient.tsx").read_text(encoding="utf-8")
+        css = (ROOT / "apps/web/app/student/tests/Tests.module.css").read_text(encoding="utf-8")
+
+        self.assertIn("const [showQuestionNavigator,setShowQuestionNavigator]=useState(false)", client)
+        self.assertIn("aria-expanded={showQuestionNavigator}", client)
+        self.assertIn("setShowQuestionNavigator(false)", client)
+        self.assertIn("aria-current={i===index?'step':undefined}", client)
+        self.assertIn("@media(max-width:820px)", css)
+        self.assertIn(".questionRail:not(.questionRailExpanded) .questionNumbers", css)
+        self.assertIn(".questionRailToggle { display:inline-flex", css)
+        self.assertIn("grid-template-columns:repeat(8,minmax(0,1fr))", css)
+        self.assertIn("@media(max-width:480px)", css)
+        self.assertIn("grid-template-columns:repeat(6,minmax(0,1fr))", css)
+        self.assertIn("max-height:164px", css)
+
+    def test_mobile_exam_controls_and_dialogs_fit_small_viewports_and_support_touch(self):
+        css = (ROOT / "apps/web/app/student/tests/Tests.module.css").read_text(encoding="utf-8")
+
+        self.assertIn("min-height:44px", css)
+        self.assertIn("max-height:92dvh", css)
+        self.assertIn("overflow-y:auto", css)
+        self.assertIn("overscroll-behavior:contain", css)
+        self.assertIn(".questionNumbers button:focus-visible", css)
+        self.assertIn(".questionCodeBlock,.optionCodeBlock", css)
+        self.assertIn("overflow-x:auto", css)
+        self.assertIn("@media(prefers-reduced-motion:reduce)", css)
+
     def test_leaving_an_active_attempt_flushes_answers_before_clearing_it(self):
         client = (ROOT / "apps/web/app/student/tests/TestsClient.tsx").read_text(encoding="utf-8")
         start = client.index("async function closeAttempt()")
