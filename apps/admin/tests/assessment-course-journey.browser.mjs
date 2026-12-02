@@ -182,6 +182,9 @@ async function runAdminJourney(browser, viewport) {
     hasTouch: viewport.width <= 520,
     reducedMotion: "reduce"
   });
+  // The Admin proxy gates protected routes on the staff session cookie;
+  // the mocked /auth/me endpoint supplies the isolated QA identity.
+  await context.addCookies([{ name: "QE_STAFF_SESSION", value: "qa-staff-session", url: baseUrl }]);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
