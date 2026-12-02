@@ -26,12 +26,11 @@ class AssessmentAdminScoringProfileContractTests(unittest.TestCase):
         self.assertIn("next.unanswered_mark = 0", self.source)
 
     def test_bpsc_mandated_configuration_cannot_be_overridden_in_admin_form(self):
-        for field in ("duration_minutes", "marks_per_question",
-                      "negative_marking_fraction", "unanswered_mark"):
+        for field_id in ("duration", "marks", "negative", "unanswered"):
             self.assertRegex(
                 self.source,
-                rf'<input id=\{{\x27[^\x27]+\x27\s*\+\s*index\}}[^>]*disabled=\{{config\.scoring_policy_code === \'BPSC_TRE_4_2026\'}}[^>]*',
-                f"{field} must remain locked for the BPSC policy.",
+                rf'<input id=\{{\'{field_id}-\' \\+ index\}}[^>]*disabled=\{{config\\.scoring_policy_code === \'BPSC_TRE_4_2026\'}}',
+                f"{field_id} must remain locked for the BPSC policy.",
             )
 
     def test_admin_is_told_about_section_structure_skip_semantics_and_human_review(self):
