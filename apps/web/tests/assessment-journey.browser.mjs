@@ -379,7 +379,7 @@ async function runStudentJourney(browser, viewport, options = {}) {
     await saveScreenshot(page, label + "-catalogue");
 
     // Leaderboard is a released-only read journey and must not create an attempt.
-    await page.getByRole("button", { name: /Top 20 leaderboard/i }).click();
+    await page.getByRole("button", { name: /^Leaderboard$/i }).click();
     const leaderboard = page.getByRole("dialog", { name: /BPSC TRE-4.0 Mock Test 01/i });
     await leaderboard.waitFor({ state: "visible" });
     await leaderboard.getByText("Candidate One").waitFor({ state: "visible" });
