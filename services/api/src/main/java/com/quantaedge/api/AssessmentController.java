@@ -906,6 +906,7 @@ public class AssessmentController {
       snapshot.put("explanation",proposed.get("explanation"));
       snapshot.put("explanation_i18n",proposed.getOrDefault("explanation_i18n",Map.of()));
       snapshot.put("question_review_status","PENDING_HUMAN_REVIEW");
+      snapshot.put("answer_review_status","PENDING_HUMAN_REVIEW");
       snapshot.put("review_notes",proposed.getOrDefault("reviewer_notes",""));
       snapshot.put("answer_source",proposed.getOrDefault("answer_source","UNRESOLVED"));
       snapshot.put("answer_confidence",proposed.getOrDefault("confidence","UNRESOLVED"));

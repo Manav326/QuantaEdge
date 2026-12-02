@@ -601,6 +601,11 @@ class AssessmentLifecycleIntegrationTest {
       select question_snapshot->>'question_review_status'
       from assessment_question where assessment_id=? and sequence_no=1
       """,String.class,assessmentId));
+    assertEquals("PENDING_HUMAN_REVIEW",jdbc.queryForObject("""
+      select question_snapshot->>'answer_review_status'
+      from assessment_question where assessment_id=? and sequence_no=1
+      """,String.class,assessmentId),
+      "The answer-key review state must be explicit, not merely inferred from question review.");
 
     Long reviewerId=staffWithEducationPermissions(
         "Assessment CI subject expert","CONTENT_AUTHOR","CONTENT_REVIEW");
