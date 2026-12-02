@@ -573,8 +573,8 @@ async function runAutomaticExpiryJourney(browser) {
       "Pending answers must be retried before the automatic submission request.");
     assert.equal(fixture.state.unhandledApi.length, 0);
     assert.equal(pageErrors.length, 0, "Browser runtime errors: " + pageErrors.join(" | "));
-    await noHorizontalOverflow(page, label);
-    await screenshot(page, label + "-result");
+    await assertNoHorizontalOverflow(page, label);
+    await saveScreenshot(page, label + "-result");
 
     const result = {
       caseId: "BPSC-UI-02",
