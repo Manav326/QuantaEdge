@@ -524,7 +524,7 @@ jobs:
 
   android-assessment-emulator:
     name: Android assessment screen instrumentation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - name: Checkout
