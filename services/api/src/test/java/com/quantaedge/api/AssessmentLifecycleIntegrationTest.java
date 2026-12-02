@@ -110,7 +110,7 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals(fixture.assessmentId(),
         ((Number) resultItems.getFirst().get("assessment_id")).longValue());
     assertEquals("RELEASED", resultItems.getFirst().get("status"));
-    assertEquals(new BigDecimal("1.00"), new BigDecimal(resultItems.getFirst().get("best_score").toString()));
+    assertEquals(0, new BigDecimal(resultItems.getFirst().get("best_score").toString()).compareTo(new BigDecimal("1.00")));
   }
 
   @Test
