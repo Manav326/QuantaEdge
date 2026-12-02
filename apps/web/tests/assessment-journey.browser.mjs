@@ -462,12 +462,13 @@ async function runStudentJourney(browser, viewport, options = {}) {
     assert.equal(fixture.state.unhandledApi.length, 0,
       "Every browser API call needs an explicit fixture: " + JSON.stringify(fixture.state.unhandledApi));
     await page.getByText(/Qualifying language section/i).waitFor({ state: "visible" });
-    const meritScoreText = (await page.locator('[class*="resultScorePrimary"] strong').innerText()).replace(/\\s+/g, " ").trim();
-    assert.match(meritScoreText, /^-40\\s*\\/\\s*120$/,
+    const meritScoreText = (await page.locator('[class*="resultScorePrimary"] strong').innerText())
+      .replaceAll(" ", "").replaceAll("\\n", "").replaceAll("\\t", "");
+    assert.equal(meritScoreText, "-40/120",
       "The 120-mark merit score must exclude the qualifying language section.");
     await page.getByText("-8.33 / 30", { exact: true }).waitFor({ state: "visible" });
     const meritPenaltyText = await page.getByText(/Total merit-section negative marking/i).innerText();
-    assert.match(meritPenaltyText, /40(?:\\.00)?/,
+    assert.ok(meritPenaltyText.includes("40"),
       "Merit penalty must include the 120 scored blanks, not qualifying-section penalties.");
     await page.getByText("1 incorrect · 27 blank · 1 E selected", { exact: true }).waitFor({ state: "visible" });
     await assertNoHorizontalOverflow(page, label + " released result");
