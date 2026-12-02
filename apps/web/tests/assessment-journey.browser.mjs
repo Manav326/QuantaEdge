@@ -1,0 +1,498 @@
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { spawn, spawnSync } from "node:child_process";
+
+const moduleDirectory = process.env.PLAYWRIGHT_MODULE_DIR;
+if (!moduleDirectory) throw new Error("PLAYWRIGHT_MODULE_DIR must point to the temporary Playwright package installed by CI.");
+const { chromium } = await import(pathToFileURL(join(moduleDirectory, "index.mjs")).href);
+const baseUrl = process.env.QUANTAEDGE_ASSESSMENT_E2E_URL || "http://127.0.0.1:3100";
+const artifactDirectory = process.env.QUANTAEDGE_ASSESSMENT_E2E_ARTIFACT_DIR || "artifacts/assessment-browser";
+mkdirSync(artifactDirectory, { recursive: true });
+
+const viewports = [
+  { label: "desktop-1440", width: 1440, height: 1000 },
+  { label: "laptop-1024", width: 1024, height: 900 },
+  { label: "tablet-768", width: 768, height: 1024 },
+  { label: "mobile-520", width: 520, height: 900 },
+  { label: "mobile-390", width: 390, height: 844 },
+  { label: "mobile-320", width: 320, height: 568 }
+];
+const courseId = 101;
+const assessmentId = 501;
+const attemptId = 8001;
+const questionCount = 150;
+
+function startWebServer() {
+  const child = spawn("npm", ["run", "dev", "--", "--hostname", "127.0.0.1", "--port", "3100"], {
+    cwd: process.cwd(),
+    stdio: "inherit",
+    env: { ...process.env, NODE_ENV: "development", NEXT_TELEMETRY_DISABLED: "1", HOSTNAME: "127.0.0.1", PORT: "3100" },
+    windowsHide: true
+  });
+  child.spawnError = null;
+  child.on("error", error => { child.spawnError = error; });
+  return child;
+}
+function stopWebServer(child) {
+  if (!child || child.exitCode !== null) return;
+  if (process.platform === "win32" && child.pid) {
+    spawnSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  } else child.kill("SIGTERM");
+}
+async function waitForServer(child) {
+  const startedAt = Date.now();
+  console.log("[QA-STEP-START] Next.js assessment test server | " + baseUrl);
+  for (let attempt = 0; attempt < 90; attempt += 1) {
+    if (attempt === 0 || (attempt + 1) % 15 === 0) {
+      console.log("[QA-PROGRESS] Next.js server readiness | attempt=" + (attempt + 1) + "/90 | elapsed=" + Math.round((Date.now() - startedAt) / 1000) + "s");
+    }
+    if (child.spawnError) throw new Error("Next.js server could not start: " + child.spawnError.message);
+    if (child.exitCode !== null) throw new Error("Next.js server exited with code " + child.exitCode + ".");
+    try {
+      const response = await fetch(baseUrl + "/student/tests?courseId=" + courseId);
+      if (response.ok) {
+        console.log("[QA-STEP-END] Next.js server ready | HTTP " + response.status + " | elapsed=" + Math.round((Date.now() - startedAt) / 1000) + "s");
+        return;
+      }
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  throw new Error("Next.js assessment test server did not become ready within 90 seconds.");
+}
+function responseJson(route, value, status = 200) {
+  return route.fulfill({
+    status,
+    contentType: "application/json",
+    headers: { "cache-control": "no-store" },
+    body: JSON.stringify(value)
+  });
+}
+function buildQuestions(savedAnswers, released) {
+  return Array.from({ length: questionCount }, (_, index) => {
+    const number = index + 1;
+    const id = 10000 + number;
+    const sectionCode = number <= 30 ? "LANGUAGE_QUALIFYING" : number <= 70 ? "GENERAL_STUDIES" : "COMPUTER_SCIENCE";
+    const answer = savedAnswers.get(id) || "";
+    const isNotAttempted = released && answer === "E";
+    const isCorrect = released && answer === "A" && number === 2;
+    const isIncorrect = released && answer === "B" && number === 4;
+    const isBlank = released && !answer;
+    return {
+      attemptQuestionId: id, answerId: 20000 + number, question_type: "MCQ",
+      prompt: "QA assessment question " + number + ": choose the option that matches this scenario.",
+      options: [
+        { key: "A", label: "Option A for question " + number },
+        { key: "B", label: "Option B for question " + number },
+        { key: "C", label: "Option C for question " + number },
+        { key: "D", label: "Option D for question " + number },
+        { key: "E", label: "Not Attempted (E)", notAttempted: true }
+      ],
+      answer, answerStatus: released ? "GRADED" : "PENDING", maxMarks: 1,
+      section_code: sectionCode,
+      section_result_policy: sectionCode === "LANGUAGE_QUALIFYING" ? "QUALIFYING_ONLY" : "SCORED",
+      topic: sectionCode, topic_tags: [sectionCode],
+      isNotAttempted, isBlank,
+      isCorrect: released ? (isCorrect ? true : isIncorrect ? false : null) : null,
+      awardedMarks: released ? (isCorrect ? 1 : isNotAttempted ? 0 : isIncorrect || isBlank ? -0.333333333333 : 0) : null,
+      penaltyMarks: released ? (isIncorrect || isBlank ? 0.333333333333 : 0) : null,
+      correctAnswer: released ? { kind: "OPTION", value: "A" } : null,
+      explanation: released ? "QA explanation for question " + number + "." : undefined
+    };
+  });
+}
+function createFixture(failFirstSave = false) {
+  const state = {
+    attempt: null, savedAnswers: new Map(), saveAttempts: new Map(), saveRequests: [],
+    submissionCount: 0, startCount: 0, failFirstSave, firstSaveFailureUsed: false,
+    unhandledApi: [], apiRequests: [], lastSubmitPayload: null
+  };
+  const testCard = () => ({
+    assessment_id: assessmentId, test_id: "BPSC-TRE-4-MOCK-01",
+    title: "BPSC TRE-4.0 Mock Test 01",
+    description: "Full-length 150-question BPSC TRE-4.0 mock assessment.",
+    duration_minutes: 150, max_attempts: 1,
+    attempts_used: state.attempt && state.attempt.status === "RELEASED" ? 1 : 0,
+    question_count: questionCount, max_score: 120, assessment_type: "COMPETITIVE",
+    scoring_policy_code: "BPSC_TRE_4_2026", is_generated: false,
+    in_progress_attempt_id: state.attempt && state.attempt.status === "IN_PROGRESS" ? attemptId : null,
+    latest_result_attempt_id: state.attempt && state.attempt.status === "RELEASED" ? attemptId : null
+  });
+  const buildAttempt = () => {
+    const released = Boolean(state.attempt && state.attempt.status === "RELEASED");
+    const submittedAt = released ? state.attempt.submitted_at : null;
+    return {
+      attempt_id: attemptId, assessment_id: assessmentId, test_id: "BPSC-TRE-4-MOCK-01",
+      course_id: courseId, attempt_number: 1, status: released ? "RELEASED" : "IN_PROGRESS",
+      started_at: state.attempt.started_at,
+      deadline_at: state.attempt.deadline_at,
+      submitted_at: submittedAt, released_at: submittedAt,
+      assessment_title: "BPSC TRE-4.0 Mock Test 01", subject_name: "BPSC TRE",
+      questions: buildQuestions(state.savedAnswers, released), resultReleased: released,
+      final_score: "-48.33", auto_score: "-48.33", penalty_score: "48.33",
+      negative_marking_fraction: "0.333333333333", max_score: 150,
+      scoring_policy_code: "BPSC_TRE_4_2026", scoring_policy_version: 1,
+      merit_score: "-40.00", merit_max_score: 120,
+      language_qualifying_score: "-8.33", language_qualifying_max_score: 30,
+      language_minimum_score: 9, language_minimum_percent: 30, language_qualifies: false,
+      category_minimums: [
+        { category_code: "UR", label: "Unreserved", minimum_percent: 40, minimum_marks: 48, denominator_marks: 120 },
+        { category_code: "SC", label: "Scheduled Caste", minimum_percent: 32, minimum_marks: 38.4, denominator_marks: 120 }
+      ],
+      category_minimums_basis_note: "Reference thresholds only. Candidate category and domicile are not inferred.",
+      result_policy_note: "Language is qualifying only; merit is based on General Studies and Computer Science.",
+      section_results: [
+        { section_code: "GENERAL_STUDIES", section_name: "General Studies", result_policy: "SCORED", question_count: 40, correct_count: 0, incorrect_count: 0, unanswered_count: 40, blank_count: 40, not_attempted_count: 0, max_score: 40, earned_marks: 0, penalty_marks: 13.3333333333, net_score: -13.3333333333 },
+        { section_code: "COMPUTER_SCIENCE", section_name: "Computer Science", result_policy: "SCORED", question_count: 80, correct_count: 0, incorrect_count: 0, unanswered_count: 80, blank_count: 80, not_attempted_count: 0, max_score: 80, earned_marks: 0, penalty_marks: 26.6666666667, net_score: -26.6666666667 }
+      ],
+      qualifying_sections: [
+        { section_code: "LANGUAGE_QUALIFYING", section_name: "Language", result_policy: "QUALIFYING_ONLY", question_count: 30, correct_count: 1, incorrect_count: 1, unanswered_count: 28, blank_count: 28, not_attempted_count: 1, max_score: 30, earned_marks: 1, penalty_marks: 9.3333333333, net_score: -8.3333333333 }
+      ]
+    };
+  };
+  const resultHistory = () => state.attempt && state.attempt.status === "RELEASED" ? [{
+    attempt_id: attemptId, assessment_id: assessmentId, test_id: "BPSC-TRE-4-MOCK-01",
+    attempt_number: 1, status: "RELEASED", submitted_at: state.attempt.submitted_at,
+    released_at: state.attempt.released_at, final_score: "-48.33", max_score: 150,
+    best_score: "-48.33", attempt_count: 1,
+    attempts: [{
+      attempt_id: attemptId, attempt_number: 1, status: "RELEASED",
+      submitted_at: state.attempt.submitted_at, released_at: state.attempt.released_at,
+      final_score: "-48.33", max_score: 150, scoring_policy_code: "BPSC_TRE_4_2026"
+    }],
+    assessment_title: "BPSC TRE-4.0 Mock Test 01", assessment_type: "COMPETITIVE",
+    subject_name: "BPSC TRE", question_count: questionCount
+  }] : [];
+
+  async function install(page) {
+    await page.route("**/api/v1/**", async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const method = request.method().toUpperCase();
+      state.apiRequests.push({ method, path });
+
+      if (method === "GET" && path === "/api/v1/auth/me")
+        return responseJson(route, { role: "STUDENT", workspace: "STUDENT", studentId: 77001, permissions: [] });
+      if (method === "POST" && path === "/api/v1/auth/refresh")
+        return responseJson(route, { refreshed: true });
+      if (method === "GET" && path === "/api/v1/account/me/profile")
+        return responseJson(route, { preferredLocale: "english" });
+      if (method === "GET" && path === "/api/v1/students/me/profile")
+        return responseJson(route, { display_name: "BPSC QA Candidate", learningLanguage: "en" });
+      if (method === "GET" && path === "/api/v1/students/me/programs") {
+        return responseJson(route, [{
+          id: courseId, course_id: courseId, code: "BPSC_TRE_QA", course_key: "BPSC_TRE_QA",
+          display_name: "BPSC TRE Computer Science Test Series",
+          course_type_code: "ASSESSMENT", delivery_mode: "ASSESSMENT_ONLY",
+          is_enrolled: true, enrolled: true, has_access: true, subjects: []
+        }]);
+      }
+      if (method === "GET" && path === "/api/v1/recommendations/next")
+        return responseJson(route, { kind: "NONE" });
+      if (method === "GET" && path === "/api/v1/learning/assessments")
+        return responseJson(route, { items: [testCard()], total: 1 });
+      if (method === "GET" && path === "/api/v1/learning/assessment-results") {
+        const items = resultHistory();
+        return responseJson(route, { items, total: items.length });
+      }
+      if (method === "GET" && path === "/api/v1/students/me/certificates/assessment-eligibility")
+        return responseJson(route, { items: [] });
+      if (method === "GET" && path === "/api/v1/learning/assessments/" + assessmentId + "/leaderboard") {
+        return responseJson(route, {
+          assessment_id: assessmentId, assessment_title: "BPSC TRE-4.0 Mock Test 01",
+          max_score: 120, participant_count: 3,
+          items: [
+            { rank: 1, display_name: "Candidate One", student_name: "Candidate One", final_score: 96, score: 96, time_taken_seconds: 5100 },
+            { rank: 2, display_name: "Candidate Two", student_name: "Candidate Two", final_score: 91, score: 91, time_taken_seconds: 5400 },
+            { rank: 3, display_name: "QA Candidate", student_name: "QA Candidate", final_score: 82, score: 82, time_taken_seconds: 5700 }
+          ],
+          current_student: { rank: 3, display_name: "QA Candidate", student_name: "QA Candidate", final_score: 82, score: 82, time_taken_seconds: 5700 },
+          ranking_criteria: ["MERIT_SCORE", "SUBMISSION_TIME"]
+        });
+      }
+      if (method === "POST" && path === "/api/v1/learning/assessments/" + assessmentId + "/attempts") {
+        if (state.attempt && state.attempt.status === "RELEASED")
+          return responseJson(route, { message: "You have used all allowed attempts." }, 409);
+        if (!state.attempt) {
+          state.startCount += 1;
+          state.attempt = {
+            status: "IN_PROGRESS",
+            started_at: new Date().toISOString(),
+            deadline_at: new Date(Date.now() + 150 * 60 * 1000).toISOString()
+          };
+        }
+        return responseJson(route, buildAttempt(), 201);
+      }
+      const answerMatch = path.match(/^\/api\/v1\/learning\/assessment-attempts\/(\d+)\/answers$/);
+      if (method === "PUT" && answerMatch && Number(answerMatch[1]) === attemptId) {
+        const body = request.postDataJSON();
+        const entries = Array.isArray(body && body.answers) ? body.answers : [];
+        state.saveRequests.push(entries.map(item => ({ ...item })));
+        for (const item of entries) {
+          const questionId = Number(item.attemptQuestionId);
+          state.saveAttempts.set(questionId, (state.saveAttempts.get(questionId) || 0) + 1);
+        }
+        const firstQuestionId = Number(entries[0] && entries[0].attemptQuestionId);
+        if (state.failFirstSave && !state.firstSaveFailureUsed && firstQuestionId === 10001) {
+          state.firstSaveFailureUsed = true;
+          return responseJson(route, { message: "Temporary QA network failure. Retry this save." }, 503);
+        }
+        for (const item of entries) {
+          const questionId = Number(item.attemptQuestionId);
+          if (questionId >= 10001 && questionId <= 10000 + questionCount)
+            state.savedAnswers.set(questionId, String(item.answer == null ? "" : item.answer));
+        }
+        return responseJson(route, { saved: true, saved_count: entries.length, attempt_id: attemptId });
+      }
+      if (method === "POST" && path === "/api/v1/learning/assessment-attempts/" + attemptId + "/submit") {
+        state.lastSubmitPayload = request.postDataJSON ? request.postDataJSON() : {};
+        state.submissionCount += 1;
+        state.attempt.status = "RELEASED";
+        state.attempt.submitted_at = new Date().toISOString();
+        state.attempt.released_at = state.attempt.submitted_at;
+        return responseJson(route, buildAttempt());
+      }
+      if (method === "GET" && path === "/api/v1/learning/assessment-attempts/" + attemptId) {
+        if (!state.attempt) return responseJson(route, { message: "Attempt not found." }, 404);
+        return responseJson(route, buildAttempt());
+      }
+      if (method === "GET" && path === "/api/v1/learning/assessment-attempts/" + attemptId + "/incorrect-practice")
+        return responseJson(route, { items: [] });
+
+      state.unhandledApi.push({ method, path });
+      console.error("[QA-UNHANDLED-API] " + method + " " + path);
+      return responseJson(route, { message: "Unhandled isolated assessment API request: " + method + " " + path }, 501);
+    });
+  }
+  return { state, install };
+}
+async function waitUntil(predicate, label, timeoutMs = 15000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (predicate()) return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error("Timed out waiting for " + label + ".");
+}
+async function assertNoHorizontalOverflow(page, label) {
+  const data = await page.evaluate(() => ({
+    viewportWidth: window.innerWidth,
+    documentWidth: document.documentElement.scrollWidth,
+    bodyWidth: document.body.scrollWidth,
+    overflow: document.documentElement.scrollWidth > window.innerWidth + 1 ||
+      document.body.scrollWidth > window.innerWidth + 1
+  }));
+  assert.equal(data.overflow, false, label + " has horizontal overflow: " + JSON.stringify(data));
+}
+async function saveScreenshot(page, label) {
+  await page.screenshot({ path: join(artifactDirectory, label + ".png"), fullPage: true, animations: "disabled" });
+}
+async function runStudentJourney(browser, viewport, options = {}) {
+  const failFirstSave = Boolean(options.failFirstSave);
+  const theme = options.theme || "light";
+  const label = viewport.label + "-" + theme;
+  const startedAt = Date.now();
+  const fixture = createFixture(failFirstSave);
+  const context = await browser.newContext({
+    viewport: { width: viewport.width, height: viewport.height },
+    deviceScaleFactor: 1,
+    isMobile: viewport.width <= 520,
+    hasTouch: viewport.width <= 520,
+    colorScheme: theme,
+    reducedMotion: "reduce"
+  });
+  await context.addInitScript(values => {
+    localStorage.setItem("qe-locale", values.locale);
+    localStorage.setItem("qe-learning-language", values.learningLanguage);
+    localStorage.setItem("qe.appearance-mode.v1", values.appearance);
+  }, { locale: "english", learningLanguage: "en", appearance: theme });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  await fixture.install(page);
+
+  try {
+    console.log("[QA-CASE-START] BPSC-UI-01 | full student exam journey | viewport=" + label);
+    await page.goto(baseUrl + "/student/tests?courseId=" + courseId, { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "Tests available to you" }).waitFor({ state: "visible", timeout: 30000 });
+    await page.getByRole("article").filter({ hasText: "BPSC TRE-4.0 Mock Test 01" }).waitFor({ state: "visible" });
+    await assertNoHorizontalOverflow(page, label + " catalogue");
+    await saveScreenshot(page, label + "-catalogue");
+
+    // Leaderboard is a released-only read journey and must not create an attempt.
+    await page.getByRole("button", { name: /Top 20 leaderboard/i }).click();
+    const leaderboard = page.getByRole("dialog", { name: /BPSC TRE-4.0 Mock Test 01/i });
+    await leaderboard.waitFor({ state: "visible" });
+    await leaderboard.getByText("Candidate One").waitFor({ state: "visible" });
+    assert.equal(fixture.state.startCount, 0, "Opening leaderboard must not create an attempt.");
+    await page.getByRole("button", { name: /Close leaderboard/i }).click();
+
+    // Pre-start instructions are visible before the user confirms and the timer starts.
+    await page.getByRole("button", { name: "Start test", exact: true }).click();
+    const instructions = page.getByRole("dialog", { name: "Before you begin" });
+    await instructions.waitFor({ state: "visible" });
+    await instructions.getByText(/150 questions in 150 minutes/i).waitFor({ state: "visible" });
+    await instructions.getByText(/E \(Not Attempted\)/i).waitFor({ state: "visible" });
+    assert.equal(fixture.state.startCount, 0, "Attempt must not start before explicit confirmation.");
+    await instructions.getByRole("button", { name: "Start test", exact: true }).click();
+    await page.getByText(/Question 1 of 150/i).waitFor({ state: "visible" });
+    assert.equal(fixture.state.startCount, 1, "Explicit confirmation must create exactly one attempt.");
+    await assertNoHorizontalOverflow(page, label + " active attempt");
+    await saveScreenshot(page, label + "-attempt-q1");
+
+    // The first save fails once. The selected answer stays on screen; changing it
+    // triggers a retry, and the final E selection is confirmed in the server fixture.
+    await page.locator('input[type="radio"][value="E"]').check();
+    if (failFirstSave) {
+      await waitUntil(() => fixture.state.firstSaveFailureUsed, "first simulated answer-save failure");
+      await page.getByRole("alert").filter({ hasText: /Temporary QA network failure/i }).waitFor({ state: "visible" });
+      assert.equal(fixture.state.savedAnswers.has(10001), false, "A failed write must not be reported as persisted.");
+      await page.locator('input[type="radio"][value="A"]').check();
+      await waitUntil(() => fixture.state.savedAnswers.get(10001) === "A", "answer-save retry");
+      await page.locator('input[type="radio"][value="E"]').check();
+    }
+    await waitUntil(() => fixture.state.savedAnswers.get(10001) === "E", "E answer persistence");
+
+    await page.getByRole("button", { name: /Next question/i }).click();
+    await page.getByText(/Question 2 of 150/i).waitFor({ state: "visible" });
+    await page.locator('input[type="radio"][value="A"]').check();
+    await waitUntil(() => fixture.state.savedAnswers.get(10002) === "A", "correct answer persistence");
+
+    // Keep question 3 genuinely empty and question 4 incorrectly answered.
+    await page.getByRole("button", { name: /Next question/i }).click();
+    await page.getByText(/Question 3 of 150/i).waitFor({ state: "visible" });
+    assert.equal(fixture.state.savedAnswers.has(10003), false, "Empty response must remain distinct from E.");
+    await page.getByRole("button", { name: /Next question/i }).click();
+    await page.getByText(/Question 4 of 150/i).waitFor({ state: "visible" });
+    await page.locator('input[type="radio"][value="B"]').check();
+    await waitUntil(() => fixture.state.savedAnswers.get(10004) === "B", "incorrect answer persistence");
+
+    // Exit through the learner's own back action and resume the exact same attempt.
+    await page.getByRole("button", { name: /Tests & Results/i }).click();
+    await page.getByRole("button", { name: "Resume test", exact: true }).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Resume test", exact: true }).click();
+    await page.getByText(/Question 1 of 150/i).waitFor({ state: "visible" });
+    assert.equal(fixture.state.startCount, 1, "Resume must not create a second attempt.");
+    assert.equal(fixture.state.savedAnswers.get(10001), "E");
+    assert.equal(fixture.state.savedAnswers.get(10002), "A");
+    assert.equal(fixture.state.savedAnswers.get(10004), "B");
+
+    // A 150-question navigator remains available but collapses on narrow touch screens.
+    if (viewport.width <= 820) {
+      const toggle = page.getByRole("button", { name: "Jump to question", exact: true });
+      await toggle.waitFor({ state: "visible" });
+      await page.getByRole("button", { name: "Question 150", exact: true }).waitFor({ state: "hidden" });
+      await toggle.click();
+      await page.getByRole("button", { name: "Question 150", exact: true }).waitFor({ state: "visible" });
+      await page.getByRole("button", { name: "Question 150", exact: true }).click();
+    } else {
+      await page.getByRole("button", { name: "Question 150", exact: true }).click();
+    }
+    await page.getByText(/Question 150 of 150/i).waitFor({ state: "visible" });
+    await assertNoHorizontalOverflow(page, label + " question 150");
+    await saveScreenshot(page, label + "-attempt-q150");
+
+    await page.getByRole("button", { name: /Review.*submit/i }).click();
+    await page.getByText(/Submit this test/i).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Submit test", exact: true }).click();
+    await page.getByText(/Merit score/i).first().waitFor({ state: "visible", timeout: 20000 });
+    assert.equal(fixture.state.submissionCount, 1, "A user submission must be recorded once.");
+    assert.equal(fixture.state.savedAnswers.get(10001), "E");
+    assert.equal(fixture.state.savedAnswers.get(10002), "A");
+    assert.equal(fixture.state.savedAnswers.get(10004), "B");
+    assert.equal(fixture.state.savedAnswers.has(10003), false);
+    assert.equal(fixture.state.unhandledApi.length, 0,
+      "Every browser API call needs an explicit fixture: " + JSON.stringify(fixture.state.unhandledApi));
+    await page.getByText(/Language qualifying score/i).waitFor({ state: "visible" });
+    await assertNoHorizontalOverflow(page, label + " released result");
+    await saveScreenshot(page, label + "-released-result-q150");
+
+    // Reopen the released result from history and check that the three outcomes are
+    // distinguishable in customer-facing review, not merely in a source-code assertion.
+    await page.getByRole("button", { name: /Back to results/i }).click();
+    await page.getByRole("button", { name: /Open first attempt/i }).waitFor({ state: "visible", timeout: 20000 });
+    await page.getByRole("button", { name: /Open first attempt/i }).click();
+    await page.getByText(/E selected.*zero marks.*no penalty/i).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: /Next/i }).last().click();
+    await page.getByText(/Correct/i).first().waitFor({ state: "visible" });
+    await page.getByRole("button", { name: /Next/i }).last().click();
+    await page.getByText(/Blank.*one-third penalty/i).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: /Next/i }).last().click();
+    await page.getByText(/Incorrect/i).first().waitFor({ state: "visible" });
+    await saveScreenshot(page, label + "-review-q4");
+
+    await page.getByRole("button", { name: /Back to results/i }).click();
+    await page.getByRole("button", { name: /Top 20 leaderboard/i }).waitFor({ state: "visible", timeout: 20000 });
+    assert.equal(fixture.state.startCount, 1);
+    assert.equal(fixture.state.submissionCount, 1);
+    assert.equal(pageErrors.length, 0, "Browser runtime errors: " + pageErrors.join(" | "));
+
+    const result = {
+      caseId: "BPSC-UI-01", viewport: label, status: "PASS",
+      elapsedMs: Date.now() - startedAt, width: viewport.width, height: viewport.height,
+      failFirstSave, startCount: fixture.state.startCount, submissionCount: fixture.state.submissionCount,
+      saveRequests: fixture.state.saveRequests.length, savedResponseCount: fixture.state.savedAnswers.size,
+      apiRequestCount: fixture.state.apiRequests.length
+    };
+    console.log("[QA-CASE-PASS] BPSC-UI-01 | " + label + " | " + result.elapsedMs + "ms | " + result.apiRequestCount + " API calls | screenshots retained");
+    return result;
+  } catch (error) {
+    await page.screenshot({ path: join(artifactDirectory, label + "-failure.png"), fullPage: true }).catch(() => {});
+    console.error("[QA-CASE-FAIL] BPSC-UI-01 | " + label + " | " + (error instanceof Error ? error.stack : String(error)));
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+const server = startWebServer();
+let browser;
+const results = [];
+const failures = [];
+try {
+  await waitForServer(server);
+  browser = await chromium.launch({ headless: true });
+  for (const viewport of viewports) {
+    try {
+      results.push(await runStudentJourney(browser, viewport, {
+        failFirstSave: viewport.width === 1440,
+        theme: "light"
+      }));
+    } catch (error) {
+      failures.push({ viewport: viewport.label, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  try {
+    results.push(await runStudentJourney(browser, { label: "mobile-390-dark", width: 390, height: 844 }, {
+      failFirstSave: false, theme: "dark"
+    }));
+  } catch (error) {
+    failures.push({ viewport: "mobile-390-dark", error: error instanceof Error ? error.message : String(error) });
+  }
+} finally {
+  if (browser) await browser.close();
+  stopWebServer(server);
+}
+
+const summary = {
+  suite: "QuantaEdge student assessment browser acceptance",
+  createdAt: new Date().toISOString(),
+  baseUrl,
+  testedViewports: results.length + failures.length,
+  passed: results.length,
+  failed: failures.length,
+  results,
+  failures
+};
+writeFileSync(join(artifactDirectory, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
+writeFileSync(join(artifactDirectory, "summary.txt"), [
+  summary.suite, "Base URL: " + baseUrl,
+  "Viewports: " + summary.testedViewports,
+  "Passed: " + summary.passed, "Failed: " + summary.failed,
+  ...results.map(item => "PASS " + item.viewport + " " + item.elapsedMs + "ms"),
+  ...failures.map(item => "FAIL " + item.viewport + ": " + item.error)
+].join("\n") + "\n");
+
+if (failures.length) throw new Error(failures.length + " assessment browser acceptance viewport(s) failed. See " + join(artifactDirectory, "summary.json") + ".");
+console.log("[QA-SUITE-PASS] QuantaEdge student assessment browser acceptance | " + results.length + "/" + results.length + " viewports.");
