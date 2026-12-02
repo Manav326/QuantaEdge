@@ -47,6 +47,9 @@ class AssessmentStudentExperienceContractTests(unittest.TestCase):
         self.assertIn('language = language,', android)
         self.assertIn('if (language == "en") "Not Attempted (E)" else "प्रयास नहीं किया (E)"', widgets)
         self.assertIn('val bpscTreResult = attempt.textAny("scoring_policy_code") == "BPSC_TRE_4_2026"', android)
+        self.assertIn('t("Merit score: ", "मेरिट अंक: ")', android)
+        self.assertIn('attempt.textAny("merit_score")', android)
+        self.assertIn('attempt.textAny("merit_max_score")', android)
         for field in ("language_qualifying_score", "language_qualifying_max_score",
                       "language_minimum_score", "language_qualifies", "section_results",
                       "qualifying_sections", "category_minimums", "category_minimums_basis_note"):
