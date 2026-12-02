@@ -2639,8 +2639,8 @@ public class AssessmentController {
     List<Map<String, Object>> rows = jdbc.queryForList("""
       select att.id,att.status,att.deadline_at,att.student_id,att.offline_mode,
              att.offline_sync_expires_at,att.offline_package_token_hash,
-             coalesce(aq.question_snapshot->>'answer_key_status',
-                      aq.question_snapshot->>'answer_key_value')='DELETED' as is_deleted_question
+             (coalesce(aq.question_snapshot->>'answer_key_status','')='DELETED'
+               or coalesce(aq.question_snapshot->>'answer_key_value','')='DELETED') as is_deleted_question
       from student_assessment_attempt att join student_assessment_attempt_question aq on aq.attempt_id=att.id
       where att.id=? and att.institution_id=? and aq.id=? for update of att
       """, attemptId,institutionId,attemptQuestionId);
@@ -2716,8 +2716,8 @@ public class AssessmentController {
       long questionId = longValue(entry.get("attemptQuestionId"), "Attempt question ID");
       if (!seen.add(questionId)) throw badRequest("A question appears more than once in the save request.");
       List<Map<String,Object>> ownedRows = jdbc.queryForList("""
-        select coalesce(question_snapshot->>'answer_key_status',
-                        question_snapshot->>'answer_key_value')='DELETED' as is_deleted_question
+        select (coalesce(question_snapshot->>'answer_key_status','')='DELETED'
+                 or coalesce(question_snapshot->>'answer_key_value','')='DELETED') as is_deleted_question
         from student_assessment_attempt_question
         where id=? and attempt_id=?
         """, questionId, attemptId);
@@ -2907,8 +2907,8 @@ public class AssessmentController {
         max_score=greatest(0,max_score-coalesce((
           select sum(aq.max_marks) from student_assessment_attempt_question aq
           where aq.attempt_id=student_assessment_attempt.id
-            and coalesce(aq.question_snapshot->>'answer_key_status',
-                         aq.question_snapshot->>'answer_key_value')='DELETED'
+            and (coalesce(aq.question_snapshot->>'answer_key_status','')='DELETED'
+                 or coalesce(aq.question_snapshot->>'answer_key_value','')='DELETED')
         ),0)),
         graded_at=case when ?='RELEASED' then now() else null end,
         released_at=case when ?='RELEASED' then now() else null end,updated_at=now()
@@ -3186,10 +3186,14 @@ public class AssessmentController {
       where aq.attempt_id=? order by aq.sequence_no
       """, attemptId);
     List<Map<String, Object>> questions = new ArrayList<>();
+    BigDecimal deletedQuestionMarks = BigDecimal.ZERO;
     Map<String,Map<String,Object>> sectionSummary=new LinkedHashMap<>();
     for (Map<String, Object> row : rows) {
       Map<String, Object> snapshot = parseObject(String.valueOf(row.get("question_snapshot")));
       boolean deletedQuestion = isDeletedQuestion(snapshot);
+      if (deletedQuestion && row.get("max_marks") != null) {
+        deletedQuestionMarks = deletedQuestionMarks.add(new BigDecimal(String.valueOf(row.get("max_marks"))));
+      }
       Map<String, Object> item = publicSnapshot(snapshot,displayLanguage);
       if (deletedQuestion) {
         // Keep the source question and its options visible, but never surface a stale response.
@@ -3209,7 +3213,7 @@ public class AssessmentController {
       item.put("answer", submittedResponse);
       item.put("isNotAttempted",scoringPolicy.isExplicitNotAttempted(submittedResponse));
       item.put("isBlank",isEmptyAnswer(submittedResponse));
-      item.put("answerStatus", row.get("answer_status"));
+      item.put("answerStatus", deletedQuestion ? "DELETED" : row.get("answer_status"));
       // Explanations are also grading feedback: do not expose them in active or awaiting-review attempts.
       if (resultReleased || staffView) {
         Object explanation=localizedValue(snapshot.get("explanation_i18n"),displayLanguage,snapshot.get("explanation"));
@@ -3295,6 +3299,10 @@ public class AssessmentController {
           section.put("incorrect_count",((Number)section.get("incorrect_count")).intValue()+1);
         }
       }
+    }
+    if (deletedQuestionMarks.signum() > 0 && attempt.get("max_score") != null) {
+      BigDecimal storedMaxScore = new BigDecimal(String.valueOf(attempt.get("max_score")));
+      attempt.put("max_score", storedMaxScore.subtract(deletedQuestionMarks).max(BigDecimal.ZERO));
     }
     attempt.put("questions", questions);
     if(resultReleased || staffView) {
