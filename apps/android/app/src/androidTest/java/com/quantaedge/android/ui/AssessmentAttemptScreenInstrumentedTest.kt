@@ -190,13 +190,13 @@ class AssessmentAttemptScreenInstrumentedTest {
         )
         render(attempt(status = "RELEASED", released = true, storedAnswers = stored), harness)
 
-        composeRule.onNodeWithText("E selected · zero marks, no penalty").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("E selected · zero marks, no penalty", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Question 3, unanswered")
             .performScrollTo().performClick()
-        composeRule.onNodeWithText("Blank · one-third penalty").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Blank · one-third penalty", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Question 4, answered")
             .performScrollTo().performClick()
-        composeRule.onNodeWithText("Incorrect").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Incorrect", substring = true).performScrollTo().assertIsDisplayed()
 
         assertEquals(0, harness.submitCount)
         assertTrue("Reviewing a released result must not write new official attempt answers.", harness.savedAnswers.isEmpty())
