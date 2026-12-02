@@ -2518,6 +2518,9 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
         runTask {
             val assessmentId = item.longAny("assessment_id", "assessmentId", "id")
             if (assessmentId <= 0L) throw IOException("इस टेस्ट की पहचान नहीं मिली।")
+            val attemptCourseId = item.longAny("course_id", "courseId", "program_id")
+                .takeIf { it > 0L } ?: currentCourseId
+            if (attemptCourseId < 1L) throw IOException("टेस्ट शुरू करने से पहले एक enrolled course चुनें।")
             val localRecord = withContext(Dispatchers.IO) {
                 val localId = item.optLongAny("in_progress_attempt_id", "attempt_id")
                 if (item.optBoolean("offline_local") && localId > 0L) offlineAssessmentStore.loadRecord(localId)
@@ -2526,11 +2529,14 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
             if (localRecord != null) {
                 val localAttempt = localRecord.optJSONObject("attempt") ?: JSONObject()
                 val localAttemptId = localAttempt.longAny("attempt_id", "attemptId", "id")
+                val localCourseId = localAttempt.longAny("course_id", "courseId", "program_id")
+                    .takeIf { it > 0L } ?: attemptCourseId
                 val localState = localRecord.textAny("state")
                 val serverAttempt = if (localAttemptId > 0L &&
                     localState in setOf("QUEUED", "SYNC_ERROR", "SYNCED")) {
                     try {
-                        ApiClient.getObject("/api/v1/learning/assessment-attempts/" + localAttemptId)
+                        ApiClient.getObject("/api/v1/learning/assessment-attempts/" + localAttemptId +
+                            "?courseId=" + localCourseId)
                     } catch (_: Exception) {
                         null
                     }
@@ -2553,8 +2559,6 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                 route = AppRoute.ASSESSMENT_ATTEMPT
                 return@runTask
             }
-            val attemptCourseId = item.longAny("course_id", "courseId", "program_id").takeIf { it > 0L } ?: currentCourseId
-            if (attemptCourseId < 1L) throw IOException("टेस्ट शुरू करने से पहले एक enrolled course चुनें।")
             assessmentAttempt = ApiClient.postObject(
                 "/api/v1/learning/assessments/" + assessmentId + "/attempts?courseId=" + attemptCourseId +
                     "&language=" + learningContentLanguage
@@ -2564,7 +2568,8 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
             if (assessmentAttempt.optBoolean("offlineMode")) {
                 if (assessmentAttempt.textAny("offlinePackageToken").isBlank()) {
                     val refreshed = ApiClient.postObject(
-                        "/api/v1/learning/assessment-attempts/" + attemptId + "/offline-package-token"
+                        "/api/v1/learning/assessment-attempts/" + attemptId +
+                            "/offline-package-token?courseId=" + attemptCourseId
                     )
                     val token = refreshed.textAny("offlinePackageToken")
                     if (token.isBlank()) throw IOException("सुरक्षित offline package token server से नहीं मिला।")
@@ -3575,8 +3580,12 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                 onSaved()
                 return@runTask
             }
+            val attemptCourseId = assessmentAttempt.longAny("course_id", "courseId", "program_id")
+                .takeIf { it > 0L } ?: currentCourseId
+            if (attemptCourseId < 1L) throw IOException("इस test का enrolled course नहीं मिला।")
             ApiClient.putObject(
-                "/api/v1/learning/assessment-attempts/" + attemptId + "/answers/" + questionId,
+                "/api/v1/learning/assessment-attempts/" + attemptId + "/answers/" + questionId +
+                    "?courseId=" + attemptCourseId,
                 JSONObject().put("answer", answer)
             )
             feedbacks[questionId.toString()] = "उत्तर सर्वर पर सुरक्षित है।"
@@ -3587,13 +3596,17 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
     fun submitAssessment() {
         runTask {
             val id = assessmentAttempt.longAny("attempt_id", "attemptId", "id")
+            val attemptCourseId = assessmentAttempt.longAny("course_id", "courseId", "program_id")
+                .takeIf { it > 0L } ?: currentCourseId
+            if (attemptCourseId < 1L) throw IOException("इस test का enrolled course नहीं मिला।")
             if (assessmentAttempt.optBoolean("offlinePendingSync")) {
                 val localRecord = withContext(Dispatchers.IO) { offlineAssessmentStore.recordForAttempt(id) }
                 val state = localRecord?.optString("state")
                 val catalog = localRecord?.optJSONObject("catalogueItem") ?: JSONObject()
                 if (state == "SYNC_ERROR") {
                     val refreshed = ApiClient.postObject(
-                        "/api/v1/learning/assessment-attempts/" + id + "/offline-package-token"
+                        "/api/v1/learning/assessment-attempts/" + id +
+                            "/offline-package-token?courseId=" + attemptCourseId
                     )
                     val token = refreshed.textAny("offlinePackageToken")
                     if (token.isBlank()) throw IOException("Server ने protected offline token refresh नहीं किया।")
@@ -3621,8 +3634,24 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                 status = "उत्तर इस device पर encrypted सुरक्षित हैं। Internet उपलब्ध होने पर server पर sync होंगे; अभी कोई स्थानीय score नहीं दिखाया जाएगा।"
                 return@runTask
             }
+            val pendingAnswers = JSONArray()
+            answers.forEach { (rawQuestionId, answer) ->
+                val questionId = rawQuestionId.toLongOrNull()
+                    ?: throw IOException("एक उत्तर की प्रश्न- पहचान अमान्य है।")
+                pendingAnswers.put(JSONObject()
+                    .put("attemptQuestionId", questionId)
+                    .put("answer", answer))
+            }
+            if (pendingAnswers.length() > 0) {
+                // Save every in-session edit, including the final question, in one transaction
+                // before the server locks and grades the attempt.
+                ApiClient.putObject(
+                    "/api/v1/learning/assessment-attempts/" + id + "/answers?courseId=" + attemptCourseId,
+                    JSONObject().put("answers", pendingAnswers)
+                )
+            }
             assessmentAttempt = ApiClient.postObject(
-                "/api/v1/learning/assessment-attempts/" + id + "/submit"
+                "/api/v1/learning/assessment-attempts/" + id + "/submit?courseId=" + attemptCourseId
             )
             route = AppRoute.ASSESSMENT_ATTEMPT
             if (assessmentAttempt.optBoolean("resultReleased")) {
