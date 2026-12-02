@@ -50,7 +50,7 @@ class AssessmentStudentExperienceContractTests(unittest.TestCase):
         self.assertIn('JSONObject().put("answers", pendingAnswers)', submit)
         self.assertLess(submit.index('put("answers", pendingAnswers)'), submit.index('"/submit?courseId="'))
         self.assertIn('"/answers/" + questionId +', save)
-        self.assertIn('" + "?courseId=" + attemptCourseId', save)
+        self.assertIn('?courseId=" + attemptCourseId', save)
         self.assertIn('"?courseId=" + localCourseId', android)
         self.assertIn('"/offline-package-token?courseId=" + attemptCourseId', submit)
 
