@@ -960,9 +960,12 @@ class AssessmentLifecycleIntegrationTest {
         AuthContext.class,InstitutionTenantContext.class).isAnnotationPresent(Transactional.class),
         "The batch answer endpoint must execute as one transaction and roll back mixed valid/deleted batches.");
     jdbc.update("""
-      update student_assessment_answer set response_payload='"\""'::jsonb
+      update student_assessment_answer set response_payload='""'::jsonb
       where attempt_question_id=?
       """,nextQuestionId);
+    assertEquals("\"\"",jdbc.queryForObject("""
+      select response_payload::text from student_assessment_answer where attempt_question_id=?
+      """,String.class,nextQuestionId));
 
     controller.saveAnswer(attemptId,nextQuestionId,fixture.courseId(),Map.of("answer","A"),
         fixture.student(),fixture.tenant());
