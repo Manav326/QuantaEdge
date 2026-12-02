@@ -25,10 +25,10 @@ const attemptId = 8001;
 const questionCount = 150;
 
 function startWebServer() {
-  const child = spawn("npm", ["run", "dev", "--", "--hostname", "127.0.0.1", "--port", "3100"], {
+  const child = spawn("npm", ["run", "start", "--", "--hostname", "127.0.0.1", "--port", "3100"], {
     cwd: process.cwd(),
     stdio: "inherit",
-    env: { ...process.env, NODE_ENV: "development", NEXT_TELEMETRY_DISABLED: "1", HOSTNAME: "127.0.0.1", PORT: "3100" },
+    env: { ...process.env, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", HOSTNAME: "127.0.0.1", PORT: "3100" },
     windowsHide: true
   });
   child.spawnError = null;
