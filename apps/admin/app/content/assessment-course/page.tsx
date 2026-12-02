@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useContext, useState, type ChangeEvent, type FormEvent } from 'react';
 import AdminSidebar from '../../components/AdminSidebar';
+import styles from './AssessmentCourse.module.css';
 import { apiFetch } from '../../components/apiClient';
 import { AdminWorkspaceContext } from '../../components/AdminWorkspaceContext';
 
@@ -717,7 +718,7 @@ export default function AssessmentCourseStudioPage() {
                             <div style={{ gridColumn: '1 / -1' }}><label htmlFor={'q-prompt-hi-' + index + '-' + questionIndex}>Question text (Hindi, if present)</label><textarea id={'q-prompt-hi-' + index + '-' + questionIndex} value={String(question.prompt_i18n?.hi || '')} onChange={event => updateQuestionField(index, questionIndex, 'prompt_hi', event.target.value)} rows={3} placeholder="स्रोत में उपलब्ध हिंदी प्रश्न यहाँ लिखें।" /></div>
                           </div>
                           <h5 style={{ marginBottom: 8 }}>Options (for MCQ / true-false)</h5>
-                          {(Array.isArray(question.options) ? question.options : []).map((option: Record<string, any>, optionIndex: number) => <div key={String(option.key || optionIndex)} style={{ display: 'grid', gridTemplateColumns: '32px repeat(2,minmax(0,1fr)) 82px', gap: 8, marginBottom: 8 }}>
+                          {(Array.isArray(question.options) ? question.options : []).map((option: Record<string, any>, optionIndex: number) => <div key={String(option.key || optionIndex)} className={styles.optionEditorRow}>
                             <label>{String(option.key || String.fromCharCode(65 + optionIndex))}</label>
                             <input aria-label={'Option ' + String(option.key) + ' English text'} value={String(option.text_i18n?.en || option.text || '')} onChange={event => updateQuestionOption(index, questionIndex, optionIndex, 'en', event.target.value)} placeholder="Option text (English)" />
                             <input aria-label={'Option ' + String(option.key) + ' Hindi text'} value={String(option.text_i18n?.hi || '')} onChange={event => updateQuestionOption(index, questionIndex, optionIndex, 'hi', event.target.value)} placeholder="विकल्प (हिंदी)" />
