@@ -346,7 +346,7 @@ async function runStudentJourney(browser, viewport, options = {}) {
     await leaderboard.waitFor({ state: "visible" });
     await leaderboard.getByText("Candidate One").waitFor({ state: "visible" });
     assert.equal(fixture.state.startCount, 0, "Opening leaderboard must not create an attempt.");
-    await page.getByRole("button", { name: /Close leaderboard/i }).click();
+    await leaderboard.getByRole("button", { name: /Close leaderboard/i }).first().click();
 
     // Pre-start instructions are visible before the user confirms and the timer starts.
     await page.getByRole("button", { name: "Start test", exact: true }).click();
@@ -489,6 +489,9 @@ async function runAutomaticExpiryJourney(browser) {
     colorScheme: "light",
     reducedMotion: "reduce"
   });
+  // Match the same student-scoped route boundary used by the other viewport
+  // journeys; this separate deadline scenario must not start unauthenticated.
+  await context.addCookies([{ name: "QE_STUDENT_SESSION", value: "qa-student-session", url: baseUrl }]);
   await context.addInitScript(() => {
     localStorage.setItem("qe-locale", "english");
     localStorage.setItem("qe-learning-language", "en");
