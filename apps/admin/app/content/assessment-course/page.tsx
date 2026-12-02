@@ -242,6 +242,13 @@ export default function AssessmentCourseStudioPage() {
           next.marks_per_question = 1;
           next.negative_marking_fraction = 0.33;
           next.unanswered_mark = 0;
+          // Normalize existing imported/editable rows to the profile's one-mark rule before locking them.
+          if (Array.isArray(pkg.questions)) {
+            pkg.questions = pkg.questions.map((question: Record<string, any>) => ({
+              ...question,
+              marks: 1
+            }));
+          }
         }
         pkg[rootKey] = next;
       }
