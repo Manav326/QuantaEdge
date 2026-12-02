@@ -92,7 +92,7 @@ class AssessmentAttemptScreenInstrumentedTest {
         return JSONObject()
             .put("attempt_id", 8001)
             .put("assessment_id", 501)
-            .put("course_id", 101)
+            .put("course_id", if (released) 0 else 101)
             .put("attempt_number", 1)
             .put("status", status)
             .put("resultReleased", released)
