@@ -3,6 +3,7 @@ package com.quantaedge.android.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -36,7 +37,7 @@ class AssessmentAttemptScreenInstrumentedTest {
             put(JSONObject().put("key", "B").put("label", "Option B for question $number"))
             put(JSONObject().put("key", "C").put("label", "Option C for question $number"))
             put(JSONObject().put("key", "D").put("label", "Option D for question $number"))
-            put(JSONObject().put("key", "E").put("label", "Not Attempted (E)").put("notAttempted", true))
+            if (!deleted) put(JSONObject().put("key", "E").put("label", "Not Attempted (E)").put("notAttempted", true))
         }
         val section = when {
             number <= 30 -> "LANGUAGE_QUALIFYING"
@@ -185,6 +186,7 @@ class AssessmentAttemptScreenInstrumentedTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText("Option A for question 31").assertIsDisplayed()
         composeRule.onNodeWithText("Option D for question 31").assertIsDisplayed()
+        composeRule.onNodeWithText("Not Attempted (E)").assertDoesNotExist()
         assertTrue(harness.answers["10031"].isNullOrBlank())
         assertTrue(harness.savedAnswers["10031"].isNullOrBlank())
 
