@@ -3186,7 +3186,6 @@ public class AssessmentController {
       if (deletedQuestion) {
         // Keep the source question and its options visible, but never surface a stale response.
         item.put("isDeletedQuestion", true);
-        item.put("answerStatus", "DELETED");
       }
       if(BpscTre2026ScoringPolicy.CODE.equals(scoringPolicy.code())) {
         @SuppressWarnings("unchecked") List<Map<String,Object>> responseOptions=(List<Map<String,Object>>)item.get("options");
@@ -3407,11 +3406,7 @@ public class AssessmentController {
       }
     }
     result.put("options", options);
-    if (isDeletedQuestion(snapshot)) {
-      result.put("isDeletedQuestion", true);
-      result.put("answerStatus", "DELETED");
-      result.put("maxMarks", BigDecimal.ZERO);
-    }
+    if (isDeletedQuestion(snapshot)) result.put("isDeletedQuestion", true);
     Object rawPayload=snapshot.get("answer_payload");
     String responseMode="";
     if(rawPayload instanceof Map<?,?> payload) {
