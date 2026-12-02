@@ -901,6 +901,86 @@ class AssessmentLifecycleIntegrationTest {
 
   @Test
   @SuppressWarnings("unchecked")
+  void deletedQuestionRemainsVisibleReadOnlyAndIsExcludedFromBpscScoring() {
+    Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    // TRE source papers retain deleted questions in their original sequence. The status comes
+    // from the adopted final key, not from an inferred blank answer or an absent correct option.
+    jdbc.update("""
+      update assessment_question
+      set question_snapshot=jsonb_set(
+        jsonb_set(question_snapshot,'{answer_key_status}','"DELETED"'::jsonb,true),
+        '{answer_key_value}','"DELETED"'::jsonb,true)
+      where assessment_id=? and sequence_no=31
+      """,fixture.assessmentId());
+
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"en",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    List<Map<String,Object>> questions=(List<Map<String,Object>>)started.get("questions");
+    assertEquals(150,questions.size(),"The deleted source item must stay in the paper's original sequence.");
+    Map<String,Object> deleted=questions.get(30);
+    Map<String,Object> next=questions.get(31);
+    long deletedQuestionId=((Number)deleted.get("attemptQuestionId")).longValue();
+    long nextQuestionId=((Number)next.get("attemptQuestionId")).longValue();
+
+    assertEquals(true,deleted.get("isDeletedQuestion"));
+    assertEquals("DELETED",deleted.get("answerStatus"));
+    assertEquals("BPSC integration question 31",deleted.get("prompt"));
+    assertEquals("",deleted.get("answer"));
+    assertEquals(0,new BigDecimal(String.valueOf(deleted.get("maxMarks"))).compareTo(BigDecimal.ZERO));
+    assertEquals(4,((List<?>)deleted.get("options")).size(),
+        "The original source options remain visible for read-only reference.");
+    assertFalse(deleted.containsKey("correctAnswer"),
+        "A deleted item must not reveal or imply a correct option.");
+    assertEquals(119,new BigDecimal(String.valueOf(started.get("max_score"))).intValue(),
+        "The deleted one-mark item is removed from the merit denominator.");
+
+    ResponseStatusException singleSave=assertThrows(ResponseStatusException.class,
+        ()->controller.saveAnswer(attemptId,deletedQuestionId,fixture.courseId(),Map.of("answer","A"),
+            fixture.student(),fixture.tenant()));
+    assertEquals(409,singleSave.getStatusCode().value(),
+        "The server must reject direct answer writes to a deleted question.");
+
+    List<Map<String,Object>> mixedBatch=List.of(
+        Map.of("attemptQuestionId",nextQuestionId,"answer","A"),
+        Map.of("attemptQuestionId",deletedQuestionId,"answer","B"));
+    ResponseStatusException batchSave=assertThrows(ResponseStatusException.class,
+        ()->controller.saveAnswers(attemptId,fixture.courseId(),Map.of("answers",mixedBatch),
+            fixture.student(),fixture.tenant()));
+    assertEquals(409,batchSave.getStatusCode().value(),
+        "Batch/offline-style answer sync must reject deleted items rather than silently persisting them.");
+    assertEquals("\"\"",jdbc.queryForObject("""
+      select response_payload::text from student_assessment_answer
+      where attempt_question_id=?
+      """,String.class,nextQuestionId),
+      "A mixed batch must be atomic; the ordinary next question is not partially saved.");
+
+    controller.saveAnswer(attemptId,nextQuestionId,fixture.courseId(),Map.of("answer","A"),
+        fixture.student(),fixture.tenant());
+    Map<String,Object> submitted=controller.submitAttempt(
+        attemptId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
+    assertEquals("RELEASED",submitted.get("status"),
+        "A deleted source question must not create a pending manual-grading blocker.");
+    List<Map<String,Object>> released=(List<Map<String,Object>>)submitted.get("questions");
+    Map<String,Object> releasedDeleted=released.get(30);
+    assertEquals("DELETED",releasedDeleted.get("answerStatus"));
+    assertEquals("",releasedDeleted.get("answer"));
+    assertEquals(0,new BigDecimal(String.valueOf(releasedDeleted.get("awardedMarks"))).compareTo(BigDecimal.ZERO));
+    assertEquals(0,new BigDecimal(String.valueOf(releasedDeleted.get("penaltyMarks"))).compareTo(BigDecimal.ZERO));
+    assertEquals(0,new BigDecimal(String.valueOf(submitted.get("max_score"))).compareTo(new BigDecimal("119")));
+    assertEquals(new BigDecimal("-39.33"),
+        new BigDecimal(String.valueOf(submitted.get("final_score"))).setScale(2,java.math.RoundingMode.HALF_UP),
+        "Only the 118 remaining blank merit questions attract penalties; the deleted question attracts none.");
+    assertEquals("DELETED",jdbc.queryForObject("""
+      select answer_status from student_assessment_answer where attempt_question_id=?
+      """,String.class,deletedQuestionId));
+    assertEquals("\"\"",jdbc.queryForObject("""
+      select response_payload::text from student_assessment_answer where attempt_question_id=?
+      """,String.class,deletedQuestionId));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
   void anotherLearnerInTheSameInstitutionCannotReadAnOwnedAttempt() {
     Fixture fixture=fixture("COMPLETED");
     Map<String,Object> started=controller.startOrResumeAttempt(
