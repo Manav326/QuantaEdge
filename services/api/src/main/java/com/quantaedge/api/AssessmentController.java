@@ -3187,7 +3187,7 @@ public class AssessmentController {
         // Keep the source question and its options visible, but never surface a stale response.
         item.put("isDeletedQuestion", true);
       }
-      if(BpscTre2026ScoringPolicy.CODE.equals(scoringPolicy.code())) {
+      if(BpscTre2026ScoringPolicy.CODE.equals(scoringPolicy.code()) && !deletedQuestion) {
         @SuppressWarnings("unchecked") List<Map<String,Object>> responseOptions=(List<Map<String,Object>>)item.get("options");
         responseOptions.add(new LinkedHashMap<>(Map.of(
             "key","E","label","Not Attempted (प्रयास नहीं किया)","notAttempted",true)));
