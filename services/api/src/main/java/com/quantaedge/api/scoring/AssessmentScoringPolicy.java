@@ -29,6 +29,17 @@ public interface AssessmentScoringPolicy {
   /** Legacy exams retain the platform's historical zero floor; notification profiles may differ. */
   BigDecimal finalScore(BigDecimal earnedMarks, BigDecimal penaltyMarks);
 
+  /**
+   * Adds policy-specific result metadata using this exact strategy version. Historical attempts
+   * must not resolve the newest policy while their released result is being rendered.
+   */
+  default void populateResultMetadata(
+      Map<String, Object> attempt,
+      List<Map<String, Object>> scoredSections,
+      List<Map<String, Object>> qualifyingSections) {
+    // No additional result metadata for the compatibility policy.
+  }
+
   /** Exam-specific structural validation for newly authored/imported assessments. */
   default void validateAssessment(List<Map<String, Object>> questions, int durationMinutes) {
     // No additional structural constraints for the compatibility policy.

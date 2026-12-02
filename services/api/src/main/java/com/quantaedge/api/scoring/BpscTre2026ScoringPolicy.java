@@ -63,6 +63,44 @@ public class BpscTre2026ScoringPolicy implements AssessmentScoringPolicy {
   }
 
   /**
+   * Calculate BPSC result fields using this exact strategy version. Do not resolve a newer
+   * implementation here: old attempts must retain the qualification rule they started with.
+   */
+  @Override
+  public void populateResultMetadata(
+      Map<String, Object> attempt,
+      List<Map<String, Object>> scoredSections,
+      List<Map<String, Object>> qualifyingSections) {
+    BigDecimal languageScore = BigDecimal.ZERO;
+    BigDecimal languageMaximum = BigDecimal.ZERO;
+    for (Map<String, Object> section : qualifyingSections) {
+      languageScore = languageScore.add(new BigDecimal(
+          String.valueOf(section.getOrDefault("net_score", BigDecimal.ZERO))));
+      languageMaximum = languageMaximum.add(new BigDecimal(
+          String.valueOf(section.getOrDefault("max_score", BigDecimal.ZERO))));
+    }
+    BigDecimal meritMaximum = BigDecimal.ZERO;
+    for (Map<String, Object> section : scoredSections) {
+      meritMaximum = meritMaximum.add(new BigDecimal(
+          String.valueOf(section.getOrDefault("max_score", BigDecimal.ZERO))));
+    }
+    BigDecimal minimumLanguage = minimumLanguageScore(languageMaximum);
+    attempt.put("language_qualifying_score", languageScore);
+    attempt.put("language_qualifying_max_score", languageMaximum);
+    attempt.put("language_minimum_score", minimumLanguage);
+    attempt.put("language_minimum_percent", LANGUAGE_MINIMUM_PERCENT);
+    attempt.put("language_qualifies",
+        languageMaximum.signum() > 0 && languageScore.compareTo(minimumLanguage) >= 0);
+    attempt.put("merit_score", attempt.get("final_score"));
+    attempt.put("merit_max_score", meritMaximum);
+    attempt.put("category_minimums", categoryMinimums());
+    attempt.put("category_minimums_basis_note",
+        "Category minimum percentages are applied to the 120-mark merit score (General Studies + Computer Science); the 30-mark Language part is a separate qualifying requirement. Candidate category and domicile are not inferred.");
+    attempt.put("result_policy_note",
+        "Language must reach 30% separately; only General Studies and Computer Science contribute to merit score.");
+  }
+
+  /**
    * The advertisement makes Part I qualifying-only and the Parts II + III merit maximum 120.
    * Category percentages therefore apply to the merit-bearing 120 marks, not to the 150 marks
    * that include the qualifying Language part. A candidate category is never inferred here.

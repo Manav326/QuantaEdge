@@ -341,6 +341,39 @@ class AssessmentScoringPolicyTest {
 
 
   @Test
+  void resultMetadataComesFromTheExactResolvedScoringPolicyVersion() {
+    AssessmentScoringPolicy bpscV2 = new AssessmentScoringPolicy() {
+      @Override public String code() { return BpscTre2026ScoringPolicy.CODE; }
+      @Override public int version() { return 2; }
+      @Override public boolean isExplicitNotAttempted(Object response) { return false; }
+      @Override public BigDecimal incorrectPenalty(
+          Map<String,Object> question,BigDecimal marks,BigDecimal fraction) { return BigDecimal.ZERO; }
+      @Override public BigDecimal unansweredPenalty(BigDecimal marks) { return BigDecimal.ZERO; }
+      @Override public BigDecimal finalScore(BigDecimal earned,BigDecimal penalty) {
+        return earned.subtract(penalty);
+      }
+      @Override public void populateResultMetadata(
+          Map<String,Object> attempt,List<Map<String,Object>> scored,
+          List<Map<String,Object>> qualifying) {
+        attempt.put("language_minimum_score",new BigDecimal("12"));
+      }
+    };
+    AssessmentScoringPolicyResolver resolver =
+        new AssessmentScoringPolicyResolver(List.of(legacy,bpsc,bpscV2));
+    Map<String,Object> attemptV1=new java.util.LinkedHashMap<>();
+    attemptV1.put("final_score",new BigDecimal("90"));
+    List<Map<String,Object>> qualifying=List.of(Map.of(
+        "net_score",new BigDecimal("9"),"max_score",new BigDecimal("30")));
+    resolver.resolve(BpscTre2026ScoringPolicy.CODE,1)
+        .populateResultMetadata(attemptV1,List.of(),qualifying);
+    assertEquals(new BigDecimal("9"),attemptV1.get("language_minimum_score"));
+    Map<String,Object> attemptV2=new java.util.LinkedHashMap<>();
+    resolver.resolve(BpscTre2026ScoringPolicy.CODE,2)
+        .populateResultMetadata(attemptV2,List.of(),qualifying);
+    assertEquals(new BigDecimal("12"),attemptV2.get("language_minimum_score"));
+  }
+
+  @Test
   void resolverRejectsDuplicateCodeAndVersionRegistrations() {
     IllegalStateException error=assertThrows(IllegalStateException.class,
         ()->new AssessmentScoringPolicyResolver(List.of(legacy,bpsc,bpsc)));

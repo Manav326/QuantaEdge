@@ -1754,13 +1754,20 @@ public class AssessmentController {
     context = requireGrader(context);
     requireAttemptInCourse(attemptId,courseId,tenant);
     List<Map<String, Object>> attempts = jdbc.queryForList("""
-      select id,assessment_id,status,auto_score,max_score
+      select id,assessment_id,status,auto_score,max_score,assessment_snapshot::text as assessment_snapshot
       from student_assessment_attempt where id=? and institution_id=? for update
       """, attemptId,tenant.institutionId());
     if (attempts.isEmpty()) throw notFound("Assessment attempt", attemptId);
     Map<String, Object> attempt = attempts.getFirst();
     long assessmentId = ((Number) attempt.get("assessment_id")).longValue();
     requireAssignment(context, assessmentId);
+    Map<String, Object> attemptSnapshot = attempt.get("assessment_snapshot") == null
+        ? new LinkedHashMap<>()
+        : parseObject(String.valueOf(attempt.get("assessment_snapshot")));
+    AssessmentScoringPolicy scoringPolicy = resolveScoringPolicy(
+        String.valueOf(attemptSnapshot.getOrDefault(
+            "scoringPolicyCode", LegacyFractionalScoringPolicy.CODE)),
+        attemptSnapshot.getOrDefault("scoringPolicyVersion", 1));
     String previous = String.valueOf(attempt.get("status"));
     if (!Set.of("AWAITING_REVIEW", "GRADED").contains(previous)) {
       throw conflict("This test is not waiting for manual grading.");
@@ -1806,15 +1813,23 @@ public class AssessmentController {
       join student_assessment_answer ans on ans.attempt_question_id=aq.id
       where aq.attempt_id=? and ans.answer_status='PENDING_REVIEW'
       """, Long.class, attemptId);
-    BigDecimal score = jdbc.queryForObject("""
-      select greatest(0::numeric,coalesce(sum(case
-        when coalesce(aq.question_snapshot->>'section_result_policy','SCORED') in ('QUALIFYING_ONLY','PRACTICE_ONLY')
-          or coalesce(aq.question_snapshot->>'section_code','')='LANGUAGE_QUALIFYING' then 0
-        else coalesce(ans.awarded_marks,0)-coalesce(ans.penalty_marks,0) end),0))
+    Map<String, Object> scoreTotals = jdbc.queryForList("""
+      select
+        coalesce(sum(case
+          when coalesce(aq.question_snapshot->>'section_result_policy','SCORED') in ('QUALIFYING_ONLY','PRACTICE_ONLY')
+            or coalesce(aq.question_snapshot->>'section_code','')='LANGUAGE_QUALIFYING' then 0
+          else coalesce(ans.awarded_marks,0) end),0) as earned_marks,
+        coalesce(sum(case
+          when coalesce(aq.question_snapshot->>'section_result_policy','SCORED') in ('QUALIFYING_ONLY','PRACTICE_ONLY')
+            or coalesce(aq.question_snapshot->>'section_code','')='LANGUAGE_QUALIFYING' then 0
+          else coalesce(ans.penalty_marks,0) end),0) as penalty_marks
       from student_assessment_attempt_question aq
       left join student_assessment_answer ans on ans.attempt_question_id=aq.id
       where aq.attempt_id=?
-      """, BigDecimal.class, attemptId);
+      """, attemptId).getFirst();
+    BigDecimal earnedMarks = new BigDecimal(String.valueOf(scoreTotals.get("earned_marks")));
+    BigDecimal penaltyMarks = new BigDecimal(String.valueOf(scoreTotals.get("penalty_marks")));
+    BigDecimal score = scoringPolicy.finalScore(earnedMarks, penaltyMarks);
     String next = (pending != null && pending > 0) ? "AWAITING_REVIEW" : "GRADED";
     if (!"GRADED".equals(next)) {
       jdbc.update("update student_assessment_attempt set status='AWAITING_REVIEW',updated_at=now() where id=?", attemptId);
@@ -3173,13 +3188,25 @@ public class AssessmentController {
       // keys while an attempt is still in progress or awaiting manual grading.
       if (resultReleased && !staffView) {
         Object correctAnswer = snapshot.get("answer_payload");
-        // Stored question snapshots encode answer_payload as a JSON string, while
-        // some legacy snapshots may already contain an object. Return a consistent
-        // object shape to the review UI in either case.
+        // Stored question snapshots may encode answer_payload as a JSON string or an object.
+        // Never label an unresolved key as the correct answer after a manual-grading result.
         if (correctAnswer instanceof String serialized && !serialized.isBlank()) {
           correctAnswer = parseObject(serialized);
         }
-        item.put("correctAnswer", correctAnswer);
+        Map<String, Object> normalizedAnswer = stringMap(correctAnswer);
+        if (normalizedAnswer != null) {
+          String answerKind = String.valueOf(normalizedAnswer.getOrDefault("kind", ""))
+              .toUpperCase(Locale.ROOT);
+          Object answerValue = normalizedAnswer.get("value");
+          boolean populatedValue = answerValue != null
+              && (!(answerValue instanceof String text) || !text.isBlank())
+              && (!(answerValue instanceof List<?> values) || !values.isEmpty())
+              && (!(answerValue instanceof Map<?, ?> values) || !values.isEmpty());
+          if (Set.of("OPTION", "MULTI_OPTION", "TEXT", "NUMERIC", "ORDER", "MATCH")
+              .contains(answerKind) && populatedValue) {
+            item.put("correctAnswer", normalizedAnswer);
+          }
+        }
       }
       if (staffView) {
         item.put("manualReviewRequired", "PENDING_REVIEW".equals(String.valueOf(row.get("answer_status"))));
@@ -3253,9 +3280,7 @@ public class AssessmentController {
         if(!practiceOnlySections.isEmpty()) attempt.put("practice_only_sections",practiceOnlySections);
         attempt.put("negative_marking_fraction",assessmentSnapshot.getOrDefault("negativeMarkingFraction",BigDecimal.ZERO));
       }
-      if(BpscTre2026ScoringPolicy.CODE.equals(scoringPolicy.code())) {
-        addBpscTreResultMetadata(attempt,scoredSections,qualifyingSections);
-      }
+      scoringPolicy.populateResultMetadata(attempt, scoredSections, qualifyingSections);
     }
     if (assessmentSnapshot.containsKey("language")) {
       attempt.put("translation_complete", questions.stream()
@@ -3602,32 +3627,6 @@ public class AssessmentController {
     }
     try { return scoringPolicyResolver.resolve(code,version); }
     catch(IllegalArgumentException ex) { throw badRequest(ex.getMessage()); }
-  }
-
-  private void addBpscTreResultMetadata(Map<String,Object> attempt,
-      List<Map<String,Object>> scoredSections,List<Map<String,Object>> qualifyingSections) {
-    BigDecimal languageScore=BigDecimal.ZERO;
-    BigDecimal languageMaximum=BigDecimal.ZERO;
-    for(Map<String,Object> section:qualifyingSections) {
-      languageScore=languageScore.add(new BigDecimal(String.valueOf(section.getOrDefault("net_score",BigDecimal.ZERO))));
-      languageMaximum=languageMaximum.add(new BigDecimal(String.valueOf(section.getOrDefault("max_score",BigDecimal.ZERO))));
-    }
-    BigDecimal meritMaximum=BigDecimal.ZERO;
-    for(Map<String,Object> section:scoredSections) {
-      meritMaximum=meritMaximum.add(new BigDecimal(String.valueOf(section.getOrDefault("max_score",BigDecimal.ZERO))));
-    }
-    BpscTre2026ScoringPolicy policy=(BpscTre2026ScoringPolicy)scoringPolicyResolver.resolve(BpscTre2026ScoringPolicy.CODE);
-    BigDecimal minimumLanguageScore=policy.minimumLanguageScore(languageMaximum);
-    attempt.put("language_qualifying_score",languageScore);
-    attempt.put("language_qualifying_max_score",languageMaximum);
-    attempt.put("language_minimum_score",minimumLanguageScore);
-    attempt.put("language_minimum_percent",BpscTre2026ScoringPolicy.LANGUAGE_MINIMUM_PERCENT);
-    attempt.put("language_qualifies",languageMaximum.signum()>0 && languageScore.compareTo(minimumLanguageScore)>=0);
-    attempt.put("merit_score",attempt.get("final_score"));
-    attempt.put("merit_max_score",meritMaximum);
-    attempt.put("category_minimums",policy.categoryMinimums());
-    attempt.put("category_minimums_basis_note","Category minimum percentages are applied to the 120-mark merit score (General Studies + Computer Science); the 30-mark Language part is a separate qualifying requirement. Candidate category and domicile are not inferred.");
-    attempt.put("result_policy_note","Language must reach 30% separately; only General Studies and Computer Science contribute to merit score.");
   }
 
   private boolean isEmptyAnswer(Object value) {
