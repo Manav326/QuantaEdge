@@ -3634,22 +3634,9 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                 status = "उत्तर इस device पर encrypted सुरक्षित हैं। Internet उपलब्ध होने पर server पर sync होंगे; अभी कोई स्थानीय score नहीं दिखाया जाएगा।"
                 return@runTask
             }
-            val pendingAnswers = JSONArray()
-            answers.forEach { (rawQuestionId, answer) ->
-                val questionId = rawQuestionId.toLongOrNull()
-                    ?: throw IOException("एक उत्तर की प्रश्न- पहचान अमान्य है।")
-                pendingAnswers.put(JSONObject()
-                    .put("attemptQuestionId", questionId)
-                    .put("answer", answer))
-            }
-            if (pendingAnswers.length() > 0) {
-                // Save every in-session edit, including the final question, in one transaction
-                // before the server locks and grades the attempt.
-                ApiClient.putObject(
-                    "/api/v1/learning/assessment-attempts/" + id + "/answers?courseId=" + attemptCourseId,
-                    JSONObject().put("answers", pendingAnswers)
-                )
-            }
+            // Save every in-session edit, including the final question, in one transaction
+            // before the server locks and grades the attempt. The same helper protects Back navigation.
+            persistPendingAssessmentAnswers(assessmentAttempt, answers.toMap())
             assessmentAttempt = ApiClient.postObject(
                 "/api/v1/learning/assessment-attempts/" + id + "/submit?courseId=" + attemptCourseId
             )
