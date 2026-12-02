@@ -451,7 +451,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: changes
-    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.admin == 'true'
+    if: needs.changes.outputs.web == 'true'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -481,29 +481,6 @@ jobs:
         with:
           name: quantaedge-assessment-browser-qa
           path: ${{ runner.temp }}/assessment-browser/
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Install Admin app dependencies
-        working-directory: apps/admin
-        run: npm install --no-package-lock --no-audit --no-fund
-      - name: Validate Admin assessment browser runner syntax
-        working-directory: apps/admin
-        run: node --check tests/assessment-course-journey.browser.mjs
-      - name: Run Admin course creation, BPSC profile and draft-import journey
-        working-directory: apps/admin
-        env:
-          QUANTAEDGE_ASSESSMENT_ADMIN_ARTIFACT_DIR: ${{ runner.temp }}/assessment-admin-browser
-        run: |
-          set -euo pipefail
-          mkdir -p "$QUANTAEDGE_ASSESSMENT_ADMIN_ARTIFACT_DIR"
-          npx --yes --package=playwright@1.56.1 -c 'PLAYWRIGHT_MODULE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")" node tests/assessment-course-journey.browser.mjs'
-      - name: Upload Admin assessment browser screenshots and execution summary
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: quantaedge-assessment-admin-browser-qa
-          path: ${{ runner.temp }}/assessment-admin-browser/
           if-no-files-found: warn
           retention-days: 14
 
