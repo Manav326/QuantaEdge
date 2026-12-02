@@ -420,15 +420,15 @@ async function runStudentJourney(browser, viewport, options = {}) {
     assert.equal(fixture.state.savedAnswers.has(10003), false);
     assert.equal(fixture.state.unhandledApi.length, 0,
       "Every browser API call needs an explicit fixture: " + JSON.stringify(fixture.state.unhandledApi));
-    await page.getByText(/Language qualifying score/i).waitFor({ state: "visible" });
+    await page.getByText(/Qualifying language section/i).waitFor({ state: "visible" });
     await assertNoHorizontalOverflow(page, label + " released result");
     await saveScreenshot(page, label + "-released-result-q150");
 
     // Reopen the released result from history and check that the three outcomes are
     // distinguishable in customer-facing review, not merely in a source-code assertion.
     await page.getByRole("button", { name: /Back to results/i }).click();
-    await page.getByRole("button", { name: /Open first attempt/i }).waitFor({ state: "visible", timeout: 20000 });
-    await page.getByRole("button", { name: /Open first attempt/i }).click();
+    await page.getByRole("button", { name: /Open latest attempt/i }).waitFor({ state: "visible", timeout: 20000 });
+    await page.getByRole("button", { name: /Open latest attempt/i }).click();
     await page.getByText(/E selected.*zero marks.*no penalty/i).waitFor({ state: "visible" });
     await page.getByRole("button", { name: /Next/i }).last().click();
     await page.getByText(/Correct/i).first().waitFor({ state: "visible" });
@@ -439,6 +439,14 @@ async function runStudentJourney(browser, viewport, options = {}) {
     await saveScreenshot(page, label + "-review-q4");
 
     await page.getByRole("button", { name: /Back to results/i }).click();
+    await page.getByRole("button", { name: /Available tests/i }).click();
+    const exhaustedCard = page.getByRole("article").filter({ hasText: "BPSC TRE-4.0 Mock Test 01" });
+    const exhaustedAction = exhaustedCard.getByRole("button", { name: /attempts used/i });
+    await exhaustedAction.waitFor({ state: "visible", timeout: 20000 });
+    assert.equal(await exhaustedAction.isDisabled(), true,
+      "The catalogue must prevent a learner from starting a new attempt after the configured limit.");
+    assert.equal(fixture.state.startCount, 1, "The exhausted attempt must not be recreated.");
+    await page.getByRole("button", { name: /My results/i }).click();
     await page.getByRole("button", { name: /Top 20 leaderboard/i }).waitFor({ state: "visible", timeout: 20000 });
     assert.equal(fixture.state.startCount, 1);
     assert.equal(fixture.state.submissionCount, 1);
