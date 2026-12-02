@@ -584,6 +584,123 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals(true,saved.get("saved"));
   }
 
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void anotherInstitutionCannotReadSaveOrSubmitAnAttemptFromThisInstitution() {
+    Fixture fixture=fixture("COMPLETED");
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    long attemptQuestionId=((Number)((List<Map<String,Object>>)started.get("questions"))
+        .getFirst().get("attemptQuestionId")).longValue();
+    InstitutionTenantContext foreignTenant=
+        new InstitutionTenantContext(Long.MAX_VALUE,"FOREIGN-CI","Foreign CI institution");
+
+    ResponseStatusException readError=assertThrows(ResponseStatusException.class,
+        ()->controller.studentAttempt(attemptId,fixture.courseId(),fixture.student(),foreignTenant));
+    assertEquals(403,readError.getStatusCode().value());
+
+    ResponseStatusException saveError=assertThrows(ResponseStatusException.class,
+        ()->controller.saveAnswer(attemptId,attemptQuestionId,fixture.courseId(),
+            Map.of("answer","B"),fixture.student(),foreignTenant));
+    assertEquals(403,saveError.getStatusCode().value());
+
+    ResponseStatusException submitError=assertThrows(ResponseStatusException.class,
+        ()->controller.submitAttempt(attemptId,fixture.courseId(),Map.of(),fixture.student(),foreignTenant));
+    assertEquals(403,submitError.getStatusCode().value());
+
+    assertEquals("IN_PROGRESS",jdbc.queryForObject(
+        "select status from student_assessment_attempt where id=?",String.class,attemptId));
+    assertEquals(0L,jdbc.queryForObject(
+        "select count(*) from student_assessment_answer where attempt_question_id=? and response_payload<>'\"\"'::jsonb",
+        Long.class,attemptQuestionId));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void onlineAttemptRejectsAnswerChangesAfterDeadlineButCanStillBeFinalized() {
+    Fixture fixture=fixture("COMPLETED");
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    long attemptQuestionId=((Number)((List<Map<String,Object>>)started.get("questions"))
+        .getFirst().get("attemptQuestionId")).longValue();
+
+    controller.saveAnswer(attemptId,attemptQuestionId,fixture.courseId(),
+        Map.of("answer","B"),fixture.student(),fixture.tenant());
+    jdbc.update("update student_assessment_attempt set deadline_at=now()-interval '1 second' where id=?",
+        attemptId);
+
+    ResponseStatusException expiredSave=assertThrows(ResponseStatusException.class,
+        ()->controller.saveAnswer(attemptId,attemptQuestionId,fixture.courseId(),
+            Map.of("answer","A"),fixture.student(),fixture.tenant()));
+    assertEquals(409,expiredSave.getStatusCode().value());
+    assertEquals("\"B\"",jdbc.queryForObject(
+        "select response_payload::text from student_assessment_answer where attempt_question_id=?",
+        String.class,attemptQuestionId),
+        "An expired write must not overwrite the last successfully saved answer.");
+
+    Map<String,Object> submitted=controller.submitAttempt(
+        attemptId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
+    assertEquals("RELEASED",submitted.get("status"));
+    assertEquals(new BigDecimal("1.00"),
+        new BigDecimal(String.valueOf(submitted.get("final_score"))).setScale(2));
+  }
+
+  @Test
+  void submittingTheSameAttemptMoreThanOnceIsIdempotent() {
+    Fixture fixture=fixture("COMPLETED");
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    long attemptQuestionId=((Number)((List<Map<String,Object>>)started.get("questions"))
+        .getFirst().get("attemptQuestionId")).longValue();
+    controller.saveAnswer(attemptId,attemptQuestionId,fixture.courseId(),
+        Map.of("answer","B"),fixture.student(),fixture.tenant());
+
+    Map<String,Object> first=controller.submitAttempt(
+        attemptId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
+    Map<String,Object> repeated=controller.submitAttempt(
+        attemptId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
+
+    assertEquals("RELEASED",first.get("status"));
+    assertEquals(first.get("attempt_id"),repeated.get("attempt_id"));
+    assertEquals(first.get("final_score"),repeated.get("final_score"));
+    assertEquals(first.get("penalty_score"),repeated.get("penalty_score"));
+    assertEquals(1L,jdbc.queryForObject(
+        "select count(*) from assessment_audit_log where attempt_id=? and action='ATTEMPT_SUBMITTED'",
+        Long.class,attemptId),"A repeated submit must not create a second submission event.");
+    assertEquals(1L,jdbc.queryForObject(
+        "select count(*) from student_assessment_answer ans join student_assessment_attempt_question aq "
+            + "on aq.id=ans.attempt_question_id where aq.attempt_id=?",
+        Long.class,attemptId));
+  }
+
+  @Test
+  void releasedAttemptsConsumeTheConfiguredLimitAndCannotBeReopenedAsNewAttempts() {
+    Fixture fixture=fixture("COMPLETED");
+    Map<String,Object> first=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
+    long firstId=((Number)first.get("attempt_id")).longValue();
+    controller.submitAttempt(firstId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
+
+    Map<String,Object> second=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
+    long secondId=((Number)second.get("attempt_id")).longValue();
+    assertTrue(secondId!=firstId,"A completed first attempt must not be silently resumed.");
+    controller.submitAttempt(secondId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
+
+    ResponseStatusException exhausted=assertThrows(ResponseStatusException.class,
+        ()->controller.startOrResumeAttempt(
+            fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant()));
+    assertEquals(409,exhausted.getStatusCode().value());
+    assertEquals(2L,jdbc.queryForObject(
+        "select count(*) from student_assessment_attempt where assessment_id=? and student_id=? "
+            + "and institution_id=? and status<>'ABANDONED'",
+        Long.class,fixture.assessmentId(),fixture.studentId(),fixture.tenant().institutionId()));
+  }
+
   private Fixture fixture(String progressStatus) { return fixture(progressStatus,false,"K12"); }
 
   private Fixture fixture(String progressStatus,boolean offlineEnabled) { return fixture(progressStatus,offlineEnabled,"K12"); }
