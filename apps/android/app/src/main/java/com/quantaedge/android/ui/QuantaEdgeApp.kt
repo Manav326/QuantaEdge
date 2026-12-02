@@ -7717,6 +7717,77 @@ private fun AssessmentAttemptScreen(
         if (released) {
             Text(localizedUiText("अंक: ") + attempt.textAny("final_score") + " / " + attempt.textAny("max_score"),
                 style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+            val bpscTreResult = attempt.textAny("scoring_policy_code") == "BPSC_TRE_4_2026"
+            if (bpscTreResult) {
+                fun mark(value: String): String = value.toBigDecimalOrNull()
+                    ?.stripTrailingZeros()?.toPlainString() ?: value.ifBlank { "0" }
+                val scoredSections = attempt.optJSONArray("section_results")?.objectItems() ?: emptyList()
+                val qualifyingSections = attempt.optJSONArray("qualifying_sections")?.objectItems() ?: emptyList()
+                val categories = attempt.optJSONArray("category_minimums")?.objectItems() ?: emptyList()
+                val languageScore = mark(attempt.textAny("language_qualifying_score"))
+                val languageMaximum = mark(attempt.textAny("language_qualifying_max_score"))
+                val languageMinimum = mark(attempt.textAny("language_minimum_score"))
+                val languageQualified = attempt.optBoolean("language_qualifies")
+                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(t("BPSC TRE score breakdown", "BPSC TRE अंक विवरण"),
+                            style = MaterialTheme.typography.titleMedium)
+                        Text(t("Language qualifying score", "भाषा अर्हता अंक") + ": " +
+                            languageScore + " / " + languageMaximum + " · " +
+                            t("minimum", "न्यूनतम") + " " + languageMinimum + " / " + languageMaximum,
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (languageQualified) t("Language requirement: Qualified", "भाषा अर्हता: उत्तीर्ण")
+                            else t("Language requirement: Not qualified", "भाषा अर्हता: उत्तीर्ण नहीं"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (languageQualified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        )
+                        if (scoredSections.isNotEmpty()) {
+                            Text(t("Merit sections", "मेरिट अनुभाग"), style = MaterialTheme.typography.titleSmall)
+                            scoredSections.forEach { section ->
+                                val name = section.textAny("section_name", "section_code")
+                                Text(name + ": " + mark(section.textAny("net_score")) + " / " +
+                                    mark(section.textAny("max_score")) +
+                                    " · " + t("Correct", "सही") + " " + section.optInt("correct_count") +
+                                    " · " + t("Incorrect", "गलत") + " " + section.optInt("incorrect_count") +
+                                    " · " + t("Blank", "खाली") + " " + section.optInt("blank_count") +
+                                    " · E " + section.optInt("not_attempted_count"),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (qualifyingSections.isNotEmpty()) {
+                            Text(t("Qualifying section detail", "अर्हकारी अनुभाग विवरण"),
+                                style = MaterialTheme.typography.titleSmall)
+                            qualifyingSections.forEach { section ->
+                                Text(section.textAny("section_name", "section_code") + ": " +
+                                    mark(section.textAny("net_score")) + " / " + mark(section.textAny("max_score")) +
+                                    " · " + t("Incorrect", "गलत") + " " + section.optInt("incorrect_count") +
+                                    " · " + t("Blank", "खाली") + " " + section.optInt("blank_count") +
+                                    " · E " + section.optInt("not_attempted_count"),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (categories.isNotEmpty()) {
+                            Text(t("Category minimums (reference only)", "श्रेणीवार न्यूनतम अंक (केवल संदर्भ)"),
+                                style = MaterialTheme.typography.titleSmall)
+                            categories.forEach { category ->
+                                Text(category.textAny("label") + ": " +
+                                    mark(category.textAny("minimum_marks")) + " / " +
+                                    mark(category.textAny("denominator_marks")) + " (" +
+                                    mark(category.textAny("minimum_percent")) + "%)",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(attempt.textAny("category_minimums_basis_note"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(t("These are reference thresholds, not a personal pass/fail result. Candidate category and domicile are not inferred.",
+                                "ये संदर्भ हेतु सीमाएँ हैं, व्यक्तिगत उत्तीर्ण/अनुत्तीर्ण परिणाम नहीं। अभ्यर्थी की श्रेणी या निवास का अनुमान नहीं लगाया गया है।"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
             val certificate = certificateEligibility[attemptId]
             val certificateStatus = certificate?.optString("certificate_status").orEmpty()
             val certificateId = certificate?.optLongAny("certificate_id", "certificateId") ?: 0L
@@ -8086,6 +8157,7 @@ private fun AssessmentAttemptScreen(
                         onSubmit = { onSave(question, value) {} },
                         locked = !inProgress || deadlineReached,
                         saving = busy,
+                        language = language,
                         feedback = feedbacks[id],
                         status = if (released) {
                             val correctness = when {
