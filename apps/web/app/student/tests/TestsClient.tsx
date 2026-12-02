@@ -809,17 +809,24 @@ export default function TestsClient(){
     if(!currentAttempt||currentAttempt.status!=='IN_PROGRESS'||autoSubmitted.current)return;
     autoSubmitted.current=true;setBusy(true);setError('');setNotice('');
     try{
+      let pendingAnswersWereNotSaved=false;
       try{await flushSavedAnswers();}
       catch(e){
         if(!automatic)throw e;
-        setNotice('Time expired. The test is being finalized with the answers already saved.');
+        // The server deadline must still finalize the attempt. Keep the failure
+        // visible after the submit response: the result contains only answers
+        // durably saved before the deadline, never the unsaved local draft.
+        pendingAnswersWereNotSaved=true;
       }
       const attemptCourseId=Number(currentAttempt.course_id);
       if(!Number.isSafeInteger(attemptCourseId)||attemptCourseId<=0)throw new Error('This test attempt has no verified course mapping. It was not submitted to another course.');
       const data=await api('/api/v1/learning/assessment-attempts/'+currentAttempt.attempt_id+'/submit?courseId='+encodeURIComponent(String(attemptCourseId)),{method:'POST'});
       setAttempt(data);attemptRef.current=data;setShowSubmit(false);
       setTab(data.status==='RELEASED'?'results':'tests');
-      setNotice(data.status==='RELEASED'?'Your test was submitted and the result has been saved.': 'Your test was submitted. Fill-in, short-answer and long-answer responses are waiting for an assigned staff reviewer. Your final score and feedback will appear after all required answers are checked.');
+      const submissionNotice=data.status==='RELEASED'?'Your test was submitted and the result has been saved.': 'Your test was submitted. Fill-in, short-answer and long-answer responses are waiting for an assigned staff reviewer. Your final score and feedback will appear after all required answers are checked.';
+      setNotice(pendingAnswersWereNotSaved
+        ?'Time expired. One or more latest answers could not be saved and are not included in this result. '+submissionNotice
+        :submissionNotice);
       await loadOverview();
       if(data.status==='RELEASED'){
         try{await loadIncorrectPracticeProgress(Number(data.attempt_id||currentAttempt.attempt_id));}catch{/* Official results remain visible if practice progress is temporarily unavailable. */}
