@@ -174,11 +174,11 @@ class AssessmentAttemptScreenInstrumentedTest {
         assertEquals(0, harness.submitCount)
 
         composeRule.onNodeWithText("Continue test").performClick()
-        assertEquals(0, harness.submitCount, "The learner must be able to cancel and continue the attempt.")
+        assertEquals("The learner must be able to cancel and continue the attempt.", 0, harness.submitCount)
 
         composeRule.onNodeWithText("Submit test").performClick()
         composeRule.onNodeWithText("Submit now").performClick()
-        assertEquals(1, harness.submitCount, "Only explicit confirmation may submit the attempt.")
+        assertEquals("Only explicit confirmation may submit the attempt.", 1, harness.submitCount)
     }
 
     @Test
@@ -199,7 +199,6 @@ class AssessmentAttemptScreenInstrumentedTest {
         composeRule.onNodeWithText("Incorrect").performScrollTo().assertIsDisplayed()
 
         assertEquals(0, harness.submitCount)
-        assertTrue(harness.savedAnswers.isEmpty(),
-            "Reviewing a released result must not write new official attempt answers.")
+        assertTrue("Reviewing a released result must not write new official attempt answers.", harness.savedAnswers.isEmpty())
     }
 }
