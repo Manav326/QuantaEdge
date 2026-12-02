@@ -744,6 +744,18 @@ class AssessmentLifecycleIntegrationTest {
   void bpscManualGradingUsesTheFrozenPolicyAndSeparatesGradedFromReleasedResults() {
     Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
     ManualReviewFixture review=prepareBpscManualReviewAttempt(fixture);
+    // The running attempt has frozen BPSC rules. Editing the current assessment must not
+    // silently turn its manual grade into a legacy zero-floored score.
+    jdbc.update("""
+      update assessment
+      set scoring_policy_code='LEGACY_FRACTIONAL',scoring_policy_version=1,
+          negative_marking_fraction=0
+      where id=?
+      """,fixture.assessmentId());
+    assertEquals("BPSC_TRE_4_2026",jdbc.queryForObject("""
+      select assessment_snapshot->>'scoringPolicyCode'
+      from student_assessment_attempt where id=?
+      """,String.class,review.attemptId()));
     Long graderId=staffWithEducationPermissions(
         "Institution subject expert","CONTENT_AUTHOR","ASSESSMENT_GRADE");
     AuthContext subjectExpert=new AuthContext(
