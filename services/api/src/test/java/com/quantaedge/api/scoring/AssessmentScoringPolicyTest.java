@@ -174,6 +174,7 @@ class AssessmentScoringPolicyTest {
     BigDecimal blank = bpsc.unansweredPenalty(one);
 
     // Full-paper arithmetic: correct +1, wrong -1/3, blank -1/3, explicit E 0.
+    assertEquals(0, bpsc.finalScore(new BigDecimal("150"), zero).compareTo(new BigDecimal("150")));
     assertEquals(0, bpsc.finalScore(BigDecimal.ZERO, wrong.multiply(new BigDecimal("150")))
         .compareTo(new BigDecimal("-50")));
     assertEquals(0, bpsc.finalScore(BigDecimal.ZERO, blank.multiply(new BigDecimal("150")))
@@ -191,7 +192,7 @@ class AssessmentScoringPolicyTest {
     BigDecimal mixedPenalty = wrong.multiply(new BigDecimal("50"))
         .add(blank.multiply(new BigDecimal("50")));
     assertEquals(0, bpsc.finalScore(new BigDecimal("50"), mixedPenalty)
-        .compareTo(new BigDecimal("16.666666666650")));
+        .compareTo(new BigDecimal("16.666666666667")));
   }
 
   @Test
