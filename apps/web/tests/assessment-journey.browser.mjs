@@ -417,7 +417,7 @@ async function runStudentJourney(browser, viewport, options = {}) {
     await page.getByRole("button", { name: /Next/i }).last().click();
     await page.getByText(/Correct/i).first().waitFor({ state: "visible" });
     await page.getByRole("button", { name: /Next/i }).last().click();
-    await page.getByText(/Blank.*one-third penalty/i).waitFor({ state: "visible" });
+    await page.getByText(/Not answered/i).first().waitFor({ state: "visible" });
     await page.getByRole("button", { name: /Next/i }).last().click();
     await page.getByText(/Incorrect/i).first().waitFor({ state: "visible" });
     await saveScreenshot(page, label + "-review-q4");
