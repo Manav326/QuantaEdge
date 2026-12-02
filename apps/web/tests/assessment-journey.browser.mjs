@@ -88,10 +88,10 @@ function buildQuestions(savedAnswers, released) {
         { key: "B", label: "Option B for question " + number },
         { key: "C", label: "Option C for question " + number },
         { key: "D", label: "Option D for question " + number },
-        { key: "E", label: "Not Attempted (E)", notAttempted: true }
+        ...(!isDeletedQuestion ? [{ key: "E", label: "Not Attempted (E)", notAttempted: true }] : [])
       ],
       answer, answerStatus: isDeletedQuestion ? "DELETED" : released ? "GRADED" : "PENDING",
-      maxMarks: isDeletedQuestion ? 0 : 1, isDeletedQuestion,
+      maxMarks: 1, isDeletedQuestion,
       section_code: sectionCode,
       section_result_policy: sectionCode === "LANGUAGE_QUALIFYING" ? "QUALIFYING_ONLY" : "SCORED",
       topic: sectionCode, topic_tags: [sectionCode],
@@ -455,7 +455,9 @@ async function runStudentJourney(browser, viewport, options = {}) {
     await page.getByRole("status", { name: /Deleted question, read only/i }).waitFor({ state: "visible" });
     await page.getByText(/deleted in the adopted final answer key/i).waitFor({ state: "visible" });
     const deletedOptions = page.locator('input[name="question-10031"]');
-    assert.equal(await deletedOptions.count(), 5, "The deleted question's original options must remain visible.");
+    assert.equal(await deletedOptions.count(), 4, "The deleted question's original source options must remain visible.");
+    assert.equal(await page.locator('input[name="question-10031"][value="E"]').count(), 0,
+      "Do not append the BPSC runtime-only E option to a deleted source item.");
     for (let optionIndex = 0; optionIndex < await deletedOptions.count(); optionIndex += 1) {
       assert.equal(await deletedOptions.nth(optionIndex).isDisabled(), true,
         "Deleted question options must be read-only at every viewport.");
