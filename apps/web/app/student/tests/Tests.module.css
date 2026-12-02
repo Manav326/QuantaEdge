@@ -115,6 +115,12 @@
 .questionProgress{height:3px;background:#f1f3f7}.questionProgress i{display:block;height:100%;background:linear-gradient(90deg,#fb923c,#c2410c);transition:width .2s}
 .questionPanel>h2{font-size:16px;line-height:1.8;letter-spacing:-.2px;font-weight:750;color:#233148;margin:0;padding:22px 20px}
 .questionPromptText{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.8;letter-spacing:-.2px;font-weight:750;color:var(--qe-text-primary,#233148);margin:0;padding:22px 20px}
+.deletedQuestionNotice{display:flex;align-items:flex-start;gap:10px;margin:14px 20px 4px;padding:11px 13px;border:1px solid var(--qe-border,#dfe5ed);border-left:4px solid var(--qe-color-error,#b42318);border-radius:10px;background:var(--qe-surface-muted,#f5f7fa);color:var(--qe-text-primary,#233148);font-size:12px;line-height:1.55}
+.deletedQuestionNotice strong{flex:0 0 auto;padding:3px 7px;border-radius:6px;background:var(--qe-color-error-container,#fee4e2);color:var(--qe-color-on-error-container,#912018);font-size:10px;letter-spacing:.7px}
+.deletedQuestionNotice span{min-width:0}
+.deletedOption,.deletedOption:hover{cursor:not-allowed;border-color:var(--qe-border,#dfe5ed);background:var(--qe-surface-muted,#f5f7fa);color:var(--qe-text-secondary,#667085)}
+.deletedOption input{cursor:not-allowed}
+.questionNumbers button.deletedQuestionNumber:not(.currentNumber){border-style:dashed;border-color:var(--qe-border-strong,#cbd5e1);background:var(--qe-surface-muted,#f5f7fa);color:var(--qe-text-secondary,#667085);text-decoration:line-through}
 .questionPromptBody{display:grid;gap:0;min-width:0}
 .questionCodeBlock,.optionCodeBlock{display:block;max-width:100%;overflow-x:auto;white-space:pre;tab-size:4;font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;letter-spacing:0;font-weight:500;line-height:1.55;color:var(--qe-text-primary,#233148);background:var(--qe-surface-muted,#f5f7fa);border:1px solid var(--qe-border,#dfe5ed);border-radius:9px}
 .questionCodeBlock{margin:4px 20px 18px;padding:13px 15px;font-size:13px}
