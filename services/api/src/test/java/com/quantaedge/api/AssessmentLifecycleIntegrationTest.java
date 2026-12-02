@@ -929,8 +929,8 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals("BPSC integration question 31",deleted.get("prompt"));
     assertEquals("",deleted.get("answer"));
     assertEquals(0,new BigDecimal(String.valueOf(deleted.get("maxMarks"))).compareTo(BigDecimal.ONE));
-    assertEquals(4,((List<?>)deleted.get("options")).size(),
-        "The original source options remain visible for read-only reference.");
+    assertEquals(5,((List<?>)deleted.get("options")).size(),
+        "All four original source options plus the BPSC runtime-only E option remain visible for read-only reference.");
     assertFalse(deleted.containsKey("correctAnswer"),
         "A deleted item must not reveal or imply a correct option.");
     assertEquals(120,new BigDecimal(String.valueOf(started.get("max_score"))).intValue(),
