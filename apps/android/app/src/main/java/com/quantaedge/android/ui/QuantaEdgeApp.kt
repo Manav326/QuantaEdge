@@ -4250,7 +4250,52 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
         AppRoute.RECORDING_PLAYER
     )
 
+    suspend fun persistPendingAssessmentAnswers(
+        attemptSnapshot: JSONObject,
+        pendingAnswersByQuestion: Map<String, String>
+    ) {
+        if (attemptSnapshot.optBoolean("offlineMode")) {
+            withContext(Dispatchers.IO) {
+                offlineAssessmentStore.saveAttempt(attemptSnapshot, pendingAnswersByQuestion, "DRAFT")
+            }
+            return
+        }
+        if (pendingAnswersByQuestion.isEmpty()) return
+        val attemptId = attemptSnapshot.longAny("attempt_id", "attemptId", "id")
+        val courseId = attemptSnapshot.longAny("course_id", "courseId", "program_id")
+            .takeIf { it > 0L } ?: currentCourseId
+        if (attemptId <= 0L || courseId <= 0L) {
+            throw IOException("The active test could not be saved because its course or attempt identity is missing.")
+        }
+        val payload = JSONArray()
+        pendingAnswersByQuestion.forEach { (rawQuestionId, answer) ->
+            val questionId = rawQuestionId.toLongOrNull()
+                ?: throw IOException("One of the pending test answers has an invalid question ID.")
+            payload.put(JSONObject().put("attemptQuestionId", questionId).put("answer", answer))
+        }
+        ApiClient.putObject(
+            "/api/v1/learning/assessment-attempts/" + attemptId + "/answers?courseId=" + courseId,
+            JSONObject().put("answers", payload)
+        )
+    }
+
     fun goBack() {
+        if (route == AppRoute.ASSESSMENT_ATTEMPT &&
+            assessmentAttempt.textAny("status") == "IN_PROGRESS" &&
+            !assessmentAttempt.optBoolean("offlinePendingSync")) {
+            val attemptSnapshot = JSONObject(assessmentAttempt.toString())
+            val pendingAnswerSnapshot = answers.toMap()
+            runTask {
+                persistPendingAssessmentAnswers(attemptSnapshot, pendingAnswerSnapshot)
+                route = AppRoute.ASSESSMENTS
+                status = if (language == "hi") {
+                    "आपके उत्तर सुरक्षित हैं। टेस्ट बाद में जारी रख सकते हैं।"
+                } else {
+                    "Your answers are saved. You can resume this test later."
+                }
+            }
+            return
+        }
         if (liveBroadcastVideoId.isNotBlank()) {
             liveBroadcastVideoId = ""
             liveBroadcastTitle = ""
