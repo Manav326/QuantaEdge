@@ -7683,7 +7683,7 @@ private fun studentAssessmentTopicMetrics(
 }
 
 @Composable
-private fun AssessmentAttemptScreen(
+internal fun AssessmentAttemptScreen(
     attempt: JSONObject,
     answers: MutableMap<String, String>,
     feedbacks: MutableMap<String, String>,
