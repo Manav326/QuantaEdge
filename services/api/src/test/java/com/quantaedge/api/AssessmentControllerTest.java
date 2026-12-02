@@ -87,7 +87,7 @@ class AssessmentControllerTest {
   }
 
   @Test
-  void importedTreReviewProjectsSourcePageCoordinatesAndPaperUrlIntoReviewerContract() {
+  void importedTreReviewProjectsSourcePageCoordinatesAndPaperUrlIntoReviewerContract() throws Exception {
     when(authorization.requirePermission(author,"CONTENT_REVIEW")).thenReturn(author);
     when(jdbc.queryForObject(contains("select count(*) from curriculum_program p"),eq(Long.class),any(Object[].class)))
         .thenReturn(1L);
