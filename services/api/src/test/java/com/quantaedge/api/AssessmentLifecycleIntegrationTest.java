@@ -969,9 +969,9 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals(0,new BigDecimal(String.valueOf(releasedDeleted.get("awardedMarks"))).compareTo(BigDecimal.ZERO));
     assertEquals(0,new BigDecimal(String.valueOf(releasedDeleted.get("penaltyMarks"))).compareTo(BigDecimal.ZERO));
     assertEquals(0,new BigDecimal(String.valueOf(submitted.get("max_score"))).compareTo(new BigDecimal("119")));
-    assertEquals(new BigDecimal("-39.33"),
+    assertEquals(new BigDecimal("-38.33"),
         new BigDecimal(String.valueOf(submitted.get("final_score"))).setScale(2,java.math.RoundingMode.HALF_UP),
-        "Only the 118 remaining blank merit questions attract penalties; the deleted question attracts none.");
+        "The one correct merit answer earns one mark; only the 118 remaining blank merit questions attract penalties.");
     assertEquals("DELETED",jdbc.queryForObject("""
       select answer_status from student_assessment_answer where attempt_question_id=?
       """,String.class,deletedQuestionId));
