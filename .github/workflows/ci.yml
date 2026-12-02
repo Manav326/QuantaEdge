@@ -464,6 +464,11 @@ jobs:
         run: npm install --no-package-lock --no-audit --no-fund
       - name: Install Chromium for real browser interaction tests
         run: npx --yes --package=playwright@1.56.1 playwright install chromium
+      - name: Build student web app for production-mode browser acceptance
+        working-directory: apps/web
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
       - name: Validate assessment browser runner syntax
         working-directory: apps/web
         run: node --check tests/assessment-journey.browser.mjs
