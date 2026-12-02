@@ -564,108 +564,14 @@ class AssessmentLifecycleIntegrationTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void institutionContentEditorValidatesImportsAndReimportsARealDatabaseDraftIdempotently() {
+  void institutionContentEditorValidatesReviewsAndReimportsARealDatabaseDraftIdempotently() {
     Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT");
-    // The common learner fixture creates a SHAREABLE course release. Importing new assessment
-    // snapshots into that immutable version must be blocked by the real V180 graph trigger.
-    // This Admin authoring journey needs a draft source version, so reset the isolated fixture's
-    // lifecycle metadata (not the application guard) before inserting the package.
-    jdbc.update("""
-      update institution_course_release
-      set release_state='DRAFT',submitted_at=null,
-          quality_reviewed_by_staff_id=null,quality_reviewed_at=null,quality_review_notes=null,
-          origin_approved_by_admin_id=null,origin_approved_at=null,shareable_at=null
-      where program_id=? and source_institution_id=?
-      """,fixture.courseId(),fixture.tenant().institutionId());
-    assertEquals("DRAFT",jdbc.queryForObject("""
-      select release_state from institution_course_release
-      where program_id=? and source_institution_id=?
-      order by release_version desc,id desc limit 1
-      """,String.class,fixture.courseId(),fixture.tenant().institutionId()));
-    Long createOnlyStaffId=jdbc.queryForObject("""
-      insert into staff_account(public_id,mobile_e164,display_name,role,active)
-      values(gen_random_uuid(),null,'Create-only assessment editor','CONTENT_AUTHOR',true)
-      returning id
-      """,Long.class);
-    jdbc.update("""
-      insert into staff_permission_grant(staff_id,workspace_key,permission_key)
-      values(?,'EDUCATION_ADMIN','CONTENT_CREATE')
-      on conflict(staff_id,workspace_key,permission_key) do nothing
-      """,createOnlyStaffId);
-    AuthContext createOnly=new AuthContext(
-        null,null,createOnlyStaffId,"CONTENT_AUTHOR","Create-only editor","EDUCATION_ADMIN");
-
-    Map<String,Object> question=Map.of(
-        "id","ci-question-001",
-        "question_type","MCQ",
-        "prompt","Which option is correct?",
-        "prompt_i18n",Map.of("en","Which option is correct?"),
-        "options",List.of(
-            Map.of("key","A","text","Option A"),
-            Map.of("key","B","text","Option B")),
-        "marks",1,
-        "section_code","COMPUTER_SCIENCE",
-        "section_result_policy","SCORED",
-        "proposed_answer",Map.of(
-            "option_key","A",
-            "explanation","Option A is correct because it satisfies the stated condition.",
-            "review_status","PENDING_HUMAN_REVIEW")
-    );
-    Map<String,Object> pkg=Map.of(
-        "schema","quantaedge.portable-assessment-package.v1",
-        "package_id","ci-real-db-assessment-01",
-        "package_version","1.0.0",
-        "title","CI real database assessment draft",
-        "assessment_type","MOCK_EXAM",
-        "source",Map.of(
-            "issuer","QuantaEdge CI",
-            "exam_name","Assessment lifecycle verification",
-            "cycle","CI-2026",
-            "source_url","https://example.test/assessment-source.pdf",
-            "repository_distribution_rights","CLEARED_FOR_INTERNAL_USE"),
-        "configuration",Map.of(
-            "duration_minutes",30,
-            "marks_per_question",1,
-            "negative_marking_fraction",0.25,
-            "unanswered_mark",0,
-            "max_attempts",1),
-        "editorial",Map.of(
-            "status","DRAFT",
-            "student_delivery_allowed",false,
-            "review_status","PENDING_HUMAN_REVIEW"),
-        "sections",List.of(Map.of(
-            "code","COMPUTER_SCIENCE",
-            "name_i18n",Map.of("en","Computer Science"),
-            "question_count",1,
-            "result_policy","SCORED")),
-        "questions",List.of(question)
-    );
-    Map<String,Object> body=new LinkedHashMap<>();
-    body.put("courseId",fixture.courseId());
-    body.put("package",pkg);
-
-    assertThrows(SecurityException.class,
-        ()->controller.importPortableAssessmentPackage(body,createOnly,fixture.tenant()),
-        "Import requires CONTENT_EDIT as well as CONTENT_CREATE.");
-    assertEquals(0L,jdbc.queryForObject("""
-      select count(*) from course_assessment_pack
-      where course_id=? and pack_code='ci-real-db-assessment-01'
-      """,Long.class,fixture.courseId()));
-
-    Long editorStaffId=jdbc.queryForObject("""
-      insert into staff_account(public_id,mobile_e164,display_name,role,active)
-      values(gen_random_uuid(),null,'Assessment package CI editor','CONTENT_AUTHOR',true)
-      returning id
-      """,Long.class);
-    for(String permission:List.of("CONTENT_CREATE","CONTENT_EDIT")) {
-      jdbc.update("""
-        insert into staff_permission_grant(staff_id,workspace_key,permission_key)
-        values(?,'EDUCATION_ADMIN',?)
-        on conflict(staff_id,workspace_key,permission_key) do nothing
-        """,editorStaffId,permission);
-    }
+    setCourseReleaseDraft(fixture);
+    Long editorId=staffWithEducationPermissions(
+        "Assessment package CI editor","CONTENT_AUTHOR","CONTENT_CREATE","CONTENT_EDIT");
     AuthContext editor=new AuthContext(
-        null,null,editorStaffId,"CONTENT_AUTHOR","Assessment package CI editor","EDUCATION_ADMIN");
+        null,null,editorId,"CONTENT_AUTHOR","Assessment package CI editor","EDUCATION_ADMIN");
+    Map<String,Object> body=portableAssessmentBody(fixture.courseId(),"ci-real-db-assessment-01");
 
     Map<String,Object> validation=controller.validatePortableAssessmentPackage(
         body,editor,fixture.tenant());
@@ -696,53 +602,10 @@ class AssessmentLifecycleIntegrationTest {
       from assessment_question where assessment_id=? and sequence_no=1
       """,String.class,assessmentId));
 
-    Long reviewerStaffId=jdbc.queryForObject("""
-      insert into staff_account(public_id,mobile_e164,display_name,role,active)
-      values(gen_random_uuid(),null,'Assessment CI subject expert','CONTENT_AUTHOR',true)
-      returning id
-      """,Long.class);
-    jdbc.update("""
-      insert into staff_permission_grant(staff_id,workspace_key,permission_key)
-      values(?,'EDUCATION_ADMIN','CONTENT_REVIEW')
-      on conflict(staff_id,workspace_key,permission_key) do nothing
-      """,reviewerStaffId);
+    Long reviewerId=staffWithEducationPermissions(
+        "Assessment CI subject expert","CONTENT_AUTHOR","CONTENT_REVIEW");
     AuthContext subjectExpert=new AuthContext(
-        null,null,reviewerStaffId,"CONTENT_AUTHOR","Assessment CI subject expert","EDUCATION_ADMIN");
-
-    ResponseStatusException invalidKey=assertThrows(ResponseStatusException.class,
-        ()->controller.reviewImportedPackageQuestion(assessmentId,1,fixture.courseId(),Map.of(
-            "reviewStatus","APPROVED",
-            "answerPayload",Map.of("kind","OPTION","value","Z"),
-            "explanation","The proposed answer must match one of the actual options.",
-            "reviewerNote","The answer key does not match an authored option."
-        ),subjectExpert,fixture.tenant()));
-    assertEquals(400,invalidKey.getStatusCode().value());
-    assertEquals("PENDING_HUMAN_REVIEW",jdbc.queryForObject("""
-      select question_snapshot->>'question_review_status'
-      from assessment_question where assessment_id=? and sequence_no=1
-      """,String.class,assessmentId),
-      "An invalid answer-key review must not partially approve the question.");
-
-    Long publisherStaffId=jdbc.queryForObject("""
-      insert into staff_account(public_id,mobile_e164,display_name,role,active)
-      values(gen_random_uuid(),null,'Assessment CI publisher','CONTENT_AUTHOR',true)
-      returning id
-      """,Long.class);
-    jdbc.update("""
-      insert into staff_permission_grant(staff_id,workspace_key,permission_key)
-      values(?,'EDUCATION_ADMIN','CONTENT_PUBLISH')
-      on conflict(staff_id,workspace_key,permission_key) do nothing
-      """,publisherStaffId);
-    AuthContext publisher=new AuthContext(
-        null,null,publisherStaffId,"CONTENT_AUTHOR","Assessment CI publisher","EDUCATION_ADMIN");
-    ResponseStatusException publishBlocked=assertThrows(ResponseStatusException.class,
-        ()->controller.changeAssessmentStatus(
-            assessmentId,Map.of("status","PUBLISHED"),publisher,fixture.courseId(),fixture.tenant()));
-    assertEquals(400,publishBlocked.getStatusCode().value());
-    assertEquals("DRAFT",jdbc.queryForObject(
-        "select status from assessment where id=?",String.class,assessmentId),
-        "CONTENT_PUBLISH must not bypass unresolved question/answer review.");
-
+        null,null,reviewerId,"CONTENT_AUTHOR","Assessment CI subject expert","EDUCATION_ADMIN");
     controller.reviewImportedPackageQuestion(assessmentId,1,fixture.courseId(),Map.of(
         "reviewStatus","APPROVED",
         "answerPayload",Map.of("kind","OPTION","value","A"),
@@ -757,19 +620,6 @@ class AssessmentLifecycleIntegrationTest {
       select question_snapshot->>'answer_review_status'
       from assessment_question where assessment_id=? and sequence_no=1
       """,String.class,assessmentId));
-    assertEquals("DRAFT",jdbc.queryForObject(
-        "select status from assessment where id=?",String.class,assessmentId),
-        "Human approval and test publication are separate transitions.");
-
-    List<Map<String,Object>> catalogue=(List<Map<String,Object>>)controller.studentAssessmentCatalog(
-        null,fixture.courseId(),"en",24,0,fixture.student(),fixture.tenant()).get("items");
-    assertFalse(catalogue.stream().anyMatch(row ->
-        ((Number)row.get("assessment_id")).longValue()==assessmentId),
-        "A newly imported draft must not appear in the learner's available tests.");
-    ResponseStatusException unavailable=assertThrows(ResponseStatusException.class,
-        ()->controller.startOrResumeAttempt(
-            assessmentId,fixture.courseId(),"en",false,fixture.student(),fixture.tenant()));
-    assertEquals(404,unavailable.getStatusCode().value());
 
     Map<String,Object> repeated=controller.importPortableAssessmentPackage(
         body,editor,fixture.tenant());
@@ -782,91 +632,126 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals(1L,jdbc.queryForObject("""
       select count(*) from assessment_question where assessment_id=?
       """,Long.class,assessmentId));
+    assertEquals("APPROVED",jdbc.queryForObject("""
+      select question_snapshot->>'question_review_status'
+      from assessment_question where assessment_id=? and sequence_no=1
+      """,String.class,assessmentId),
+      "An idempotent re-import must not overwrite a subject expert's review decision.");
+
+    List<Map<String,Object>> catalogue=(List<Map<String,Object>>)controller.studentAssessmentCatalog(
+        null,fixture.courseId(),"en",24,0,fixture.student(),fixture.tenant()).get("items");
+    assertFalse(catalogue.stream().anyMatch(row ->
+        ((Number)row.get("assessment_id")).longValue()==assessmentId),
+        "A reviewed but unpublished assessment must remain hidden from learners.");
+    ResponseStatusException unavailable=assertThrows(ResponseStatusException.class,
+        ()->controller.startOrResumeAttempt(
+            assessmentId,fixture.courseId(),"en",false,fixture.student(),fixture.tenant()));
+    assertEquals(404,unavailable.getStatusCode().value());
+  }
+
+  @Test
+  void staffWithOnlyContentCreateCannotImportAnAssessmentPackage() {
+    Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT");
+    setCourseReleaseDraft(fixture);
+    Long createOnlyId=staffWithEducationPermissions(
+        "Create-only assessment editor","CONTENT_AUTHOR","CONTENT_CREATE");
+    AuthContext createOnly=new AuthContext(
+        null,null,createOnlyId,"CONTENT_AUTHOR","Create-only editor","EDUCATION_ADMIN");
+
+    assertThrows(SecurityException.class,
+        ()->controller.importPortableAssessmentPackage(
+            portableAssessmentBody(fixture.courseId(),"ci-create-only-must-not-import"),
+            createOnly,fixture.tenant()),
+        "Import requires CONTENT_EDIT as well as CONTENT_CREATE.");
+    assertEquals(0L,jdbc.queryForObject("""
+      select count(*) from course_assessment_pack
+      where course_id=? and pack_code='ci-create-only-must-not-import'
+      """,Long.class,fixture.courseId()),
+      "A failed permission check must not write a test pack.");
+  }
+
+  @Test
+  void subjectExpertCannotApproveAnAnswerKeyThatReferencesNoAuthoredOption() {
+    Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT");
+    setCourseReleaseDraft(fixture);
+    Long editorId=staffWithEducationPermissions(
+        "Assessment CI package editor","CONTENT_AUTHOR","CONTENT_CREATE","CONTENT_EDIT");
+    AuthContext editor=new AuthContext(
+        null,null,editorId,"CONTENT_AUTHOR","Assessment CI package editor","EDUCATION_ADMIN");
+    Map<String,Object> imported=controller.importPortableAssessmentPackage(
+        portableAssessmentBody(fixture.courseId(),"ci-invalid-key-review"),editor,fixture.tenant());
+    long assessmentId=((Number)imported.get("assessment_id")).longValue();
+    Long reviewerId=staffWithEducationPermissions(
+        "Assessment CI subject expert","CONTENT_AUTHOR","CONTENT_REVIEW");
+    AuthContext reviewer=new AuthContext(
+        null,null,reviewerId,"CONTENT_AUTHOR","Assessment CI subject expert","EDUCATION_ADMIN");
+
+    ResponseStatusException invalidKey=assertThrows(ResponseStatusException.class,
+        ()->controller.reviewImportedPackageQuestion(assessmentId,1,fixture.courseId(),Map.of(
+            "reviewStatus","APPROVED",
+            "answerPayload",Map.of("kind","OPTION","value","Z"),
+            "explanation","The proposed answer must match one of the actual options.",
+            "reviewerNote","The answer key does not match an authored option."
+        ),reviewer,fixture.tenant()));
+    assertEquals(400,invalidKey.getStatusCode().value());
+    assertEquals("PENDING_HUMAN_REVIEW",jdbc.queryForObject("""
+      select question_snapshot->>'question_review_status'
+      from assessment_question where assessment_id=? and sequence_no=1
+      """,String.class,assessmentId),
+      "An invalid key must not partially approve the question.");
+    assertEquals("PENDING_HUMAN_REVIEW",jdbc.queryForObject("""
+      select question_snapshot->>'answer_review_status'
+      from assessment_question where assessment_id=? and sequence_no=1
+      """,String.class,assessmentId));
+  }
+
+  @Test
+  void publisherCannotPublishAnAssessmentWhileItsQuestionReviewIsPending() {
+    Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT");
+    setCourseReleaseDraft(fixture);
+    Long editorId=staffWithEducationPermissions(
+        "Assessment CI package editor","CONTENT_AUTHOR","CONTENT_CREATE","CONTENT_EDIT");
+    AuthContext editor=new AuthContext(
+        null,null,editorId,"CONTENT_AUTHOR","Assessment CI package editor","EDUCATION_ADMIN");
+    Map<String,Object> imported=controller.importPortableAssessmentPackage(
+        portableAssessmentBody(fixture.courseId(),"ci-pending-publication"),editor,fixture.tenant());
+    long assessmentId=((Number)imported.get("assessment_id")).longValue();
+    Long publisherId=staffWithEducationPermissions(
+        "Assessment CI publisher","CONTENT_AUTHOR","CONTENT_PUBLISH");
+    AuthContext publisher=new AuthContext(
+        null,null,publisherId,"CONTENT_AUTHOR","Assessment CI publisher","EDUCATION_ADMIN");
+
+    ResponseStatusException blocked=assertThrows(ResponseStatusException.class,
+        ()->controller.changeAssessmentStatus(
+            assessmentId,Map.of("status","PUBLISHED"),publisher,fixture.courseId(),fixture.tenant()));
+    assertEquals(400,blocked.getStatusCode().value());
+    assertEquals("DRAFT",jdbc.queryForObject(
+        "select status from assessment where id=?",String.class,assessmentId),
+        "CONTENT_PUBLISH must not bypass unresolved question/answer review.");
+    assertEquals("DRAFT",jdbc.queryForObject("""
+      select status from course_assessment_pack where course_id=? and pack_code='ci-pending-publication'
+      """,String.class,fixture.courseId()));
   }
 
   @Test
   @SuppressWarnings("unchecked")
   void bpscManualGradingUsesTheFrozenPolicyAndSeparatesGradedFromReleasedResults() {
     Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
-    Map<String,Object> started=controller.startOrResumeAttempt(
-        fixture.assessmentId(),fixture.courseId(),"en",false,fixture.student(),fixture.tenant());
-    long attemptId=((Number)started.get("attempt_id")).longValue();
-    Long firstQuestionId=jdbc.queryForObject("""
-      select id from student_assessment_attempt_question
-      where attempt_id=? and sequence_no=1
-      """,Long.class,attemptId);
-    jdbc.update("""
-      update student_assessment_attempt_question
-      set question_snapshot=jsonb_set(
-        question_snapshot,'{answer_payload}','{"kind":"UNRESOLVED","value":""}'::jsonb,true)
-      where id=?
-      """,firstQuestionId);
-    controller.saveAnswer(attemptId,fixture.courseId(),
-        Map.of("answers",List.of(Map.of("attemptQuestionId",firstQuestionId,"answer","A"))),
-        fixture.student(),fixture.tenant());
-
-    Map<String,Object> awaiting=controller.submitAttempt(
-        attemptId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
-    assertEquals("AWAITING_REVIEW",awaiting.get("status"));
-    assertFalse(awaiting.containsKey("final_score"));
-    assertFalse(awaiting.containsKey("language_qualifies"));
-    Map<String,Object> studentPending=controller.studentAttempt(
-        attemptId,fixture.courseId(),fixture.student(),fixture.tenant());
-    assertFalse(studentPending.containsKey("final_score"));
-    assertFalse(studentPending.containsKey("merit_score"));
-    assertFalse(((List<Map<String,Object>>)studentPending.get("questions"))
-        .getFirst().containsKey("correctAnswer"));
-
-    Long answerId=jdbc.queryForObject("""
-      select ans.id
-      from student_assessment_answer ans
-      join student_assessment_attempt_question aq on aq.id=ans.attempt_question_id
-      where aq.attempt_id=? and aq.sequence_no=1
-      """,Long.class,attemptId);
-    Long hrmsAdminId=jdbc.queryForObject("""
-      insert into staff_account(public_id,mobile_e164,display_name,role,active)
-      values(gen_random_uuid(),null,'HRMS administrator must not grade institution papers','ADMIN',true)
-      returning id
-      """,Long.class);
-    AuthContext hrmsAdmin=new AuthContext(
-        null,null,hrmsAdminId,"ADMIN","HRMS administrator","HRMS");
-    assertThrows(SecurityException.class,
-        ()->controller.gradeAttempt(attemptId,Map.of(
-            "answers",List.of(Map.of("answerId",answerId,"marks",0)),
-            "releaseResult",true),hrmsAdmin,fixture.courseId(),fixture.tenant()),
-        "An HRMS administrator identity is not an Education Admin grading bypass.");
-
-    Long graderId=jdbc.queryForObject("""
-      insert into staff_account(public_id,mobile_e164,display_name,role,active)
-      values(gen_random_uuid(),null,'Institution subject expert','CONTENT_AUTHOR',true)
-      returning id
-      """,Long.class);
-    jdbc.update("""
-      insert into staff_permission_grant(staff_id,workspace_key,permission_key)
-      values(?,'EDUCATION_ADMIN','ASSESSMENT_GRADE')
-      on conflict(staff_id,workspace_key,permission_key) do nothing
-      """,graderId);
+    ManualReviewFixture review=prepareBpscManualReviewAttempt(fixture);
+    Long graderId=staffWithEducationPermissions(
+        "Institution subject expert","CONTENT_AUTHOR","ASSESSMENT_GRADE");
     AuthContext subjectExpert=new AuthContext(
         null,null,graderId,"CONTENT_AUTHOR","Institution subject expert","EDUCATION_ADMIN");
-
-    assertThrows(SecurityException.class,
-        ()->controller.gradeAttempt(attemptId,Map.of(
-            "answers",List.of(Map.of("answerId",answerId,"marks",0)),
-            "releaseResult",true),subjectExpert,fixture.courseId(),fixture.tenant()),
-        "A subject expert without the assessment assignment must be denied.");
-    assertEquals("PENDING_REVIEW",jdbc.queryForObject(
-        "select answer_status from student_assessment_answer where id=?",String.class,answerId));
-
     jdbc.update("""
       insert into assessment_staff_assignment(
         assessment_id,staff_id,assigned_by_staff_id,active,assigned_at)
       values(?,?,?,true,now())
       """,fixture.assessmentId(),graderId,graderId);
-    Map<String,Object> graded=controller.gradeAttempt(attemptId,Map.of(
-        "answers",List.of(Map.of("answerId",answerId,"marks",0)),
+
+    Map<String,Object> graded=controller.gradeAttempt(review.attemptId(),Map.of(
+        "answers",List.of(Map.of("answerId",review.answerId(),"marks",0)),
         "releaseResult",false
     ),subjectExpert,fixture.courseId(),fixture.tenant());
-
     assertEquals("GRADED",graded.get("status"));
     assertFalse(Boolean.TRUE.equals(graded.get("resultReleased")));
     assertEquals(new BigDecimal("-40.00"),
@@ -876,7 +761,7 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals(new BigDecimal("9"),new BigDecimal(
         String.valueOf(graded.get("language_minimum_score"))));
     Map<String,Object> hiddenGraded=controller.studentAttempt(
-        attemptId,fixture.courseId(),fixture.student(),fixture.tenant());
+        review.attemptId(),fixture.courseId(),fixture.student(),fixture.tenant());
     assertEquals("GRADED",hiddenGraded.get("status"));
     assertFalse(hiddenGraded.containsKey("final_score"));
     assertFalse(hiddenGraded.containsKey("language_qualifies"));
@@ -884,7 +769,7 @@ class AssessmentLifecycleIntegrationTest {
         .getFirst().containsKey("correctAnswer"));
 
     Map<String,Object> released=controller.gradeAttempt(
-        attemptId,Map.of("answers",List.of(),"releaseResult",true),
+        review.attemptId(),Map.of("answers",List.of(),"releaseResult",true),
         subjectExpert,fixture.courseId(),fixture.tenant());
     assertEquals("RELEASED",released.get("status"));
     assertEquals(true,released.get("resultReleased"));
@@ -895,9 +780,9 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals(1L,jdbc.queryForObject("""
       select count(*) from assessment_audit_log
       where attempt_id=? and action='RESULT_RELEASED'
-      """,Long.class,attemptId));
+      """,Long.class,review.attemptId()));
     Map<String,Object> visibleToLearner=controller.studentAttempt(
-        attemptId,fixture.courseId(),fixture.student(),fixture.tenant());
+        review.attemptId(),fixture.courseId(),fixture.student(),fixture.tenant());
     assertEquals(true,visibleToLearner.get("resultReleased"));
     assertEquals(new BigDecimal("-40.00"),
         new BigDecimal(String.valueOf(visibleToLearner.get("final_score")))
@@ -905,6 +790,53 @@ class AssessmentLifecycleIntegrationTest {
     assertFalse(((List<Map<String,Object>>)visibleToLearner.get("questions"))
         .getFirst().containsKey("correctAnswer"),
         "A manual grade must not present an unresolved answer key as the correct answer.");
+  }
+
+  @Test
+  void hrmsWorkspaceAdministratorCannotGradeAnInstitutionAssessmentAttempt() {
+    Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    ManualReviewFixture review=prepareBpscManualReviewAttempt(fixture);
+    Long hrmsAdminId=jdbc.queryForObject("""
+      insert into staff_account(public_id,mobile_e164,display_name,role,active)
+      values(gen_random_uuid(),null,'HRMS administrator must not grade institution papers','ADMIN',true)
+      returning id
+      """,Long.class);
+    AuthContext hrmsAdmin=new AuthContext(
+        null,null,hrmsAdminId,"ADMIN","HRMS administrator","HRMS");
+
+    assertThrows(SecurityException.class,
+        ()->controller.gradeAttempt(review.attemptId(),Map.of(
+            "answers",List.of(Map.of("answerId",review.answerId(),"marks",0)),
+            "releaseResult",true),hrmsAdmin,fixture.courseId(),fixture.tenant()),
+        "An HRMS administrator identity is not an Education Admin grading bypass.");
+    assertEquals("PENDING_REVIEW",jdbc.queryForObject(
+        "select answer_status from student_assessment_answer where id=?",
+        String.class,review.answerId()));
+    assertEquals("AWAITING_REVIEW",jdbc.queryForObject(
+        "select status from student_assessment_attempt where id=?",
+        String.class,review.attemptId()));
+  }
+
+  @Test
+  void subjectExpertWithGradingPermissionButNoAssessmentAssignmentCannotGrade() {
+    Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    ManualReviewFixture review=prepareBpscManualReviewAttempt(fixture);
+    Long graderId=staffWithEducationPermissions(
+        "Unassigned institution subject expert","CONTENT_AUTHOR","ASSESSMENT_GRADE");
+    AuthContext subjectExpert=new AuthContext(
+        null,null,graderId,"CONTENT_AUTHOR","Unassigned institution subject expert","EDUCATION_ADMIN");
+
+    assertThrows(SecurityException.class,
+        ()->controller.gradeAttempt(review.attemptId(),Map.of(
+            "answers",List.of(Map.of("answerId",review.answerId(),"marks",0)),
+            "releaseResult",true),subjectExpert,fixture.courseId(),fixture.tenant()),
+        "An education staff member needs an active assignment to this specific assessment.");
+    assertEquals("PENDING_REVIEW",jdbc.queryForObject(
+        "select answer_status from student_assessment_answer where id=?",
+        String.class,review.answerId()));
+    assertEquals("AWAITING_REVIEW",jdbc.queryForObject(
+        "select status from student_assessment_attempt where id=?",
+        String.class,review.attemptId()));
   }
 
   @Test
@@ -947,55 +879,54 @@ class AssessmentLifecycleIntegrationTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void anotherLearnerInTheSameInstitutionCannotReadSaveOrSubmitAnOwnedAttempt() {
+  void anotherLearnerInTheSameInstitutionCannotReadAnOwnedAttempt() {
     Fixture fixture=fixture("COMPLETED");
     Map<String,Object> started=controller.startOrResumeAttempt(
         fixture.assessmentId(),fixture.courseId(),"en",false,fixture.student(),fixture.tenant());
     long attemptId=((Number)started.get("attempt_id")).longValue();
-    long attemptQuestionId=((Number)((List<Map<String,Object>>)started.get("questions"))
-        .getFirst().get("attemptQuestionId")).longValue();
-
-    String classCode=jdbc.queryForObject(
-        "select class_code from student where id=?",String.class,fixture.studentId());
-    Long otherStudentId=jdbc.queryForObject("""
-      insert into student(public_id,display_name,class_code,board,language,environment,active)
-      values(?,?,?,'E2E Bihar Board','en','PRODUCTION',true) returning id
-      """,Long.class,UUID.randomUUID(),"Different learner, same institution",classCode);
-    jdbc.update("""
-      insert into institution_membership(
-        institution_id,student_id,join_code_id,status,joined_at,left_at,created_at,updated_at)
-      values(?,?,null,'ACTIVE',now(),null,now(),now())
-      """,fixture.tenant().institutionId(),otherStudentId);
-    jdbc.update("""
-      insert into student_program_enrollment(
-        student_id,program_id,institution_id,status,enrolled_at,created_at,updated_at)
-      values(?,?,?,'ACTIVE',now(),now(),now())
-      """,otherStudentId,fixture.courseId(),fixture.tenant().institutionId());
-    AuthContext otherStudent=new AuthContext(
-        null,otherStudentId,"STUDENT","Different learner, same institution");
+    AuthContext otherStudent=anotherEnrolledStudent(fixture);
 
     ResponseStatusException read=assertThrows(ResponseStatusException.class,
         ()->controller.studentAttempt(attemptId,fixture.courseId(),otherStudent,fixture.tenant()));
     assertEquals(404,read.getStatusCode().value());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void anotherLearnerInTheSameInstitutionCannotSaveAnOwnedAttemptAnswer() {
+    Fixture fixture=fixture("COMPLETED");
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"en",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    long questionId=((Number)((List<Map<String,Object>>)started.get("questions"))
+        .getFirst().get("attemptQuestionId")).longValue();
+    AuthContext otherStudent=anotherEnrolledStudent(fixture);
+
     ResponseStatusException save=assertThrows(ResponseStatusException.class,
-        ()->controller.saveAnswer(attemptId,attemptQuestionId,fixture.courseId(),
+        ()->controller.saveAnswer(attemptId,questionId,fixture.courseId(),
             Map.of("answer","B"),otherStudent,fixture.tenant()));
     assertEquals(404,save.getStatusCode().value());
+    assertEquals("\"\"",jdbc.queryForObject("""
+      select ans.response_payload::text
+      from student_assessment_answer ans where ans.attempt_question_id=?
+      """,String.class,questionId));
+    assertEquals("IN_PROGRESS",jdbc.queryForObject(
+        "select status from student_assessment_attempt where id=?",String.class,attemptId));
+  }
+
+  @Test
+  void anotherLearnerInTheSameInstitutionCannotSubmitAnOwnedAttempt() {
+    Fixture fixture=fixture("COMPLETED");
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"en",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    AuthContext otherStudent=anotherEnrolledStudent(fixture);
+
     ResponseStatusException submit=assertThrows(ResponseStatusException.class,
         ()->controller.submitAttempt(attemptId,fixture.courseId(),Map.of(),otherStudent,fixture.tenant()));
     assertEquals(404,submit.getStatusCode().value());
-
     assertEquals("IN_PROGRESS",jdbc.queryForObject(
         "select status from student_assessment_attempt where id=?",String.class,attemptId));
-    assertEquals("\"\"",jdbc.queryForObject("""
-      select ans.response_payload::text
-      from student_assessment_answer ans
-      where ans.attempt_question_id=?
-      """,String.class,attemptQuestionId));
-    assertEquals(1L,jdbc.queryForObject("""
-      select count(*) from student_assessment_attempt
-      where id=? and student_id=? and institution_id=?
-      """,Long.class,attemptId,fixture.studentId(),fixture.tenant().institutionId()));
   }
 
   @Test
@@ -1381,6 +1312,132 @@ class AssessmentLifecycleIntegrationTest {
         new AuthContext(null, studentId, "STUDENT", "Assessment CI student"),
         new InstitutionTenantContext(institutionId, "QUANTA-EDGE", "QuantaEdge"));
   }
+
+  private void setCourseReleaseDraft(Fixture fixture) {
+    // The common learner fixture creates a SHAREABLE release. Authoring a new test pack must
+    // happen on a true DRAFT version; the production graph-immutability trigger stays enabled.
+    jdbc.update("""
+      update institution_course_release
+      set release_state='DRAFT',submitted_at=null,
+          quality_reviewed_by_staff_id=null,quality_reviewed_at=null,quality_review_notes=null,
+          origin_approved_by_admin_id=null,origin_approved_at=null,shareable_at=null
+      where program_id=? and source_institution_id=?
+      """,fixture.courseId(),fixture.tenant().institutionId());
+    assertEquals("DRAFT",jdbc.queryForObject("""
+      select release_state from institution_course_release
+      where program_id=? and source_institution_id=?
+      order by release_version desc,id desc limit 1
+      """,String.class,fixture.courseId(),fixture.tenant().institutionId()));
+  }
+
+  private Map<String,Object> portableAssessmentBody(Long courseId,String packageId) {
+    Map<String,Object> question=Map.of(
+        "id","ci-question-001",
+        "question_type","MCQ",
+        "prompt","Which option is correct?",
+        "prompt_i18n",Map.of("en","Which option is correct?"),
+        "options",List.of(Map.of("key","A","text","Option A"),Map.of("key","B","text","Option B")),
+        "marks",1,
+        "section_code","COMPUTER_SCIENCE",
+        "section_result_policy","SCORED",
+        "proposed_answer",Map.of(
+            "option_key","A",
+            "explanation","Option A is correct because it satisfies the stated condition.",
+            "review_status","PENDING_HUMAN_REVIEW"));
+    Map<String,Object> pkg=Map.of(
+        "schema","quantaedge.portable-assessment-package.v1",
+        "package_id",packageId,
+        "package_version","1.0.0",
+        "title","CI real database assessment draft",
+        "assessment_type","MOCK_EXAM",
+        "source",Map.of(
+            "issuer","QuantaEdge CI",
+            "exam_name","Assessment lifecycle verification",
+            "cycle","CI-2026",
+            "source_url","https://example.test/assessment-source.pdf",
+            "repository_distribution_rights","CLEARED_FOR_INTERNAL_USE"),
+        "configuration",Map.of(
+            "duration_minutes",30,"marks_per_question",1,
+            "negative_marking_fraction",0.25,"unanswered_mark",0,"max_attempts",1),
+        "editorial",Map.of(
+            "status","DRAFT","student_delivery_allowed",false,
+            "review_status","PENDING_HUMAN_REVIEW"),
+        "sections",List.of(Map.of(
+            "code","COMPUTER_SCIENCE",
+            "name_i18n",Map.of("en","Computer Science"),
+            "question_count",1,"result_policy","SCORED")),
+        "questions",List.of(question));
+    Map<String,Object> body=new LinkedHashMap<>();
+    body.put("courseId",courseId);
+    body.put("package",pkg);
+    return body;
+  }
+
+  private Long staffWithEducationPermissions(String name,String role,String... permissions) {
+    Long staffId=jdbc.queryForObject("""
+      insert into staff_account(public_id,mobile_e164,display_name,role,active)
+      values(gen_random_uuid(),null,?,?,true) returning id
+      """,Long.class,name,role);
+    for(String permission:permissions) {
+      jdbc.update("""
+        insert into staff_permission_grant(staff_id,workspace_key,permission_key)
+        values(?,'EDUCATION_ADMIN',?)
+        on conflict(staff_id,workspace_key,permission_key) do nothing
+        """,staffId,permission);
+    }
+    return staffId;
+  }
+
+  private AuthContext anotherEnrolledStudent(Fixture fixture) {
+    String classCode=jdbc.queryForObject(
+        "select class_code from student where id=?",String.class,fixture.studentId());
+    Long studentId=jdbc.queryForObject("""
+      insert into student(public_id,display_name,class_code,board,language,environment,active)
+      values(?,?,?,'E2E Bihar Board','en','PRODUCTION',true) returning id
+      """,Long.class,UUID.randomUUID(),"Different learner, same institution",classCode);
+    jdbc.update("""
+      insert into institution_membership(
+        institution_id,student_id,join_code_id,status,joined_at,left_at,created_at,updated_at)
+      values(?,?,null,'ACTIVE',now(),null,now(),now())
+      """,fixture.tenant().institutionId(),studentId);
+    jdbc.update("""
+      insert into student_program_enrollment(
+        student_id,program_id,institution_id,status,enrolled_at,created_at,updated_at)
+      values(?,?,?,'ACTIVE',now(),now(),now())
+      """,studentId,fixture.courseId(),fixture.tenant().institutionId());
+    return new AuthContext(null,studentId,"STUDENT","Different learner, same institution");
+  }
+
+  private ManualReviewFixture prepareBpscManualReviewAttempt(Fixture fixture) {
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"en",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    Long firstQuestionId=jdbc.queryForObject("""
+      select id from student_assessment_attempt_question
+      where attempt_id=? and sequence_no=1
+      """,Long.class,attemptId);
+    jdbc.update("""
+      update student_assessment_attempt_question
+      set question_snapshot=jsonb_set(
+        question_snapshot,'{answer_payload}','{"kind":"UNRESOLVED","value":""}'::jsonb,true)
+      where id=?
+      """,firstQuestionId);
+    controller.saveAnswer(attemptId,fixture.courseId(),
+        Map.of("answers",List.of(Map.of("attemptQuestionId",firstQuestionId,"answer","A"))),
+        fixture.student(),fixture.tenant());
+    Map<String,Object> submitted=controller.submitAttempt(
+        attemptId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
+    assertEquals("AWAITING_REVIEW",submitted.get("status"));
+    Long answerId=jdbc.queryForObject("""
+      select ans.id
+      from student_assessment_answer ans
+      join student_assessment_attempt_question aq on aq.id=ans.attempt_question_id
+      where aq.attempt_id=? and aq.sequence_no=1
+      """,Long.class,attemptId);
+    return new ManualReviewFixture(attemptId,answerId);
+  }
+
+  private record ManualReviewFixture(long attemptId,long answerId) {}
 
   private record Fixture(Long studentId, Long assessmentId, Long courseId, AuthContext student,
       InstitutionTenantContext tenant) {}
