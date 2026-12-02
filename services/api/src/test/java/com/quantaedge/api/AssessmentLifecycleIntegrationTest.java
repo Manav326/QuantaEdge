@@ -323,6 +323,17 @@ class AssessmentLifecycleIntegrationTest {
   @SuppressWarnings("unchecked")
   void bpscTreMockScoresOneThirdAndKeepsLanguageAndMeritResultsSeparate() {
     Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    Map<String,Object> catalog=controller.studentAssessmentCatalog(
+        null,fixture.courseId(),"hi",24,0,fixture.student(),fixture.tenant());
+    @SuppressWarnings("unchecked")
+    List<Map<String,Object>> catalogItems=(List<Map<String,Object>>)catalog.get("items");
+    Map<String,Object> catalogTest=catalogItems.stream()
+        .filter(item->((Number)item.get("assessment_id")).longValue()==fixture.assessmentId())
+        .findFirst().orElseThrow();
+    assertEquals("BPSC_TRE_4_2026",catalogTest.get("scoring_policy_code"),
+        "The learner must receive exam-specific instructions before starting the timed attempt.");
+    assertEquals(150,((Number)catalogTest.get("duration_minutes")).intValue());
+    assertEquals(150,((Number)catalogTest.get("question_count")).intValue());
     Map<String,Object> started=controller.startOrResumeAttempt(
         fixture.assessmentId(),fixture.courseId(),"hi",false,fixture.student(),fixture.tenant());
     long attemptId=((Number)started.get("attempt_id")).longValue();

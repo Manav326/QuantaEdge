@@ -19,7 +19,7 @@ import StudentEmptyState from '../components/StudentEmptyState';
 type AssessmentCard = {
   assessment_id:number;test_id?:string|null;title:string;description?:string;duration_minutes:number;max_attempts:number;
   attempts_used:number;question_count:number;max_score:number;subject_code?:string|null;subject_name?:string|null;
-  assessment_type?:string;is_generated?:boolean;chapter_name?:string|null;in_progress_attempt_id?:number|null;latest_result_attempt_id?:number|null;
+  assessment_type?:string;scoring_policy_code?:string;is_generated?:boolean;chapter_name?:string|null;in_progress_attempt_id?:number|null;latest_result_attempt_id?:number|null;
 };
 type AttemptQuestion = {
   attemptQuestionId:number;answerId:number;question_type:string;prompt:string;explanation?:string;
@@ -839,8 +839,21 @@ export default function TestsClient(){
     return()=>window.clearInterval(timer);
   },[attempt?.attempt_id,attempt?.deadline_at,attempt?.status]);
 
-  function closeAttempt(){
+  async function closeAttempt(){
+    if(attempt?.status==='IN_PROGRESS'){
+      setBusy(true);setError('');setNotice('');
+      try{
+        await flushSavedAnswers();
+      }catch(e:any){
+        setError(e instanceof Error?e.message:t('Your latest answers could not be saved. Please stay on this test and retry before leaving.','आपके नवीनतम उत्तर सहेजे नहीं जा सके। कृपया इस टेस्ट पर बने रहें और बाहर जाने से पहले दोबारा प्रयास करें।'));
+        setNotice(t('Your test has not been closed. Retry the save, then leave safely.','आपका टेस्ट बंद नहीं किया गया है। सुरक्षित रूप से बाहर जाने से पहले सेव दोबारा करें।'));
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+    }
     practiceProgressRequestRef.current++;
+    attemptRef.current=null;
     setAttempt(null);setResponses({});setIncorrectPracticeProgress({});setPracticeResponses({});setPracticeFeedback({});setPracticeMode(false);setPracticeQuestionIndex(0);setPracticeProgressLoading(false);setPracticeError('');dirtyRef.current={};setDirtyAnswers({});setIndex(0);setShowSubmit(false);setError('');setNotice('');autoSubmitted.current=false;
     void loadOverview();
   }
@@ -941,7 +954,7 @@ export default function TestsClient(){
             itemLabel={translateUi(locale, 'legacy.web.released.results.cd3a88a6')} loading={loading} />
         </>}
       </>:<>
-        <div className={styles.attemptHeader}><button className={styles.backButton} type="button" onClick={closeAttempt}>← {translateUi(locale, 'legacy.web.tests.results.f949f4ee')}</button><span className={styles.attemptState}>{attempt.status.replaceAll('_',' ')}</span></div>
+        <div className={styles.attemptHeader}><button className={styles.backButton} type="button" disabled={busy} onClick={()=>void closeAttempt()}>← {translateUi(locale, 'legacy.web.tests.results.f949f4ee')}</button><span className={styles.attemptState}>{attempt.status.replaceAll('_',' ')}</span></div>
         <div className={styles.attemptTitle}><div><span className={styles.eyebrow}>{attempt.subject_name}{attempt.chapter_name?' · '+attempt.chapter_name:''}</span><h1>{attempt.assessment_title}</h1>{attempt.test_id&&<small>{translateUi(locale, 'legacy.web.test.id.f22e0b35')}: {attempt.test_id}</small>}<p>{translateUi(locale, 'legacy.web.attempt.b10a594c')} {attempt.attempt_number} · {attempt.questions.length} {translateUi(locale, 'legacy.web.questions.fa34dc08')} · {attempt.max_score} {translateUi(locale, 'legacy.web.marks.57368a8d')}</p></div>{attempt.status==='IN_PROGRESS'&&<div className={styles.timerBox}><small>{translateUi(locale, 'legacy.web.time.remaining.6d99bc57')}</small><b className={secondsLeft!==null&&secondsLeft<300?styles.timeWarning:''}>{secondsLeft===null?'--:--':clock(secondsLeft)}</b><span>{saving?translateUi(locale, 'legacy.web.saving.answer.3950845d'):translateUi(locale, 'legacy.web.answers.auto.save.0f25a7cb')}</span></div>}</div>
         {error&&<div className={styles.error} role="alert">{error}</div>}{notice&&<div className={styles.notice} role="status">{notice}</div>}
         {attempt.translation_complete===false&&<div className={styles.languageNotice} role="status">
@@ -1294,6 +1307,11 @@ export default function TestsClient(){
           {uiLanguage==='hi'
             ?'इस TRE 3.0 प्रश्नपत्र में कुल 150 प्रश्न हैं: 40 सामान्य अध्ययन, 80 कंप्यूटर विज्ञान और 30 अर्हकारी भाषा प्रश्न। सामान्य अध्ययन और कंप्यूटर विज्ञान के अंक अलग-अलग दिखाए जाएंगे; भाषा अनुभाग अलग रहेगा और स्कोर किए गए कुल अंकों में नहीं जुड़ेगा।'
             :'The TRE 3.0 source paper contains 150 questions in total: 40 General Studies, 80 Computer Science, and 30 qualifying-language questions. General Studies and Computer Science are scored separately; the language section is shown separately and is not added to the scored total.'}
+        </p>}
+        {pendingTestStart.scoring_policy_code==='BPSC_TRE_4_2026'&&<p role="note">
+          {uiLanguage==='hi'
+            ?'BPSC TRE-4.0 मॉक: कुल 150 प्रश्न और 150 मिनट। इसमें 30 भाषा के अर्हकारी प्रश्न (कम-से-कम 9/30 आवश्यक), 40 सामान्य अध्ययन और 80 कंप्यूटर विज्ञान प्रश्न हैं। मेरिट स्कोर केवल सामान्य अध्ययन + कंप्यूटर विज्ञान के 120 अंकों में से है। सही उत्तर पर +1 अंक; गलत या खाली छोड़े गए उत्तर पर −1/3 अंक। जानबूझकर छोड़ने पर E (Not Attempted) चुनें—इस पर कोई कटौती नहीं होगी। उत्तर खाली छोड़ना E चुनने से अलग है और उस पर −1/3 अंक कटेंगे।'
+            :'BPSC TRE-4.0 mock: 150 questions in 150 minutes. It has 30 qualifying Language questions (at least 9/30 required), 40 General Studies and 80 Computer Science questions. The merit score is based only on General Studies + Computer Science, out of 120. Correct: +1; wrong or truly blank: −1/3. Choose E (Not Attempted) when you intentionally skip; E has no deduction. Leaving the response empty is different from choosing E and incurs the −1/3 deduction.'}
         </p>}
         <p>{t('The timer starts when you continue. Your answers save automatically, and you can submit when you finish.','आगे बढ़ने पर समय शुरू होगा। आपके उत्तर अपने-आप सहेजे जाएंगे और पूरा होने पर आप जमा कर सकते हैं।')}</p>
         <div>

@@ -1904,7 +1904,7 @@ public class AssessmentController {
     String sql= ("""
       with tenant_scope as (select ?::bigint as institution_id)
       select a.id as assessment_id,a.public_id as test_id,coalesce(max(at.title),a.title) as title,
-             coalesce(max(at.description),a.description) as description,a.duration_minutes,a.max_attempts,
+             coalesce(max(at.description),a.description) as description,a.duration_minutes,a.scoring_policy_code,a.max_attempts,
              a.assessment_type,a.portable_assessment_type,a.lesson_id,a.is_generated,a.generation_version,a.offline_enabled,
              a.created_at,a.published_at,s.code as subject_code,coalesce(max(subject_tx.display_name),s.display_name) as subject_name,
              c.code as class_code,p.id as course_id,p.code as course_code,p.display_name as course_name,
