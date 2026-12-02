@@ -3,6 +3,7 @@ package com.quantaedge.android.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -30,13 +31,13 @@ class AssessmentAttemptScreenInstrumentedTest {
         var submitCount: Int = 0
     )
 
-    private fun question(number: Int, answer: String = ""): JSONObject {
+    private fun question(number: Int, answer: String = "", deleted: Boolean = false): JSONObject {
         val options = JSONArray().apply {
             put(JSONObject().put("key", "A").put("label", "Option A for question $number"))
             put(JSONObject().put("key", "B").put("label", "Option B for question $number"))
             put(JSONObject().put("key", "C").put("label", "Option C for question $number"))
             put(JSONObject().put("key", "D").put("label", "Option D for question $number"))
-            put(JSONObject().put("key", "E").put("label", "Not Attempted (E)").put("notAttempted", true))
+            if (!deleted) put(JSONObject().put("key", "E").put("label", "Not Attempted (E)").put("notAttempted", true))
         }
         val section = when {
             number <= 30 -> "LANGUAGE_QUALIFYING"
@@ -50,7 +51,9 @@ class AssessmentAttemptScreenInstrumentedTest {
             .put("question_type", "MCQ")
             .put("prompt", "QA assessment question $number. Choose one option.")
             .put("options", options)
-            .put("answer", answer)
+            .put("answer", if (deleted) "" else answer)
+            .put("answerStatus", if (deleted) "DELETED" else "NOT_ANSWERED")
+            .put("isDeletedQuestion", deleted)
             .put("maxMarks", 1)
             .put("section_code", section)
             .put("section_result_policy", if (section == "LANGUAGE_QUALIFYING") "QUALIFYING_ONLY" else "SCORED")
@@ -61,18 +64,20 @@ class AssessmentAttemptScreenInstrumentedTest {
     private fun attempt(
         status: String = "IN_PROGRESS",
         released: Boolean = false,
-        storedAnswers: Map<Int, String> = emptyMap()
+        storedAnswers: Map<Int, String> = emptyMap(),
+        deletedQuestionNumbers: Set<Int> = emptySet()
     ): JSONObject {
         val questions = JSONArray()
         repeat(150) { zeroBased ->
             val number = zeroBased + 1
             val answer = storedAnswers[number].orEmpty()
-            val item = question(number, answer)
+            val deleted = number in deletedQuestionNumbers
+            val item = question(number, answer, deleted)
             if (released) {
-                val isE = answer == "E"
-                val isBlank = answer.isBlank()
-                val isCorrect = answer == "A"
-                val isIncorrect = answer.isNotBlank() && !isE && !isCorrect
+                val isE = !deleted && answer == "E"
+                val isBlank = !deleted && answer.isBlank()
+                val isCorrect = !deleted && answer == "A"
+                val isIncorrect = !deleted && answer.isNotBlank() && !isE && !isCorrect
                 item.put("isNotAttempted", isE)
                 item.put("isBlank", isBlank)
                 when {
@@ -87,8 +92,12 @@ class AssessmentAttemptScreenInstrumentedTest {
                     else -> 0
                 })
                 item.put("penaltyMarks", if (isBlank || isIncorrect) 0.333333333333 else 0)
-                item.put("correctAnswer", JSONObject().put("kind", "OPTION").put("value", "A"))
-                item.put("explanation", "The approved QA explanation for question $number.")
+                if (!deleted) {
+                    item.put("correctAnswer", JSONObject().put("kind", "OPTION").put("value", "A"))
+                    item.put("explanation", "The approved QA explanation for question $number.")
+                } else {
+                    item.put("answerStatus", "DELETED")
+                }
             }
             questions.put(item)
         }
@@ -161,6 +170,34 @@ class AssessmentAttemptScreenInstrumentedTest {
             .performScrollTo().performClick()
         composeRule.onNodeWithText("Question 150 of 150").assertIsDisplayed()
         assertTrue(harness.submitCount == 0)
+    }
+
+    @Test
+    fun deletedQuestionIsVisibleReadOnlyAndNextNavigationStillWorks() {
+        val harness = Harness(mutableStateMapOf(), mutableStateMapOf())
+        render(attempt(deletedQuestionNumbers = setOf(31)), harness)
+
+        composeRule.onNodeWithContentDescription("Question 31, deleted, read only")
+            .performScrollTo().performClick()
+        composeRule.onNodeWithText("Question 31 of 150").assertIsDisplayed()
+        composeRule.onNodeWithText("DELETED · This question and its original options are read-only.")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("QA assessment question 31. Choose one option.")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Option A for question 31").assertIsDisplayed()
+        composeRule.onNodeWithText("Option D for question 31").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Not Attempted (E)").fetchSemanticsNodes().isEmpty())
+        assertTrue(harness.answers["10031"].isNullOrBlank())
+        assertTrue(harness.savedAnswers["10031"].isNullOrBlank())
+
+        // The deleted item remains a normal point in the navigator; moving forward
+        // selects the next source question without creating an answer for question 31.
+        composeRule.onNodeWithContentDescription("Question 32, unanswered")
+            .performScrollTo().performClick()
+        composeRule.onNodeWithText("Question 32 of 150").assertIsDisplayed()
+        assertTrue(harness.answers["10031"].isNullOrBlank())
+        assertTrue(harness.savedAnswers["10031"].isNullOrBlank())
+        assertEquals(0, harness.submitCount)
     }
 
     @Test

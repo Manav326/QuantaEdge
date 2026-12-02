@@ -901,6 +901,100 @@ class AssessmentLifecycleIntegrationTest {
 
   @Test
   @SuppressWarnings("unchecked")
+  void deletedQuestionRemainsVisibleReadOnlyAndDefersBpscScoringToPaperReview() throws Exception {
+    Fixture fixture=fixture("COMPLETED",false,"ASSESSMENT",true);
+    setCourseReleaseDraft(fixture);
+    // TRE source papers retain deleted questions in their original sequence. The status comes
+    // from the adopted final key, not from an inferred blank answer or an absent correct option.
+    jdbc.update("""
+      update assessment_question
+      set question_snapshot=jsonb_set(
+        jsonb_set(question_snapshot,'{answer_key_status}','"DELETED"'::jsonb,true),
+        '{answer_key_value}','"DELETED"'::jsonb,true)
+      where assessment_id=? and sequence_no=31
+      """,fixture.assessmentId());
+
+    Map<String,Object> started=controller.startOrResumeAttempt(
+        fixture.assessmentId(),fixture.courseId(),"en",false,fixture.student(),fixture.tenant());
+    long attemptId=((Number)started.get("attempt_id")).longValue();
+    List<Map<String,Object>> questions=(List<Map<String,Object>>)started.get("questions");
+    assertEquals(150,questions.size(),"The deleted source item must stay in the paper's original sequence.");
+    Map<String,Object> deleted=questions.get(30);
+    Map<String,Object> next=questions.get(31);
+    long deletedQuestionId=((Number)deleted.get("attemptQuestionId")).longValue();
+    long nextQuestionId=((Number)next.get("attemptQuestionId")).longValue();
+
+    assertEquals(true,deleted.get("isDeletedQuestion"));
+    assertEquals("DELETED",deleted.get("answerStatus"));
+    assertEquals(false,deleted.get("isBlank"),"A deleted question is not a learner blank response.");
+    assertEquals(false,deleted.get("isNotAttempted"),"A deleted question is not the BPSC runtime E response.");
+    assertEquals("BPSC integration question 31",deleted.get("prompt"));
+    assertEquals("",deleted.get("answer"));
+    assertEquals(0,new BigDecimal(String.valueOf(deleted.get("maxMarks"))).compareTo(BigDecimal.ONE));
+    assertEquals(4,((List<?>)deleted.get("options")).size(),
+        "The deleted source question shows exactly its four original options, without a synthetic runtime skip choice.");
+    assertFalse(deleted.containsKey("correctAnswer"),
+        "A deleted item must not reveal or imply a correct option.");
+    assertEquals(120,new BigDecimal(String.valueOf(started.get("max_score"))).intValue(),
+        "The denominator is preserved until the subject expert approves the deleted-question scoring treatment.");
+
+    ResponseStatusException singleSave=assertThrows(ResponseStatusException.class,
+        ()->controller.saveAnswer(attemptId,deletedQuestionId,fixture.courseId(),Map.of("answer","A"),
+            fixture.student(),fixture.tenant()));
+    assertEquals(409,singleSave.getStatusCode().value(),
+        "The server must reject direct answer writes to a deleted question.");
+
+    List<Map<String,Object>> mixedBatch=List.of(
+        Map.of("attemptQuestionId",nextQuestionId,"answer","A"),
+        Map.of("attemptQuestionId",deletedQuestionId,"answer","B"));
+    ResponseStatusException batchSave=assertThrows(ResponseStatusException.class,
+        ()->controller.saveAnswers(attemptId,fixture.courseId(),Map.of("answers",mixedBatch),
+            fixture.student(),fixture.tenant()));
+    assertEquals(409,batchSave.getStatusCode().value(),
+        "Batch/offline-style answer sync must reject deleted items rather than silently persisting them.");
+    // The test class already owns a test-managed transaction; a direct call to the proxied
+    // @Transactional controller joins it, so rollback is observed at the test boundary. Keep
+    // this test's later lifecycle assertions isolated and guard that the production endpoint
+    // remains transactional for real HTTP invocations.
+    assertTrue(AssessmentController.class.getMethod("saveAnswers",long.class,Long.class,Map.class,
+        AuthContext.class,InstitutionTenantContext.class).isAnnotationPresent(Transactional.class),
+        "The batch answer endpoint must execute as one transaction and roll back mixed valid/deleted batches.");
+    jdbc.update("""
+      update student_assessment_answer set response_payload='""'::jsonb
+      where attempt_question_id=?
+      """,nextQuestionId);
+    assertEquals("\"\"",jdbc.queryForObject("""
+      select response_payload::text from student_assessment_answer where attempt_question_id=?
+      """,String.class,nextQuestionId));
+
+    controller.saveAnswer(attemptId,nextQuestionId,fixture.courseId(),Map.of("answer","A"),
+        fixture.student(),fixture.tenant());
+    Map<String,Object> submitted=controller.submitAttempt(
+        attemptId,fixture.courseId(),Map.of(),fixture.student(),fixture.tenant());
+    assertEquals("AWAITING_REVIEW",submitted.get("status"),
+        "Unresolved deleted-question treatment must hold the result for paper-level review, not invent a score.");
+    assertEquals(false,submitted.get("resultReleased"));
+    List<Map<String,Object>> pending=(List<Map<String,Object>>)submitted.get("questions");
+    Map<String,Object> pendingDeleted=pending.get(30);
+    assertEquals("DELETED",pendingDeleted.get("answerStatus"));
+    assertEquals("",pendingDeleted.get("answer"));
+    assertEquals(120,new BigDecimal(String.valueOf(submitted.get("max_score"))).intValue(),
+        "Keep the original denominator until the adopted paper scoring rule is resolved.");
+    Map<String,Object> deletedAnswer=jdbc.queryForMap("""
+      select answer_status,response_payload::text,awarded_marks,penalty_marks
+      from student_assessment_answer where attempt_question_id=?
+      """,deletedQuestionId);
+    assertEquals("PENDING_REVIEW",deletedAnswer.get("answer_status"));
+    assertEquals("\"\"",deletedAnswer.get("response_payload"));
+    assertEquals(0,new BigDecimal(String.valueOf(deletedAnswer.get("awarded_marks"))).compareTo(BigDecimal.ZERO));
+    assertEquals(0,new BigDecimal(String.valueOf(deletedAnswer.get("penalty_marks"))).compareTo(BigDecimal.ZERO));
+    assertEquals("\"\"",jdbc.queryForObject("""
+      select response_payload::text from student_assessment_answer where attempt_question_id=?
+      """,String.class,deletedQuestionId));
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
   void anotherLearnerInTheSameInstitutionCannotReadAnOwnedAttempt() {
     Fixture fixture=fixture("COMPLETED");
     Map<String,Object> started=controller.startOrResumeAttempt(

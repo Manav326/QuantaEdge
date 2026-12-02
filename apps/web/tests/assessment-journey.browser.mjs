@@ -74,11 +74,12 @@ function buildQuestions(savedAnswers, released) {
     const number = index + 1;
     const id = 10000 + number;
     const sectionCode = number <= 30 ? "LANGUAGE_QUALIFYING" : number <= 70 ? "GENERAL_STUDIES" : "COMPUTER_SCIENCE";
-    const answer = savedAnswers.get(id) || "";
-    const isNotAttempted = released && answer === "E";
-    const isCorrect = released && answer === "A";
-    const isIncorrect = released && Boolean(answer) && answer !== "E" && !isCorrect;
-    const isBlank = released && !answer;
+    const isDeletedQuestion = number === 31;
+    const answer = isDeletedQuestion ? "" : savedAnswers.get(id) || "";
+    const isNotAttempted = released && !isDeletedQuestion && answer === "E";
+    const isCorrect = released && !isDeletedQuestion && answer === "A";
+    const isIncorrect = released && !isDeletedQuestion && Boolean(answer) && answer !== "E" && !isCorrect;
+    const isBlank = released && !isDeletedQuestion && !answer;
     return {
       attemptQuestionId: id, answerId: 20000 + number, question_type: "MCQ",
       prompt: "QA assessment question " + number + ": choose the option that matches this scenario.",
@@ -87,9 +88,10 @@ function buildQuestions(savedAnswers, released) {
         { key: "B", label: "Option B for question " + number },
         { key: "C", label: "Option C for question " + number },
         { key: "D", label: "Option D for question " + number },
-        { key: "E", label: "Not Attempted (E)", notAttempted: true }
+        ...(!isDeletedQuestion ? [{ key: "E", label: "Not Attempted (E)", notAttempted: true }] : [])
       ],
-      answer, answerStatus: released ? "GRADED" : "PENDING", maxMarks: 1,
+      answer, answerStatus: isDeletedQuestion ? "DELETED" : released ? "GRADED" : "PENDING",
+      maxMarks: 1, isDeletedQuestion,
       section_code: sectionCode,
       section_result_policy: sectionCode === "LANGUAGE_QUALIFYING" ? "QUALIFYING_ONLY" : "SCORED",
       topic: sectionCode, topic_tags: [sectionCode],
@@ -97,7 +99,7 @@ function buildQuestions(savedAnswers, released) {
       isCorrect: released ? (isCorrect ? true : isIncorrect ? false : null) : null,
       awardedMarks: released ? (isCorrect ? 1 : isNotAttempted ? 0 : isIncorrect || isBlank ? -0.333333333333 : 0) : null,
       penaltyMarks: released ? (isIncorrect || isBlank ? 0.333333333333 : 0) : null,
-      correctAnswer: released ? { kind: "OPTION", value: "A" } : null,
+      correctAnswer: released && !isDeletedQuestion ? { kind: "OPTION", value: "A" } : null,
       explanation: released ? "QA explanation for question " + number + "." : undefined
     };
   });
@@ -125,10 +127,11 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60, failAl
     const questions = buildQuestions(state.savedAnswers, released);
     const summarizeSection = (sectionCode, sectionName, resultPolicy) => {
       const rows = questions.filter(question => question.section_code === sectionCode);
-      const correctCount = rows.filter(question => question.isCorrect === true).length;
-      const incorrectCount = rows.filter(question => question.isCorrect === false).length;
-      const blankCount = rows.filter(question => question.isBlank === true).length;
-      const notAttemptedCount = rows.filter(question => question.isNotAttempted === true).length;
+      const scoreableRows = rows.filter(question => !question.isDeletedQuestion);
+      const correctCount = scoreableRows.filter(question => question.isCorrect === true).length;
+      const incorrectCount = scoreableRows.filter(question => question.isCorrect === false).length;
+      const blankCount = scoreableRows.filter(question => question.isBlank === true).length;
+      const notAttemptedCount = scoreableRows.filter(question => question.isNotAttempted === true).length;
       const earnedMarks = correctCount;
       const penaltyMarks = (incorrectCount + blankCount) / 3;
       const decimal = value => Number(value.toFixed(12));
@@ -142,7 +145,7 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60, failAl
         unanswered_count: blankCount,
         blank_count: blankCount,
         not_attempted_count: notAttemptedCount,
-        max_score: rows.length,
+        max_score: scoreableRows.length,
         earned_marks: decimal(earnedMarks),
         penalty_marks: decimal(penaltyMarks),
         net_score: decimal(earnedMarks - penaltyMarks)
@@ -167,8 +170,8 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60, failAl
       // Language is reported separately and must never be folded into the 120-mark merit score.
       final_score: decimal(meritScore), auto_score: decimal(meritScore),
       penalty_score: decimal(meritPenalty), negative_marking_fraction: "0.333333333333",
-      max_score: 120, scoring_policy_code: "BPSC_TRE_4_2026", scoring_policy_version: 1,
-      merit_score: decimal(meritScore), merit_max_score: 120,
+      max_score: 119, scoring_policy_code: "BPSC_TRE_4_2026", scoring_policy_version: 1,
+      merit_score: decimal(meritScore), merit_max_score: 119,
       language_qualifying_score: language.net_score, language_qualifying_max_score: 30,
       language_minimum_score: 9, language_minimum_percent: 30,
       language_qualifies: language.net_score >= 9,
@@ -282,6 +285,9 @@ function createFixture(failFirstSave = false, deadlineSeconds = 150 * 60, failAl
         const body = request.postDataJSON();
         const entries = Array.isArray(body && body.answers) ? body.answers : [];
         state.saveRequests.push(entries.map(item => ({ ...item })));
+        if (entries.some(item => Number(item.attemptQuestionId) === 10031)) {
+          return responseJson(route, { message: "Question 31 is deleted and read-only." }, 409);
+        }
         for (const item of entries) {
           const questionId = Number(item.attemptQuestionId);
           state.saveAttempts.set(questionId, (state.saveAttempts.get(questionId) || 0) + 1);
@@ -437,6 +443,31 @@ async function runStudentJourney(browser, viewport, options = {}) {
     await page.locator('input[type="radio"][value="B"]').check();
     await waitUntil(() => fixture.state.savedAnswers.get(10004) === "B", "incorrect answer persistence");
 
+    // A deleted source item stays visible with all original options, but no option can be changed.
+    const deletedJump = page.locator('button[aria-label^="Question 31"]');
+    if (!(await deletedJump.isVisible())) {
+      const toggle = page.getByRole("button", { name: "Jump to question", exact: true });
+      await toggle.click();
+    }
+    await deletedJump.waitFor({ state: "visible" });
+    await deletedJump.click();
+    await page.getByText(/Question 31 of 150/i).waitFor({ state: "visible" });
+    await page.getByRole("status", { name: /Deleted question, read only/i }).waitFor({ state: "visible" });
+    await page.getByText(/deleted in the adopted final answer key/i).waitFor({ state: "visible" });
+    const deletedOptions = page.locator('input[name="question-10031"]');
+    assert.equal(await deletedOptions.count(), 4, "The deleted question's original source options must remain visible.");
+    assert.equal(await page.locator('input[name="question-10031"][value="E"]').count(), 0,
+      "Do not append the BPSC runtime-only E option to a deleted source item.");
+    for (let optionIndex = 0; optionIndex < await deletedOptions.count(); optionIndex += 1) {
+      assert.equal(await deletedOptions.nth(optionIndex).isDisabled(), true,
+        "Deleted question options must be read-only at every viewport.");
+    }
+    assert.equal(fixture.state.savedAnswers.has(10031), false, "No answer may be persisted for a deleted question.");
+    assert.equal(fixture.state.saveRequests.flat().some(item => Number(item.attemptQuestionId) === 10031), false,
+      "The client must not send a deleted question in an answer-save request.");
+    await page.getByRole("button", { name: /Next question/i }).click();
+    await page.getByText(/Question 32 of 150/i).waitFor({ state: "visible" });
+
     // Exit through the learner's own back action and resume the exact same attempt.
     await page.getByRole("button", { name: /Tests & Results/i }).click();
     await page.getByRole("button", { name: "Resume test", exact: true }).waitFor({ state: "visible" });
@@ -476,12 +507,12 @@ async function runStudentJourney(browser, viewport, options = {}) {
     await page.getByText(/Qualifying language section/i).waitFor({ state: "visible" });
     const meritScoreText = (await page.locator('[class*="resultScorePrimary"] strong').innerText())
       .split(" ").join("").split(String.fromCharCode(10)).join("").split(String.fromCharCode(9)).join("");
-    assert.equal(meritScoreText, "-40/120",
-      "The 120-mark merit score must exclude the qualifying language section.");
+    assert.equal(meritScoreText, "-39.666666666667/119",
+      "The 119-mark merit score must exclude both the qualifying language section and deleted question 31.");
     await page.getByText("-8.33 / 30", { exact: true }).waitFor({ state: "visible" });
     const meritPenaltyText = await page.getByText(/Total merit-section negative marking/i).innerText();
-    assert.ok(meritPenaltyText.includes("40"),
-      "Merit penalty must include the 120 scored blanks, not qualifying-section penalties.");
+    assert.ok(meritPenaltyText.includes("39.67"),
+      "Merit penalty must include the 119 remaining scored blanks, not qualifying-section or deleted-question penalties.");
     await page.getByText("1 incorrect · 27 blank · 1 E selected", { exact: true }).waitFor({ state: "visible" });
     await assertNoHorizontalOverflow(page, label + " released result");
     await saveScreenshot(page, label + "-released-result-q150");

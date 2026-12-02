@@ -33,7 +33,7 @@ type AttemptQuestion = {
   answer:any;answerStatus:string;maxMarks:number|string;
   section_code?:string;section_result_policy?:'SCORED'|'QUALIFYING_ONLY'|'PRACTICE_ONLY';
   topic?:string|string[];topic_tags?:string[];subtopic?:string;subtopic_tags?:string[];difficulty?:string;
-  isCorrect?:boolean|null;isNotAttempted?:boolean;isBlank?:boolean;awardedMarks?:number|string|null;penaltyMarks?:number|string|null;
+  isCorrect?:boolean|null;isNotAttempted?:boolean;isBlank?:boolean;isDeletedQuestion?:boolean;awardedMarks?:number|string|null;penaltyMarks?:number|string|null;
   teacherFeedback?:string|null;translated?:boolean;correctAnswer?:{kind?:string;value?:any}|null;
 };
 type SectionResult = {
@@ -213,7 +213,8 @@ type QuestionContentProps={
 function QuestionContent({question,response,review=false,disabled=false,onAnswer}:QuestionContentProps){
   const {locale}=useLocale();
   const t=(english:string,hindi:string)=>locale==='english'?english:hindi;
-  const selectedKeys=new Set(answerValues(response));
+  const readOnly=disabled||review||question.isDeletedQuestion===true;
+  const selectedKeys=new Set(question.isDeletedQuestion?[]:answerValues(response));
   const rightKeys=new Set(correctOptionKeys(question));
   const hasOptions=Array.isArray(question.options)&&question.options.length>0;
   const answerTone=review?(question.isCorrect===true?styles.answerFieldCorrect:question.isCorrect===false?styles.answerFieldIncorrect:styles.answerFieldNeutral):'';
@@ -237,13 +238,17 @@ function QuestionContent({question,response,review=false,disabled=false,onAnswer
       :<div key={chunkIndex} className={styles.questionPromptText}>{chunk.lines.join('\n')}</div>)}</div>;
   }
   return <>
+    {question.isDeletedQuestion&&<div className={styles.deletedQuestionNotice} role="status" aria-label={t('Deleted question, read only','हटाया गया प्रश्न, केवल पढ़ने के लिए')}>
+      <strong>{t('DELETED','हटाया गया')}</strong>
+      <span>{t('This question was deleted in the adopted final answer key. The original question and options are shown for reference only.','अंतिम स्वीकृत उत्तर-कुंजी में यह प्रश्न हटाया गया है। मूल प्रश्न और विकल्प केवल संदर्भ के लिए दिखाए गए हैं।')}</span>
+    </div>}
     {question.prompt_content_kind==='CODE'||question.prompt_content_kind==='MATHEMATICAL'||
       (question.code_line_indices?.length||0)>0||(question.math_line_indices?.length||0)>0
       ?renderSourceText(question.prompt,question.prompt_content_kind,question.code_line_indices||[],question.math_line_indices||[])
       :<h2 className={styles.questionPromptText}>{question.prompt}</h2>}
     {hasOptions&&<div className={styles.options}>{question.options.map(option=>{
       const key=String(option.key);
-      const chosen=selectedKeys.has(key);
+      const chosen=!question.isDeletedQuestion&&selectedKeys.has(key);
       const correct=rightKeys.has(key);
       const wrongChosen=review&&chosen&&question.isCorrect===false;
       const tone=wrongChosen?styles.optionIncorrect:review&&(correct||(chosen&&question.isCorrect===true))?styles.optionCorrect:review&&chosen?styles.optionNeutral:'';
@@ -254,8 +259,8 @@ function QuestionContent({question,response,review=false,disabled=false,onAnswer
         :review&&chosen?translateUi(locale, 'legacy.web.your.recorded.answer.a7e68292')
         :review&&correct?translateUi(locale, 'legacy.web.correct.answer.2a6f5308'):'';
       const optionLabel=option.notAttempted?t('Not Attempted (E)','प्रयास नहीं किया (E)'):option.label;
-      return <label key={option.key} className={[styles.option,!review&&chosen?styles.optionSelected:'',tone].filter(Boolean).join(' ')}>
-        <input type="radio" name={'question-'+question.attemptQuestionId} value={key} checked={chosen} disabled={disabled||review} onChange={()=>onAnswer?.(option.key)}/>
+      return <label key={option.key} className={[styles.option,!review&&chosen?styles.optionSelected:'',tone,question.isDeletedQuestion?styles.deletedOption:''].filter(Boolean).join(' ')}>
+        <input type="radio" name={'question-'+question.attemptQuestionId} value={key} checked={chosen} disabled={readOnly} onChange={()=>{if(!readOnly)onAnswer?.(option.key);}}/>
         <span className={styles.optionKey}>{option.key}</span>
         <div className={styles.optionText}>{(option.content_kind==='CODE'||option.content_kind==='MATHEMATICAL'||
           (option.code_line_indices?.length||0)>0||(option.math_line_indices?.length||0)>0)
@@ -270,9 +275,9 @@ function QuestionContent({question,response,review=false,disabled=false,onAnswer
     {!hasOptions&&<label className={[styles.answerField,review?answerTone:''].filter(Boolean).join(' ')}>
       <span>{question.question_type==='NUMERICAL'?translateUi(locale, 'legacy.web.your.numerical.answer.27c93cf9'):translateUi(locale, 'legacy.web.your.answer.d70be76f')}</span>
       {question.question_type==='INPUT'||question.question_type==='NUMERICAL'
-        ?<input value={answerText(response)} disabled={disabled||review} type={question.question_type==='NUMERICAL'?'number':'text'} onChange={event=>onAnswer?.(event.target.value)}
+        ?<input value={answerText(response)} disabled={readOnly} type={question.question_type==='NUMERICAL'?'number':'text'} onChange={event=>{if(!readOnly)onAnswer?.(event.target.value);}}
           placeholder={translateUi(locale, 'legacy.web.type.your.answer.here.a5f3d012')}/>
-        :<textarea value={answerText(response)} disabled={disabled||review} rows={6} onChange={event=>onAnswer?.(event.target.value)}
+        :<textarea value={answerText(response)} disabled={readOnly} rows={6} onChange={event=>{if(!readOnly)onAnswer?.(event.target.value);}}
           placeholder={['MATCH','ORDER','CASE_BASED','ASSERTION_REASON'].includes(question.question_type)
             ?translateUi(locale, 'legacy.web.write.your.answer.or.reasoning.clearly.f91bcdfd')
             :translateUi(locale, 'legacy.web.enter.your.answer.here.d508c830')}/>}
@@ -310,6 +315,12 @@ function questionTypeLabel(questionType:string,locale:string):string{
   return value?(locale==='english'?value[0]:value[1]):String(questionType||'Question').replace(/_/g,' ').toLowerCase();
 }
 function questionMarkMetadata(question:AttemptQuestion,attempt:Attempt,locale:string){
+  if(question.isDeletedQuestion){
+    return {
+      correctText:locale==='english'?'DELETED · Read-only':'हटाया गया · केवल पढ़ने के लिए',
+      incorrectText:locale==='english'?'Paper-specific scoring treatment is reviewed separately':'प्रश्नपत्र का अंकन-नियम विषय-विशेषज्ञ द्वारा अलग से तय होगा'
+    };
+  }
   const correct=finiteMarkValue(question.maxMarks)??0;
   const plural=(value:number)=>Math.abs(value)===1?'mark':'marks';
   const correctText=locale==='english'
@@ -590,14 +601,14 @@ export default function TestsClient(){
   const showingQuestionSet=currentQuestionSetItems.length>1;
   const released=attempt?.status==='RELEASED';
   const submitted=Boolean(attempt&&attempt.status!=='IN_PROGRESS');
-  const answeredCount=attempt?.questions?.filter(q=>!isEmpty(responses[q.attemptQuestionId]??q.answer)).length||0;
+  const answeredCount=attempt?.questions?.filter(q=>!q.isDeletedQuestion&&!isEmpty(responses[q.attemptQuestionId]??q.answer)).length||0;
   const isBpscTre=attempt?.scoring_policy_code==='BPSC_TRE_4_2026';
   const resultScore=Number(isBpscTre?(attempt?.merit_score??attempt?.final_score??attempt?.auto_score??0):(attempt?.final_score??attempt?.auto_score??0));
   const resultMax=Number(isBpscTre?(attempt?.merit_max_score??120):(attempt?.max_score??0));
   const resultPercent=resultMax>0?Math.round(resultScore/resultMax*100):0;
-  const scoredQuestions=attempt?.questions?.filter(q=>
+  const scoredQuestions=attempt?.questions?.filter(q=>!q.isDeletedQuestion&&(
     q.section_result_policy ? q.section_result_policy==='SCORED' :
-    String(q.section_code||'').toUpperCase()!=='LANGUAGE_QUALIFYING')||[];
+    String(q.section_code||'').toUpperCase()!=='LANGUAGE_QUALIFYING'))||[];
   const correctCount=scoredQuestions.filter(q=>q.isCorrect===true).length;
   const incorrectCount=scoredQuestions.filter(q=>q.isCorrect===false).length;
   const unansweredCount=scoredQuestions.filter(q=>isEmpty(q.answer)).length;
@@ -614,6 +625,7 @@ export default function TestsClient(){
     return false;
   }
   function updateResponse(question:AttemptQuestion,value:any){
+    if(question.isDeletedQuestion)return;
     setResponses(old=>({...old,[question.attemptQuestionId]:value}));
     const next={...dirtyRef.current,[question.attemptQuestionId]:value};
     dirtyRef.current=next;
@@ -727,7 +739,7 @@ export default function TestsClient(){
       if(courseId===null)throw new Error('Select an enrolled course before starting this test.');
       const data=await api('/api/v1/learning/assessments/'+testId+'/attempts?courseId='+encodeURIComponent(String(courseId))+'&language='+encodeURIComponent(language),{method:'POST'});
       const nextResponses:Record<number,any>={};
-      (data.questions||[]).forEach((q:AttemptQuestion)=>{nextResponses[q.attemptQuestionId]=q.answer??'';});
+      (data.questions||[]).forEach((q:AttemptQuestion)=>{nextResponses[q.attemptQuestionId]=q.isDeletedQuestion?'':q.answer??'';});
       setAttempt(data);attemptRef.current=data;setResponses(nextResponses);dirtyRef.current={};setDirtyAnswers({});setIndex(0);setTab('tests');
       if(data.status==='IN_PROGRESS')setNotice('Your attempt is saved. Answers save automatically; you can return and resume until the deadline.');
     }catch(e:any){if(e?.auth){router.replace('/login/student');return;}setError(e instanceof Error?e.message:'Could not start this test.');}
@@ -740,7 +752,7 @@ export default function TestsClient(){
       if(courseId===null)throw new Error('Select the course that contains this test result.');
       const data=await api('/api/v1/learning/assessment-attempts/'+attemptId+'?courseId='+encodeURIComponent(String(courseId)));
       const nextResponses:Record<number,any>={};
-      (data.questions||[]).forEach((q:AttemptQuestion)=>{nextResponses[q.attemptQuestionId]=q.answer??'';});
+      (data.questions||[]).forEach((q:AttemptQuestion)=>{nextResponses[q.attemptQuestionId]=q.isDeletedQuestion?'':q.answer??'';});
       setAttempt(data);attemptRef.current=data;setResponses(nextResponses);dirtyRef.current={};setDirtyAnswers({});setIndex(0);setTab('results');
       setPracticeResponses({});setPracticeFeedback({});setPracticeMode(false);setPracticeQuestionIndex(0);setPracticeError('');setIncorrectPracticeProgress({});
       if(data.status==='RELEASED'){
@@ -1285,7 +1297,7 @@ export default function TestsClient(){
         :attempt.status==='ABANDONED'?<div className={styles.pendingResult}><h2>{translateUi(locale, 'legacy.web.this.attempt.is.closed.056ad0ef')}</h2><button className={styles.primaryButton} type="button" onClick={closeAttempt}>{translateUi(locale, 'legacy.web.back.to.tests.0d539e53')}</button></div>
         :attempt.status!=='IN_PROGRESS'||!current?<div className={styles.pendingResult}><h2>{translateUi(locale, 'legacy.web.this.attempt.is.closed.3b00ff63')}</h2><p>{translateUi(locale, 'legacy.web.you.cannot.return.to.the.question.navi.83bf6290')}</p><button className={styles.primaryButton} type="button" onClick={closeAttempt}>{translateUi(locale, 'legacy.web.back.to.tests.and.results.29805d19')}</button></div>
         :<div className={styles.examLayout}>
-          <aside className={`${styles.questionRail} ${showQuestionNavigator?styles.questionRailExpanded:''}`}><div className={styles.questionRailHeader}><b>{translateUi(locale, 'legacy.web.questions.b5a33268')}</b><small>{answeredCount}/{attempt.questions.length} {translateUi(locale, 'legacy.web.answered.f3b8dd02')}</small><button type="button" className={styles.questionRailToggle} aria-expanded={showQuestionNavigator} onClick={()=>setShowQuestionNavigator(value=>!value)}>{showQuestionNavigator?t('Hide question list','प्रश्न सूची छिपाएँ'):t('Jump to question','प्रश्न पर जाएँ')}</button></div><p className={styles.questionRailHint}>{t('Select a number to jump. Only one question is shown at a time.','किसी संख्या को चुनकर उस प्रश्न पर जाएँ। एक समय में एक ही प्रश्न दिखता है।')}</p><div className={styles.questionNumbers}>{attempt.questions.map((q,i)=><button type="button" key={q.attemptQuestionId} className={[i===index?styles.currentNumber:'',!isEmpty(responses[q.attemptQuestionId]??q.answer)?styles.answeredNumber:''].filter(Boolean).join(' ')} onClick={()=>{setIndex(i);setShowQuestionNavigator(false);}} aria-label={translateUi(locale, 'legacy.web.question.85099273')+(i+1)} aria-current={i===index?'step':undefined}>{i+1}</button>)}</div><div className={styles.railLegend}><span><i className={styles.legendCurrent}/>{translateUi(locale, 'legacy.web.current.e19e8a40')}</span><span><i className={styles.legendAnswered}/>{translateUi(locale, 'legacy.web.answered.5531e37e')}</span></div></aside>
+          <aside className={`${styles.questionRail} ${showQuestionNavigator?styles.questionRailExpanded:''}`}><div className={styles.questionRailHeader}><b>{translateUi(locale, 'legacy.web.questions.b5a33268')}</b><small>{answeredCount}/{attempt.questions.filter(q=>!q.isDeletedQuestion).length} {translateUi(locale, 'legacy.web.answered.f3b8dd02')}</small><button type="button" className={styles.questionRailToggle} aria-expanded={showQuestionNavigator} onClick={()=>setShowQuestionNavigator(value=>!value)}>{showQuestionNavigator?t('Hide question list','प्रश्न सूची छिपाएँ'):t('Jump to question','प्रश्न पर जाएँ')}</button></div><p className={styles.questionRailHint}>{t('Select a number to jump. Only one question is shown at a time.','किसी संख्या को चुनकर उस प्रश्न पर जाएँ। एक समय में एक ही प्रश्न दिखता है।')}</p><div className={styles.questionNumbers}>{attempt.questions.map((q,i)=><button type="button" key={q.attemptQuestionId} className={[i===index?styles.currentNumber:'',!q.isDeletedQuestion&&!isEmpty(responses[q.attemptQuestionId]??q.answer)?styles.answeredNumber:'',q.isDeletedQuestion?styles.deletedQuestionNumber:''].filter(Boolean).join(' ')} onClick={()=>{setIndex(i);setShowQuestionNavigator(false);}} aria-label={translateUi(locale, 'legacy.web.question.85099273')+(i+1)+(q.isDeletedQuestion?' · '+t('Deleted','हटाया गया'):'')} aria-current={i===index?'step':undefined}>{i+1}</button>)}</div><div className={styles.railLegend}><span><i className={styles.legendCurrent}/>{translateUi(locale, 'legacy.web.current.e19e8a40')}</span><span><i className={styles.legendAnswered}/>{translateUi(locale, 'legacy.web.answered.5531e37e')}</span></div></aside>
           <section className={styles.questionPanel}><div className={styles.questionPanelTop}><span>{translateUi(locale, 'legacy.web.question.3b02187f')} {index+1} {translateUi(locale, 'legacy.web.of.205487ae')} {attempt.questions.length}</span><b>{current.maxMarks+' '+translateUi(locale, 'legacy.web.mark.s.a8fb7e84')}</b></div><div className={styles.questionProgress}><i style={{width:((index+1)/attempt.questions.length*100)+'%'}}/></div>
             {!showingQuestionSet&&<QuestionMarkPolicy question={current} attempt={attempt}/>}
             {showingQuestionSet
