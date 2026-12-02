@@ -1156,3 +1156,106 @@ html[data-qe-appearance] .resultScorePrimary > strong {
 }
 
 .practiceQuestionShell { display: grid; gap: .75rem; min-width: 0; }
+
+
+/* Device-first exam navigation: keep the question in view on narrow touch screens. */
+.questionRailHeader { min-width:0; }
+.questionRailToggle {
+  display:none;
+  align-items:center;
+  justify-content:center;
+  min-height:40px;
+  padding:8px 12px;
+  border:1px solid var(--qe-color-border-subtle,#dfe5ed);
+  border-radius:9px;
+  background:var(--qe-color-surface,#fff);
+  color:var(--qe-color-text,#344054);
+  font:inherit;
+  font-size:11px;
+  font-weight:800;
+  cursor:pointer;
+}
+.questionRailToggle:focus-visible,
+.questionNumbers button:focus-visible,
+.questionFooter button:focus-visible {
+  outline:3px solid var(--qe-color-focus,#d97745);
+  outline-offset:2px;
+}
+.questionNumbers {
+  max-height:min(66vh,480px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+.questionNumbers button { min-height:36px; }
+.examLayout { min-width:0; }
+.questionPanel { min-width:0; }
+.questionFooter { flex-wrap:wrap; }
+.questionFooter>span { min-width:0; }
+.questionFooter>div { flex-wrap:wrap; }
+.confirmModal {
+  max-height:min(92dvh,760px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+}
+@media(max-width:1000px) and (min-width:821px) {
+  .examLayout { grid-template-columns:200px minmax(0,1fr); }
+  .questionNumbers { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@media(max-width:820px) {
+  .examLayout { grid-template-columns:minmax(0,1fr); }
+  .questionRail { padding:12px; }
+  .questionRail .questionRailHeader {
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"title count" "toggle toggle";
+    align-items:center;
+    gap:8px 12px;
+    padding-bottom:10px;
+  }
+  .questionRailHeader>b { grid-area:title; }
+  .questionRailHeader>small { grid-area:count; }
+  .questionRailToggle { display:inline-flex; grid-area:toggle; justify-self:start; }
+  .questionRail:not(.questionRailExpanded) .questionRailHint,
+  .questionRail:not(.questionRailExpanded) .questionNumbers,
+  .questionRail:not(.questionRailExpanded) .railLegend { display:none; }
+  .questionNumbers {
+    grid-template-columns:repeat(8,minmax(0,1fr));
+    max-height:164px;
+    padding:10px 0;
+  }
+  .questionNumbers button {
+    min-height:44px;
+    border-radius:10px;
+    font-size:11px;
+  }
+  .railLegend { display:flex; flex-wrap:wrap; gap:12px 18px; }
+}
+@media(max-width:480px) {
+  .questionNumbers { grid-template-columns:repeat(6,minmax(0,1fr)); }
+  .questionRailToggle { min-height:44px; width:100%; }
+  .questionPanelTop { align-items:flex-start; flex-wrap:wrap; gap:6px 12px; }
+  .questionPromptText { padding:17px 14px; font-size:15px; line-height:1.75; }
+  .questionCodeBlock { margin-left:13px; margin-right:13px; max-width:calc(100% - 26px); }
+  .option { min-height:48px; }
+  .questionFooter { align-items:stretch; }
+  .questionFooter>div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+  .questionFooter>div button { min-height:44px; min-width:0; padding:9px 7px; white-space:normal; line-height:1.35; }
+  .confirmBackdrop {
+    place-items:end center;
+    overflow-y:auto;
+    padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right))
+      max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  }
+  .confirmModal { width:100%; max-height:92dvh; padding:18px; border-radius:17px; }
+  .confirmModal h2 { font-size:20px; }
+  .confirmModal>div { flex-direction:column-reverse; }
+  .confirmModal>div button { width:100%; min-height:44px; }
+  .leaderboardModal { max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px); }
+}
+@media(prefers-reduced-motion:reduce) {
+  .testCard,.questionSetChild,.questionProgress i,.leaderboardButton,.leaderboardClose {
+    transition:none!important;
+  }
+  .testCard:hover,.leaderboardButton:hover,.leaderboardFirst { transform:none!important; }
+}
