@@ -2,9 +2,6 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
-  // Browser acceptance runs against the development server; hide the floating
-  // dev indicator so it cannot cover real controls in compact viewports.
-  devIndicators: false,
   // Explicitly trust local loopback aliases during development only; production is unchanged.
   allowedDevOrigins: ['localhost', '127.0.0.1'],
   async rewrites() {
