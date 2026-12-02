@@ -926,6 +926,8 @@ class AssessmentLifecycleIntegrationTest {
 
     assertEquals(true,deleted.get("isDeletedQuestion"));
     assertEquals("DELETED",deleted.get("answerStatus"));
+    assertEquals(false,deleted.get("isBlank"),"A deleted question is not a learner blank response.");
+    assertEquals(false,deleted.get("isNotAttempted"),"A deleted question is not the BPSC runtime E response.");
     assertEquals("BPSC integration question 31",deleted.get("prompt"));
     assertEquals("",deleted.get("answer"));
     assertEquals(0,new BigDecimal(String.valueOf(deleted.get("maxMarks"))).compareTo(BigDecimal.ONE));
