@@ -98,6 +98,17 @@ function createFixture() {
           is_default: true
         });
       }
+      if (method === "GET" && path === "/api/v1/institution/public/branding/QUANTA-EDGE") {
+        return json(route, {
+          institutionCode: "QUANTA-EDGE",
+          displayName: "QuantaEdge",
+          tagline: "Smarter Decisions. Greater Growth.",
+          logoUrl: null,
+          appIconUrl: null,
+          brandingVersion: 1,
+          themeTokens: {}
+        });
+      }
       if (method === "GET" && path === "/api/v1/admin/notifications/inbox") {
         return json(route, { items: [], nextBeforeId: null });
       }
@@ -205,7 +216,7 @@ async function runAdminJourney(browser, viewport) {
     await page.getByText("BPSCQA01", { exact: true }).waitFor({ state: "visible" });
 
     await page.getByRole("button", { name: "Load example", exact: true }).click();
-    await page.getByText("EXAMPLE-ONLY-assessment-package.json", { exact: true }).waitFor({ state: "visible" });
+    await page.getByRole("heading", { name: /EXAMPLE-ONLY-assessment-package\.json/ }).waitFor({ state: "visible" });
     await page.locator("#package-id-0").fill("bpsc-tre4-qa-mock-01");
     await page.locator("#package-version-0").fill("1.0.0");
     await page.locator("#package-title-0").fill("BPSC TRE-4.0 QA Mock 01");
