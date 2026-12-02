@@ -18,6 +18,20 @@ class AssessmentStudentExperienceContractTests(unittest.TestCase):
                      "E (Not Attempted)", "Leaving the response empty is different"):
             self.assertIn(text, client)
 
+    def test_bpsc_skip_choice_and_result_breakdown_are_consistent_on_web_and_android(self):
+        controller = (ROOT / "services/api/src/main/java/com/quantaedge/api/AssessmentController.java").read_text(encoding="utf-8")
+        web = (ROOT / "apps/web/app/student/tests/TestsClient.tsx").read_text(encoding="utf-8")
+        android = (ROOT / "apps/android/app/src/main/java/com/quantaedge/android/ui/QuantaEdgeApp.kt").read_text(encoding="utf-8")
+        android_widgets = (ROOT / "apps/android/app/src/main/java/com/quantaedge/android/ui/Widgets.kt").read_text(encoding="utf-8")
+
+        self.assertIn('"key","E","label","Not Attempted (प्रयास नहीं किया)","notAttempted",true', controller)
+        self.assertIn("option.notAttempted?t('Not Attempted (E)','प्रयास नहीं किया (E)')", web)
+        self.assertIn('option.optBoolean("notAttempted")', android_widgets)
+        self.assertIn('"BPSC_TRE_4_2026"', android)
+        self.assertIn('"qualifying_sections"', android)
+        self.assertIn('"category_minimums"', android)
+        self.assertIn('"not_attempted_count"', android)
+
     def test_leaving_an_active_attempt_flushes_answers_before_clearing_it(self):
         client = (ROOT / "apps/web/app/student/tests/TestsClient.tsx").read_text(encoding="utf-8")
         start = client.index("async function closeAttempt()")
