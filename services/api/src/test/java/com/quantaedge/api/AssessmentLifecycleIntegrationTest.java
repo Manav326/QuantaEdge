@@ -972,9 +972,10 @@ class AssessmentLifecycleIntegrationTest {
     assertEquals(new BigDecimal("-38.33"),
         new BigDecimal(String.valueOf(submitted.get("final_score"))).setScale(2,java.math.RoundingMode.HALF_UP),
         "The one correct merit answer earns one mark; only the 118 remaining blank merit questions attract penalties.");
-    assertEquals("DELETED",jdbc.queryForObject("""
+    assertEquals("NOT_ANSWERED",jdbc.queryForObject("""
       select answer_status from student_assessment_answer where attempt_question_id=?
-      """,String.class,deletedQuestionId));
+      """,String.class,deletedQuestionId),
+      "The persistent answer-status enum remains unchanged; the API exposes DELETED from the question snapshot.");
     assertEquals("\"\"",jdbc.queryForObject("""
       select response_payload::text from student_assessment_answer where attempt_question_id=?
       """,String.class,deletedQuestionId));
