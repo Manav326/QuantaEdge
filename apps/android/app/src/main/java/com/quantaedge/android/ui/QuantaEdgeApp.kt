@@ -7432,6 +7432,9 @@ private fun AssessmentRowCard(
     val max = item.optInt("max_attempts", 1)
     val offlineLocal = item.optBoolean("offline_local")
     val pendingSync = item.textAny("offline_state") == "QUEUED" || item.textAny("offline_state") == "SYNC_ERROR"
+    val isBpscTreMock = item.textAny("scoring_policy_code") == "BPSC_TRE_4_2026"
+    val hasInProgressAttempt = item.optLong("in_progress_attempt_id", 0L) > 0L
+    var showBpscStartConfirm by remember(item.optLong("assessment_id", 0L)) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(item.textAny("title").ifBlank { t("Assessment", "मूल्यांकन") }, style = MaterialTheme.typography.titleMedium)
@@ -7454,8 +7457,11 @@ private fun AssessmentRowCard(
                 }
                 Text(stateLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
-            Button(onClick = { onOpen(item) }, enabled = !busy &&
-                (offlineLocal || item.optLong("in_progress_attempt_id", 0L) > 0L || used < max),
+            Button(onClick = {
+                if (isBpscTreMock && !offlineLocal && !hasInProgressAttempt) showBpscStartConfirm = true
+                else onOpen(item)
+            }, enabled = !busy &&
+                (offlineLocal || hasInProgressAttempt || used < max),
                 modifier = Modifier.fillMaxWidth()) {
                 Text(when {
                     pendingSync -> t("Offline attempt / sync status", "ऑफ़लाइन प्रयास / sync स्थिति")
@@ -7471,6 +7477,35 @@ private fun AssessmentRowCard(
                 }
             }
         }
+    }
+    if (showBpscStartConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) showBpscStartConfirm = false },
+            title = { Text(t("Before you start · BPSC TRE mock", "शुरू करने से पहले · BPSC TRE मॉक")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t("150 questions · 150 minutes", "150 प्रश्न · 150 मिनट"))
+                    Text(t("Part I: 30 Language questions. You need at least 9/30 to qualify; these marks do not add to merit.",
+                        "भाग I: भाषा के 30 प्रश्न। अर्ह होने के लिए कम-से-कम 9/30 चाहिए; ये अंक मेरिट में नहीं जुड़ते।"))
+                    Text(t("Parts II and III: 40 General Studies + 80 Computer Science = 120 merit marks.",
+                        "भाग II और III: 40 सामान्य अध्ययन + 80 कंप्यूटर विज्ञान = 120 मेरिट अंक।"))
+                    Text(t("Choose A–D to answer. Choose E (Not Attempted) for zero marks with no penalty. Leaving the response blank attracts a one-third deduction.",
+                        "उत्तर देने के लिए A–D चुनें। E (प्रयास नहीं किया) चुनने पर शून्य अंक और कोई कटौती नहीं। उत्तर खाली छोड़ने पर एक-तिहाई अंक कटेंगे।"))
+                    Text(t("The timer starts only after you confirm. Your answers are saved to this attempt; you cannot change them after submission.",
+                        "पुष्टि करने के बाद ही समय शुरू होगा। उत्तर इसी प्रयास में सुरक्षित होंगे; जमा करने के बाद बदले नहीं जा सकेंगे।"))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBpscStartConfirm = false; onOpen(item) }, enabled = !busy) {
+                    Text(t("Start 150-minute test", "150 मिनट का टेस्ट शुरू करें"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBpscStartConfirm = false }, enabled = !busy) {
+                    Text(t("Not now", "अभी नहीं"))
+                }
+            }
+        )
     }
 }
 
