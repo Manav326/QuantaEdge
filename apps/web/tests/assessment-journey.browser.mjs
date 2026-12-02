@@ -338,6 +338,17 @@ async function assertNoHorizontalOverflow(page, label) {
   }));
   assert.equal(data.overflow, false, label + " has horizontal overflow: " + JSON.stringify(data));
 }
+async function clickResultActionAboveMobileNavigation(page, locator, label) {
+  await locator.scrollIntoViewIfNeeded();
+  const mobileNavigation = page.locator('nav[aria-label="Student navigation"]');
+  if (await mobileNavigation.isVisible()) {
+    const [actionBox, navigationBox] = await Promise.all([locator.boundingBox(), mobileNavigation.boundingBox()]);
+    assert.ok(actionBox && navigationBox, label + " and student navigation must have measurable bounds.");
+    assert.ok(actionBox.y + actionBox.height <= navigationBox.y + 1,
+      label + " must remain fully visible above the fixed student navigation.");
+  }
+  await locator.click();
+}
 async function saveScreenshot(page, label) {
   await page.screenshot({ path: join(artifactDirectory, label + ".png"), fullPage: true, animations: "disabled" });
 }
@@ -477,7 +488,7 @@ async function runStudentJourney(browser, viewport, options = {}) {
 
     // Reopen the released result from history and check that the three outcomes are
     // distinguishable in customer-facing review, not merely in a source-code assertion.
-    await page.getByRole("button", { name: /Back to results/i }).click();
+    await clickResultActionAboveMobileNavigation(page, page.getByRole("button", { name: /Back to results/i }), label + " Back to results");
     await page.getByRole("button", { name: /Open latest attempt/i }).waitFor({ state: "visible", timeout: 20000 });
     await page.getByRole("button", { name: /Open latest attempt/i }).click();
     await page.getByText(/E selected.*zero marks.*no penalty/i).waitFor({ state: "visible" });
@@ -489,7 +500,7 @@ async function runStudentJourney(browser, viewport, options = {}) {
     await page.getByText(/Incorrect/i).first().waitFor({ state: "visible" });
     await saveScreenshot(page, label + "-review-q4");
 
-    await page.getByRole("button", { name: /Back to results/i }).click();
+    await clickResultActionAboveMobileNavigation(page, page.getByRole("button", { name: /Back to results/i }), label + " Back to results");
     await page.getByRole("button", { name: /Available tests/i }).click();
     const exhaustedCard = page.getByRole("article").filter({ hasText: "BPSC TRE-4.0 Mock Test 01" });
     const exhaustedAction = exhaustedCard.getByRole("button", { name: /attempts used/i });
