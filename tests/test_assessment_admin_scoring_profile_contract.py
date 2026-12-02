@@ -29,7 +29,7 @@ class AssessmentAdminScoringProfileContractTests(unittest.TestCase):
         for field_id in ("duration", "marks", "negative", "unanswered"):
             self.assertRegex(
                 self.source,
-                rf'<input id=\{{\'{field_id}-\' \\+ index\}}[^>]*disabled=\{{config\\.scoring_policy_code === \'BPSC_TRE_4_2026\'}}',
+                rf'<input id=\{{\'{field_id}-\' \+ index\}}[^>]*disabled=\{{config\.scoring_policy_code === \'BPSC_TRE_4_2026\'}}',
                 f"{field_id} must remain locked for the BPSC policy.",
             )
 
