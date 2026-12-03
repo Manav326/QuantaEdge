@@ -71,7 +71,13 @@ class AssessmentStudentExperienceContractTests(unittest.TestCase):
 
         self.assertNotIn('"/answers?courseId=" + attemptCourseId', submit)
         self.assertIn('"/submit?courseId=" + attemptCourseId', submit)
-        self.assertIn('persistPendingAssessmentAnswers(assessmentAttempt, answers.toMap())', submit)
+        self.assertIn('val deletedQuestionIds = assessmentAttempt.optJSONArray("questions")?.objectItems()', submit)
+        self.assertIn('deletedQuestionIds.forEach { answers.remove(it) }', submit)
+        self.assertIn('val safeAnswers = answers.toMap()', submit)
+        self.assertIn('persistPendingAssessmentAnswers(assessmentAttempt, safeAnswers)', submit)
+        self.assertLess(submit.index('deletedQuestionIds.forEach'), submit.index('val safeAnswers = answers.toMap()'))
+        self.assertLess(submit.index('val safeAnswers = answers.toMap()'), submit.index('persistPendingAssessmentAnswers(assessmentAttempt, safeAnswers)'))
+
         self.assertLess(submit.index('persistPendingAssessmentAnswers('), submit.index('"/submit?courseId="'))
         helper_start = android.index("suspend fun persistPendingAssessmentAnswers(")
         helper_end = android.index("fun goBack()", helper_start)
