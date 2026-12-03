@@ -89,6 +89,19 @@ class PlatformInstitutionControllerQualityReviewIntegrationTest {
         "select release_state from institution_course_release where id=?",
         String.class, newReleaseId));
 
+    Map<String,Object> sourceAdminCourse = releaseWorkflow.listSourceReleases(stale.sourceInstitutionId())
+        .stream()
+        .filter(row -> ((Number) row.get("course_id")).longValue() == stale.courseId())
+        .findFirst()
+        .orElseThrow();
+    assertEquals(newReleaseId, ((Number) sourceAdminCourse.get("release_id")).longValue());
+    assertEquals(stale.releaseVersion(),
+        ((Number) sourceAdminCourse.get("previous_quality_review_release_version")).intValue());
+    assertEquals(stale.releaseId(),
+        ((Number) sourceAdminCourse.get("previous_quality_review_release_id")).longValue());
+    assertEquals(REVIEW_NOTE, sourceAdminCourse.get("previous_quality_review_notes"));
+    assertTrue(sourceAdminCourse.get("previous_quality_reviewed_at") instanceof Timestamp);
+
     String newFingerprint = jdbc.queryForObject(
         "select content_fingerprint from institution_course_release where id=?",
         String.class, newReleaseId);

@@ -196,13 +196,44 @@ public class InstitutionCourseReleaseWorkflowService {
             and r.release_state<>'LEGACY_MIGRATED'
             and r.obsolete_at is null
         )
-        select release_id,course_id,public_id,course_identity_public_id,course_code,display_name,
-          curriculum_version,content_version_no,release_version,release_state,content_fingerprint,
-          legacy_migration,submitted_at,quality_reviewed_at,quality_review_notes,
-          origin_approved_at,shareable_at,origin_rejection_reason
-        from source_releases
-        where identity_rank=1
-        order by display_name,course_code
+        select current_release.release_id,current_release.course_id,current_release.public_id,
+          current_release.course_identity_public_id,current_release.course_code,current_release.display_name,
+          current_release.curriculum_version,current_release.content_version_no,current_release.release_version,
+          current_release.release_state,current_release.content_fingerprint,current_release.legacy_migration,
+          current_release.submitted_at,current_release.quality_reviewed_at,current_release.quality_review_notes,
+          current_release.origin_approved_at,current_release.shareable_at,current_release.origin_rejection_reason,
+          previous_review.previous_quality_review_release_id,
+          previous_review.previous_quality_review_release_version,
+          previous_review.previous_quality_reviewed_at,
+          previous_review.previous_quality_review_notes
+        from source_releases current_release
+        left join lateral (
+          select rejected.id as previous_quality_review_release_id,
+            rejected.release_version as previous_quality_review_release_version,
+            rejected.quality_reviewed_at as previous_quality_reviewed_at,
+            rejected.quality_review_notes as previous_quality_review_notes
+          from institution_course_release rejected
+          join curriculum_program rejected_program
+            on rejected_program.id=rejected.program_id
+           and rejected_program.status='ACTIVE' and rejected_program.code<>'GENERAL'
+          where rejected.source_institution_id=current_release.source_institution_id
+            and rejected_program.course_identity_id=current_release.course_identity_id
+            and rejected.release_state='REJECTED'
+            and rejected.quality_reviewed_at is not null
+            and rejected.quality_review_notes is not null
+            and rejected.legacy_migration=false
+            and rejected.obsolete_at is null
+            and rejected.id<>current_release.release_id
+            and exists (
+              select 1 from institution_course_lifecycle_event quality_event
+              where quality_event.course_release_id=rejected.id
+                and quality_event.event_type='RELEASE_QUALITY_REJECTED'
+            )
+          order by rejected_program.content_version_no desc,rejected.release_version desc,rejected.id desc
+          limit 1
+        ) previous_review on true
+        where current_release.identity_rank=1
+        order by current_release.display_name,current_release.course_code
         """,institutionId);
   }
 

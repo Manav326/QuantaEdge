@@ -3968,6 +3968,7 @@
   "admin.institutionOperations.reviewedAt": "Reviewed {date}",
   "admin.institutionOperations.approvedAt": "Approved {date}",
   "admin.institutionOperations.hrmsReview": "HRMS: {notes}",
+  "admin.institutionOperations.previousHrmsReview": "Pichhle HRMS review ka feedback (submission {submission}): {notes}",
   "admin.institutionOperations.previousDecision": "Pichhla decision: {reason}",
   "admin.institutionOperations.createCourseTitle": "Course create karein",
   "admin.institutionOperations.createCourseIntro": "Yahan draft course banayein, phir Content Studio mein learning content build aur review karein.",

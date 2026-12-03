@@ -3968,6 +3968,7 @@
   "admin.institutionOperations.reviewedAt": "Reviewed {date}",
   "admin.institutionOperations.approvedAt": "Approved {date}",
   "admin.institutionOperations.hrmsReview": "HRMS: {notes}",
+  "admin.institutionOperations.previousHrmsReview": "Previous HRMS feedback (submission {submission}): {notes}",
   "admin.institutionOperations.previousDecision": "Previous decision: {reason}",
   "admin.institutionOperations.createCourseTitle": "Create a course",
   "admin.institutionOperations.createCourseIntro": "Start a draft course here, then build and review its learning content in Content Studio.",
