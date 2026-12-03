@@ -369,10 +369,10 @@ function ReleaseList({ releases, loading, busyRelease, onAction, t, canManageRel
           : state === 'REJECTED' ? <p className={styles.note}>{t('admin.institutionOperations.returned')}</p>
           : <p className={styles.note}>{t('admin.institutionOperations.draft')}</p>}
         {release.quality_review_notes ? <p className={styles.reviewNote}>{t('admin.institutionOperations.hrmsReview', { notes: release.quality_review_notes })}</p> : null}
-        {release.previous_quality_review_notes ? <p className={styles.reviewNote}>{t('admin.institutionOperations.previousHrmsReview', {
-          submission: release.previous_quality_review_release_version ?? '—',
-          contentVersion: release.previous_quality_review_content_version_no ?? '—',
-          notes: release.previous_quality_review_notes,
+        {release.previous_quality_review_notes ? <p className={styles.reviewNote}>{t('admin.institutionOperations.previousDecision', {
+          reason: 'HRMS · Content v' + (release.previous_quality_review_content_version_no ?? '—')
+            + ', submission ' + (release.previous_quality_review_release_version ?? '—')
+            + ': ' + release.previous_quality_review_notes,
         })}</p> : null}
         {release.origin_rejection_reason ? <p className={styles.reviewNote}>{t('admin.institutionOperations.previousDecision', { reason: release.origin_rejection_reason })}</p> : null}
         <div className={styles.releaseMeta}>
