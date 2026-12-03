@@ -46,6 +46,39 @@ class PlatformInstitutionControllerQualityReviewTest {
   }
 
   @Test
+  void currentReleaseStillRequiresExactFingerprintAndCanBeApprovedWhenReady() {
+    JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    AuthorizationService authorization = mock(AuthorizationService.class);
+    PlatformInstitutionController controller = controller(jdbc, authorization);
+    when(authorization.requirePermission(OWNER, "QE_PLATFORM_OWNER")).thenReturn(OWNER);
+    when(jdbc.queryForList(contains("select r.id,r.source_institution_id"), any(Object[].class)))
+        .thenReturn(List.of(release()));
+    when(jdbc.queryForObject(
+        contains("select course_release_fingerprint_current"), eq(Boolean.class), any(Object[].class)))
+        .thenReturn(true);
+    when(jdbc.queryForObject(
+        contains("select course_marketplace_content_type_ready"), eq(Boolean.class), any(Object[].class)))
+        .thenReturn(true);
+    when(jdbc.queryForList(contains("select delivery_mode"), eq(String.class), any(Object[].class)))
+        .thenReturn(List.of("LEARNING_CONTENT"));
+    when(jdbc.update(contains("update institution_course_release set release_state=?"), any(Object[].class)))
+        .thenReturn(1);
+
+    Map<String,Object> result = controller.reviewCourseRelease(7L,
+        Map.of("approved", true, "notes", "Published K12 lessons verified.",
+            "reviewedContentFingerprint", "fingerprint-1"), OWNER);
+
+    assertEquals("QUALITY_APPROVED", result.get("status"));
+    verify(jdbc).queryForObject(
+        contains("select course_release_fingerprint_current"), eq(Boolean.class), any(Object[].class));
+    verify(jdbc).queryForObject(
+        contains("select course_marketplace_content_type_ready"), eq(Boolean.class), any(Object[].class));
+    verify(jdbc).update(contains("update institution_course_release set release_state=?"), any(Object[].class));
+    verify(jdbc).update(contains("insert into institution_course_lifecycle_event"), any(Object[].class));
+    verify(jdbc).update(contains("insert into institution_audit_log"), any(Object[].class));
+  }
+
+  @Test
   void staleReleaseCannotBeApprovedEvenWithMatchingSubmittedFingerprint() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
     AuthorizationService authorization = mock(AuthorizationService.class);
