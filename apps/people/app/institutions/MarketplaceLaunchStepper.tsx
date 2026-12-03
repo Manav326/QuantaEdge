@@ -1133,7 +1133,7 @@ export default function MarketplaceLaunchStepper({
                     </div>
                     {assessmentOnly && <p>Review the exact submitted test papers, question snapshots, source provenance, question-review and answer-review states, and scoring rules below. This preview is read-only.</p>}
                     {!assessmentOnly && !k12Learning && <p className={styles.availableWarning}>This course type/delivery-mode combination is not supported for release review. No quality approval can be recorded until the source configuration is corrected.</p>}
-                    {!release.contentCurrent && <p className={styles.availableWarning}>Course content changed after submission. Ask the source institution to submit a fresh release.</p>}
+                    {!release.contentCurrent && <p className={styles.availableWarning}>The saved fingerprint is not currently verified. Do not approve this release; ask the source institution to submit a fresh release.</p>}
                     <div className={styles.qualityActions}>
                       <button type="button" className={preview ? styles.secondaryButton : styles.primaryButton}
                         disabled={reviewContentLoadingId !== null || reviewChapterLoadingId !== null || busyKey !== null}
@@ -1149,7 +1149,11 @@ export default function MarketplaceLaunchStepper({
                         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 12 }}>
                           <strong>Exact release preview · read-only</strong>
                           <span style={{ fontSize: 12, color: 'var(--muted, #667085)' }}>
-                            {preview.contentCurrent ? 'Fingerprint matches submission' : 'Fingerprint mismatch — do not approve'}
+                            {!preview.contentCurrent
+                              ? 'Fingerprint verification is not current — do not approve'
+                              : previewFingerprintMismatch
+                                ? 'Preview fingerprint differs from the review queue — do not approve'
+                                : 'Fingerprint matches submission'}
                           </span>
                         </div>
                         <p style={{ overflowWrap: 'anywhere', fontSize: 12 }}>Submitted fingerprint: {preview.content_fingerprint}</p>
@@ -1312,7 +1316,11 @@ export default function MarketplaceLaunchStepper({
             <div className={styles.hrmsAssessmentFingerprintBar}>
               <div><strong>Release fingerprint</strong><code>{assessmentReviewContent?.content_fingerprint||'Not available'}</code></div>
               <span className={assessmentReviewContent?.contentCurrent===true&&assessmentReviewContent?.content_fingerprint===reviewReleaseQueueItem?.content_fingerprint?styles.hrmsAssessmentFingerprintCurrent:styles.hrmsAssessmentFingerprintStale}>
-                {assessmentReviewContent?.contentCurrent===true&&assessmentReviewContent?.content_fingerprint===reviewReleaseQueueItem?.content_fingerprint?'Matches the queued submission':'Fingerprint mismatch — do not approve'}
+                {assessmentReviewContent?.contentCurrent===true&&assessmentReviewContent?.content_fingerprint===reviewReleaseQueueItem?.content_fingerprint
+                          ? 'Matches the queued submission'
+                          : assessmentReviewContent?.contentCurrent===false
+                            ? 'Fingerprint verification is not current — do not approve'
+                            : 'Fingerprint differs from the queued submission — do not approve'}
               </span>
             </div>
             {!activeAssessmentReviewQuestion?<div className={styles.hrmsAssessmentReviewEmpty}>No questions match the current filter. Change the filter or close this review.</div>:<>
@@ -1427,7 +1435,11 @@ export default function MarketplaceLaunchStepper({
             </header>
             <div className={styles.k12ReviewFingerprint}>
               <div><strong>Submitted release fingerprint</strong><code>{k12ReviewPreview.content_fingerprint}</code></div>
-              <span className={k12ReviewPreview.contentCurrent&&k12ReviewPreview.content_fingerprint===k12ReviewRelease.content_fingerprint?styles.k12ReviewFingerprintCurrent:styles.k12ReviewFingerprintStale}>{k12ReviewPreview.contentCurrent&&k12ReviewPreview.content_fingerprint===k12ReviewRelease.content_fingerprint?'Matches submitted release':'Fingerprint mismatch — do not approve'}</span>
+              <span className={k12ReviewPreview.contentCurrent&&k12ReviewPreview.content_fingerprint===k12ReviewRelease.content_fingerprint?styles.k12ReviewFingerprintCurrent:styles.k12ReviewFingerprintStale}>{k12ReviewPreview.contentCurrent&&k12ReviewPreview.content_fingerprint===k12ReviewRelease.content_fingerprint
+                              ? 'Matches submitted release'
+                              : k12ReviewPreview.contentCurrent===false
+                                ? 'Fingerprint verification is not current — do not approve'
+                                : 'Fingerprint differs from the submitted release — do not approve'}</span>
             </div>
             {reviewContentErrors[k12ReviewTarget.releaseId]&&<div className={styles.k12ReviewError} role="alert">{reviewContentErrors[k12ReviewTarget.releaseId]}</div>}
             {!k12ReviewChapter?<div className={styles.k12ReviewLoading} role="status">{reviewChapterLoadingId!==null?'Loading the exact submitted chapter…':'Chapter details have not loaded yet. Select the chapter again or refresh the release preview.'}</div>:<>
