@@ -205,12 +205,14 @@ public class InstitutionCourseReleaseWorkflowService {
           current_release.origin_approved_at,current_release.shareable_at,current_release.origin_rejection_reason,
           previous_review.previous_quality_review_release_id,
           previous_review.previous_quality_review_release_version,
+          previous_review.previous_quality_review_content_version_no,
           previous_review.previous_quality_reviewed_at,
           previous_review.previous_quality_review_notes
         from source_releases current_release
         left join lateral (
           select rejected.id as previous_quality_review_release_id,
             rejected.release_version as previous_quality_review_release_version,
+            rejected_program.content_version_no as previous_quality_review_content_version_no,
             rejected.quality_reviewed_at as previous_quality_reviewed_at,
             rejected.quality_review_notes as previous_quality_review_notes
           from institution_course_release rejected

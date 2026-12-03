@@ -55,6 +55,7 @@ type Release = {
   quality_review_notes?: string | null;
   previous_quality_review_release_id?: number | null;
   previous_quality_review_release_version?: number | null;
+  previous_quality_review_content_version_no?: number | null;
   previous_quality_reviewed_at?: string | null;
   previous_quality_review_notes?: string | null;
   origin_rejection_reason?: string | null;
@@ -370,6 +371,7 @@ function ReleaseList({ releases, loading, busyRelease, onAction, t, canManageRel
         {release.quality_review_notes ? <p className={styles.reviewNote}>{t('admin.institutionOperations.hrmsReview', { notes: release.quality_review_notes })}</p> : null}
         {release.previous_quality_review_notes ? <p className={styles.reviewNote}>{t('admin.institutionOperations.previousHrmsReview', {
           submission: release.previous_quality_review_release_version ?? '—',
+          contentVersion: release.previous_quality_review_content_version_no ?? '—',
           notes: release.previous_quality_review_notes,
         })}</p> : null}
         {release.origin_rejection_reason ? <p className={styles.reviewNote}>{t('admin.institutionOperations.previousDecision', { reason: release.origin_rejection_reason })}</p> : null}

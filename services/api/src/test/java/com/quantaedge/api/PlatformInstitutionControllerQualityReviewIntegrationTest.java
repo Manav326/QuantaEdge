@@ -97,6 +97,8 @@ class PlatformInstitutionControllerQualityReviewIntegrationTest {
     assertEquals(newReleaseId, ((Number) sourceAdminCourse.get("release_id")).longValue());
     assertEquals(stale.releaseVersion(),
         ((Number) sourceAdminCourse.get("previous_quality_review_release_version")).intValue());
+    assertEquals(1,
+        ((Number) sourceAdminCourse.get("previous_quality_review_content_version_no")).intValue());
     assertEquals(stale.releaseId(),
         ((Number) sourceAdminCourse.get("previous_quality_review_release_id")).longValue());
     assertEquals(REVIEW_NOTE, sourceAdminCourse.get("previous_quality_review_notes"));
