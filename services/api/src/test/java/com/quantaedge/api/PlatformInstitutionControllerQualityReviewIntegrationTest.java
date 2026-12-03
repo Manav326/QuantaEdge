@@ -51,6 +51,15 @@ class PlatformInstitutionControllerQualityReviewIntegrationTest {
     assertEquals("REJECTED", rejected.get("release_state"));
     assertEquals(REVIEW_NOTE, rejected.get("quality_review_notes"));
     assertTrue(rejected.get("quality_reviewed_at") instanceof Timestamp);
+    Timestamp rejectedUpdatedAt = jdbc.queryForObject(
+        "select updated_at from institution_course_release where id=?",
+        Timestamp.class, stale.releaseId());
+    assertEquals(stale.fingerprintUpdatedAt(), rejectedUpdatedAt,
+        "Recording a review decision must not rewrite the saved-content fingerprint timestamp.");
+    assertFalse(Boolean.TRUE.equals(jdbc.queryForObject(
+        "select course_release_fingerprint_current(?,?,?)", Boolean.class,
+        stale.courseId(), stale.fingerprint(), rejectedUpdatedAt)),
+        "Rejecting a stale release must not make its old fingerprint appear current.");
 
     assertEquals(1L, count("""
       select count(*) from institution_course_lifecycle_event
@@ -160,7 +169,7 @@ class PlatformInstitutionControllerQualityReviewIntegrationTest {
         "select course_release_fingerprint_current(?,?,?)", Boolean.class,
         courseId, staleFingerprint, updatedAt)),
         "The fixture must represent a release whose saved fingerprint is stale.");
-    return new Fixture(sourceInstitutionId, courseId, releaseId, releaseVersion, staleFingerprint);
+    return new Fixture(sourceInstitutionId, courseId, releaseId, releaseVersion, staleFingerprint, updatedAt);
   }
 
   /**
@@ -231,5 +240,6 @@ class PlatformInstitutionControllerQualityReviewIntegrationTest {
       long courseId,
       long releaseId,
       int releaseVersion,
-      String fingerprint) {}
+      String fingerprint,
+      Timestamp fingerprintUpdatedAt) {}
 }

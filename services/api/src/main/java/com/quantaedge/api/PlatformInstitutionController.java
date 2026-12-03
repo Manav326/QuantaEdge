@@ -775,8 +775,11 @@ public class PlatformInstitutionController {
     }
     String next=approved?"QUALITY_APPROVED":"REJECTED";
     int changed=jdbc.update("""
+        -- updated_at is the saved-content fingerprint trust marker (refreshed by V196
+        -- or by a validated submission). A review decision must not make a stale fingerprint
+        -- appear current merely by advancing that marker.
         update institution_course_release set release_state=?,quality_reviewed_by_staff_id=?,
-          quality_reviewed_at=now(),quality_review_notes=?,updated_at=now()
+          quality_reviewed_at=now(),quality_review_notes=?
         where id=? and release_state='IN_QUALITY_REVIEW'
         """,next,reviewer.staffId(),notes,releaseId);
     if(changed!=1) throw new ResponseStatusException(HttpStatus.CONFLICT,"The release changed during quality review.");
