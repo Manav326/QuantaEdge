@@ -174,6 +174,7 @@ public class InstitutionCourseReleaseWorkflowService {
     return jdbc.queryForList("""
         with source_releases as (
           select r.id as release_id,r.program_id as course_id,p.public_id,
+            r.source_institution_id,p.course_identity_id,
             identity.public_id as course_identity_public_id,
             coalesce(identity.stable_course_key,p.code) as course_code,
             p.display_name,p.curriculum_version,p.content_version_no,
