@@ -155,7 +155,13 @@ class PlatformInstitutionControllerQualityReviewIntegrationTest {
       insert into institution_course_release(
         source_institution_id,program_id,release_version,release_state,
         content_fingerprint,submitted_at,legacy_migration,created_at,updated_at
-      ) values(?,?,?,'IN_QUALITY_REVIEW',?,now(),false,now(),now())
+      ) values(
+        ?,?,?, 'IN_QUALITY_REVIEW',?,now(),false,now(),
+        (select installed_on::timestamptz - interval '2 minutes'
+         from flyway_schema_history
+         where version='196' and success=true
+         order by installed_rank desc limit 1)
+      )
       returning id
       """, Long.class, sourceInstitutionId, courseId, releaseVersion, staleFingerprint);
     Timestamp updatedAt = jdbc.queryForObject(
