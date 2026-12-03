@@ -57,9 +57,13 @@ class PlatformInstitutionControllerQualityReviewTest {
         contains("select course_release_fingerprint_current"), eq(Boolean.class), any(Object[].class)))
         .thenReturn(false);
 
-    assertThrows(ResponseStatusException.class, () -> controller.reviewCourseRelease(7L,
-        Map.of("approved", true, "notes", "Reviewed exact release.",
-            "reviewedContentFingerprint", "fingerprint-1"), OWNER));
+    ResponseStatusException error = assertThrows(ResponseStatusException.class,
+        () -> controller.reviewCourseRelease(7L,
+            Map.of("approved", true, "notes", "Reviewed exact release.",
+                "reviewedContentFingerprint", "fingerprint-1"), OWNER));
+    assertEquals(409, error.getStatusCode().value());
+    assertEquals("The saved fingerprint is not currently verified. Return this release for correction; the source institution must submit a fresh release.",
+        error.getReason());
 
     verify(jdbc, never()).update(
         contains("update institution_course_release set release_state=?"), any(Object[].class));

@@ -749,7 +749,7 @@ public class PlatformInstitutionController {
     if(approved && !Boolean.TRUE.equals(jdbc.queryForObject(
         "select course_release_fingerprint_current(?,?,?)",Boolean.class,
         programId,savedFingerprint,release.get("updated_at"))))
-      throw new ResponseStatusException(HttpStatus.CONFLICT,"Course content changed after submission. The origin institution must submit a fresh release.");
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"The saved fingerprint is not currently verified. Return this release for correction; the source institution must submit a fresh release.");
     if(approved) {
       String reviewedFingerprint=body.get("reviewedContentFingerprint")==null
           ?"":String.valueOf(body.get("reviewedContentFingerprint")).trim();
