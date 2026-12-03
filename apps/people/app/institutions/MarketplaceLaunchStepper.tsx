@@ -1103,7 +1103,13 @@ export default function MarketplaceLaunchStepper({
                                   : '';
               return (
                 <article className={styles.qualityRow} key={release.release_id}>
-                  <div className={styles.availableMark} aria-hidden="true">✓</div>
+                  <div
+                    className={styles.availableMark + (!qualityReady ? ' ' + styles.availableMarkWarning : '')}
+                    role="img"
+                    aria-label={qualityReady
+                      ? 'Release content is eligible for a quality decision'
+                      : 'Quality approval is blocked; return this release for correction'}
+                  >{qualityReady ? '✓' : '!'}</div>
                   <div className={styles.qualityCopy}>
                     <strong>{release.course_name} <span>Content v{release.content_version_no} · Submission {release.release_version}</span></strong>
                     <small>Source: {release.source_institution_name} · {release.source_institution_code}</small>
