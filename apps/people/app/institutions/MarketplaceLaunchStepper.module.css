@@ -448,6 +448,11 @@
   font-weight: 900;
 }
 
+.availableMarkWarning {
+  color: var(--qe-color-on-warning-container, #89500d);
+  background: var(--qe-color-warning-container, #fffaeb);
+}
+
 .availableCopy {
   display: flex;
   flex: 1;

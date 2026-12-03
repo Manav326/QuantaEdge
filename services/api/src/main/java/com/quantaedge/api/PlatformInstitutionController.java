@@ -746,10 +746,10 @@ public class PlatformInstitutionController {
       throw new ResponseStatusException(HttpStatus.CONFLICT,"Only a release awaiting content-quality review can be reviewed.");
     long programId=((Number)release.get("program_id")).longValue();
     String savedFingerprint=String.valueOf(release.get("content_fingerprint")).trim();
-    if(!Boolean.TRUE.equals(jdbc.queryForObject(
+    if(approved && !Boolean.TRUE.equals(jdbc.queryForObject(
         "select course_release_fingerprint_current(?,?,?)",Boolean.class,
         programId,savedFingerprint,release.get("updated_at"))))
-      throw new ResponseStatusException(HttpStatus.CONFLICT,"Course content changed after submission. The origin institution must submit a fresh release.");
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"The saved fingerprint is not currently verified. Return this release for correction; the source institution must submit a fresh release.");
     if(approved) {
       String reviewedFingerprint=body.get("reviewedContentFingerprint")==null
           ?"":String.valueOf(body.get("reviewedContentFingerprint")).trim();
@@ -775,8 +775,11 @@ public class PlatformInstitutionController {
     }
     String next=approved?"QUALITY_APPROVED":"REJECTED";
     int changed=jdbc.update("""
+        -- updated_at is the saved-content fingerprint trust marker (refreshed by V196
+        -- or by a validated submission). A review decision must not make a stale fingerprint
+        -- appear current merely by advancing that marker.
         update institution_course_release set release_state=?,quality_reviewed_by_staff_id=?,
-          quality_reviewed_at=now(),quality_review_notes=?,updated_at=now()
+          quality_reviewed_at=now(),quality_review_notes=?
         where id=? and release_state='IN_QUALITY_REVIEW'
         """,next,reviewer.staffId(),notes,releaseId);
     if(changed!=1) throw new ResponseStatusException(HttpStatus.CONFLICT,"The release changed during quality review.");
