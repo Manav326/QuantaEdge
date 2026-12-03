@@ -1,7 +1,6 @@
 package com.quantaedge.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -11,6 +10,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -131,19 +131,7 @@ class PlatformInstitutionControllerQualityReviewIntegrationTest {
       select id from institution_tenant
       where tenant_code='QUANTA-EDGE' and status='ACTIVE'
       """, Long.class);
-    long courseId = jdbc.queryForObject("""
-      select p.id
-      from curriculum_program p
-      join institution_course_identity identity
-        on identity.id=p.course_identity_id
-       and identity.status='ACTIVE'
-       and identity.source_institution_id=?
-       and identity.course_type_code=p.course_type_code
-      where identity.stable_course_key='CLASS_6'
-        and p.status='ACTIVE' and p.code<>'GENERAL'
-      order by p.content_version_no desc,p.id desc
-      limit 1
-      """, Long.class, sourceInstitutionId);
+    long courseId = createEligibleK12Course(sourceInstitutionId);
     int releaseVersion = jdbc.queryForObject("""
       select coalesce(max(release_version),0)+1
       from institution_course_release where source_institution_id=? and program_id=?
@@ -158,7 +146,7 @@ class PlatformInstitutionControllerQualityReviewIntegrationTest {
       ) values(
         ?,?,?, 'IN_QUALITY_REVIEW',?,now(),false,now(),
         (select installed_on::timestamptz - interval '2 minutes'
-         from flyway_schema_history
+         from public.flyway_schema_history
          where version='196' and success=true
          order by installed_rank desc limit 1)
       )
@@ -172,6 +160,64 @@ class PlatformInstitutionControllerQualityReviewIntegrationTest {
         courseId, staleFingerprint, updatedAt)),
         "The fixture must represent a release whose saved fingerprint is stale.");
     return new Fixture(sourceInstitutionId, courseId, releaseId, releaseVersion, staleFingerprint);
+  }
+
+  /**
+   * Creates a transaction-scoped source-owned K12 graph that satisfies the real release
+   * submission readiness predicate. It deliberately does not alter shared Class 6–8 content.
+   */
+  private long createEligibleK12Course(long sourceInstitutionId) {
+    String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+    String classCode = "QREV" + suffix;
+    long classId = jdbc.queryForObject("""
+      insert into curriculum_class(code,display_name,board,sort_order,active)
+      values(?,?,'Integration Test',9999,true) returning id
+      """, Long.class, classCode, "Quality review integration " + suffix);
+
+    long identityId = jdbc.queryForObject("""
+      insert into institution_course_identity(
+        source_institution_id,stable_course_key,display_name,course_type_code
+      ) values(?,?,?,'K12') returning id
+      """, Long.class, sourceInstitutionId, "quality-review-" + suffix,
+      "Quality review integration course " + suffix);
+
+    long courseId = jdbc.queryForObject("""
+      insert into curriculum_program(
+        class_id,code,display_name,curriculum_version,status,notes,public_id_prefix,
+        course_type_code,course_identity_id,content_version_no
+      ) values(?,? ,?,'CURRENT','ACTIVE','Transactional quality-review fixture','INS','K12',?,1)
+      returning id
+      """, Long.class, classId, "QUALITY_REVIEW_" + suffix,
+      "Quality review integration course " + suffix, identityId);
+
+    long subjectId = jdbc.queryForObject("""
+      insert into curriculum_subject(
+        class_id,code,display_name,sort_order,active,program_id
+      ) values(?,?,'Quality review integration subject',1,true,?) returning id
+      """, Long.class, classId, "quality-review-" + suffix.toLowerCase(), courseId);
+    jdbc.update("""
+      insert into curriculum_program_subject(program_id,class_id,subject_id,is_required,sort_order)
+      values(?,?,?,true,1)
+      """, courseId, classId, subjectId);
+
+    long chapterId = jdbc.queryForObject("""
+      insert into curriculum_chapter(
+        subject_id,code,display_name,description,sort_order,active,content_status
+      ) values(?,'quality-review-chapter','Quality review chapter',
+        'Synthetic transactional K12 release fixture.',1,true,'PUBLISHED')
+      returning id
+      """, Long.class, subjectId);
+    jdbc.update("""
+      insert into lesson(
+        chapter_id,code,title,summary,estimated_minutes,status,sort_order,active
+      ) values(?,'quality-review-lesson','Quality review lesson',
+        'Synthetic published lesson for the release readiness gate.',10,'PUBLISHED',1,true)
+      """, chapterId);
+
+    assertTrue(Boolean.TRUE.equals(jdbc.queryForObject(
+        "select course_marketplace_content_type_ready(?)", Boolean.class, courseId)),
+        "The isolated K12 fixture must satisfy the production release-readiness predicate.");
+    return courseId;
   }
 
   private long count(String sql, Object... args) {
