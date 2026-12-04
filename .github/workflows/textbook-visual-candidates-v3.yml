@@ -906,12 +906,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Checkout main after all book workers settle
+      - name: Checkout application code from main after book workers settle
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: true
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore isolated textbook state
+        run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
       - name: Verify current ledgers and write only complete class markers
         shell: bash
         run: |
@@ -1008,16 +1014,10 @@ jobs:
               state["status"] = "IN_PROGRESS"
           control_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A data/textbook-content-pipeline/resume-control.v1.json data/textbook-content-pipeline/resume-control/completed
-          if git diff --cached --quiet; then
-            echo "No class completion evidence changed."
-            exit 0
-          fi
-          git commit -m "status(content): reconcile whole-book Layer 5 completion evidence"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          python scripts/persist_textbook_pipeline_state.py commit \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --message "status(content): reconcile whole-book Layer 5 completion evidence" \
+            --paths data/textbook-content-pipeline/resume-control.v1.json data/textbook-content-pipeline/resume-control/completed
 
   wake-resume-coordinator:
     name: Wake checkpoint coordinator after each book-worker round
@@ -1063,13 +1063,15 @@ jobs:
           echo "Checkpoint coordinator explicitly queued after the worker round."
 
   rebuild-correction-coverage:
-    if: github.event_name == 'push' && contains(toJson(github.event.commits), 'visual-analysis-corrections.v1.json')
+    if: >-
+      (github.event_name == 'push' && contains(toJson(github.event.commits), 'visual-analysis-corrections.v1.json')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.operation == 'rebuild_corrections')
     name: Rebuild Layer 5 after correction overlay changes
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Checkout main
+      - name: Checkout application code from main
         uses: actions/checkout@v4
         with:
           ref: main
@@ -1079,6 +1081,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Restore isolated textbook state
+        run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
       - name: Rebuild affected ledgers without rerunning Layer 4
         shell: bash
         run: |
@@ -1086,11 +1090,7 @@ jobs:
           python -m py_compile scripts/quantaedge_textbook_pipeline.py
           python -m unittest discover -s tests -p "test_quantaedge_textbook_pipeline.py" -v
           python scripts/quantaedge_textbook_pipeline.py rebuild-corrections --event "$GITHUB_EVENT_PATH" --repo-root "$GITHUB_WORKSPACE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/textbook-content-pipeline
-          if ! git diff --cached --quiet; then
-            git commit -m "rebuild(content): propagate accepted visual corrections"
-            git pull --rebase origin main
-            git push origin HEAD:main
-          fi
+          python scripts/persist_textbook_pipeline_state.py commit \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --message "rebuild(content): propagate accepted visual corrections" \
+            --paths data/textbook-content-pipeline data/textbook-visuals
