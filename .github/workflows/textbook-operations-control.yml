@@ -27,6 +27,11 @@ on:
         options: ["analyze_all", "prepare_only", "resume_preparation"]
         default: "analyze_all"
         required: true
+      vision_model:
+        description: "Local Ollama vision model for Layers 4–5"
+        type: string
+        default: "qwen2.5vl:3b"
+        required: true
       generation_model:
         description: "Local Ollama model for review-only structured lesson drafts"
         type: string
@@ -109,6 +114,12 @@ jobs:
           CLASS_SCOPE: ${{ inputs.class_no }}
           MAX_PARALLEL: ${{ inputs.max_parallel }}
           CONFIRM: ${{ inputs.confirm_expensive_processing }}
+          ALLOW_EXPERIMENTAL: ${{ inputs.allow_experimental_model }}
+          GENERATION_MODEL: ${{ inputs.generation_model }}
+          VISION_MODEL: ${{ inputs.vision_model }}
+          MAX_MODEL_CALLS: ${{ inputs.max_model_calls }}
+          CHECKPOINT_EVERY: ${{ inputs.checkpoint_every }}
+          CHECKPOINT_BATCH_SIZE: ${{ inputs.checkpoint_batch_size }}
           REASON: ${{ inputs.reason }}
         run: |
           set -euo pipefail
@@ -119,6 +130,15 @@ jobs:
               exit 2
             }
             args+=(--stage "$STAGE" --max-parallel "$MAX_PARALLEL")
+            if [[ "$STAGE" == "all" || "$STAGE" == "layers_6_8" ]]; then
+              [[ "$ALLOW_EXPERIMENTAL" == "true" ]] || {
+                echo "::error::Enable allow_experimental_model before authorizing structured lesson draft generation."
+                exit 2
+              }
+              args+=(--allow-experimental-model)
+            fi
+            args+=(--generation-model "$GENERATION_MODEL" --vision-model "$VISION_MODEL")
+            args+=(--max-model-calls "$MAX_MODEL_CALLS" --checkpoint-every "$CHECKPOINT_EVERY" --checkpoint-batch-size "$CHECKPOINT_BATCH_SIZE")
             if [[ "$CLASS_SCOPE" == "all" ]]; then
               args+=(--classes 6 7 8)
             else
@@ -159,23 +179,23 @@ jobs:
               workflow="textbook-visual-candidates-v3.yml"
               mode="$ANALYSIS_MODE"
               if [[ "$ACTION" == "resume" ]]; then mode="resume_layers_4_5"; fi
-              python - "$CLASS_SCOPE" "$mode" "$CHECKPOINT_BATCH_SIZE" "$MAX_PARALLEL" > "$RUNNER_TEMP/dispatch-payload.json" <<'PY'
+              python - "$CLASS_SCOPE" "$mode" "$CHECKPOINT_BATCH_SIZE" "$MAX_PARALLEL" "$VISION_MODEL" > "$RUNNER_TEMP/dispatch-payload.json" <<'PY'
           import json,sys
           print(json.dumps({"ref":"main","inputs":{
               "operation":"process","class_no":sys.argv[1],"analysis_mode":sys.argv[2],
-              "vision_model":"qwen2.5vl:3b","checkpoint_batch_size":sys.argv[3],
+              "vision_model":sys.argv[5],"checkpoint_batch_size":sys.argv[3],
               "max_parallel":sys.argv[4]}},separators=(",",":")))
           PY
               ;;
             benchmark)
               [[ "$ACTION" == "start" ]] || { echo "::error::Benchmark is a fresh measured run; select Start, not Resume."; exit 2; }
               workflow="quantaedge-layers-6-8.yml"
-              python - "$GENERATION_MODEL" > "$RUNNER_TEMP/dispatch-payload.json" <<'PY'
+              python - "$GENERATION_MODEL" "$MAX_MODEL_CALLS" "$CHECKPOINT_EVERY" > "$RUNNER_TEMP/dispatch-payload.json" <<'PY'
           import json,sys
           print(json.dumps({"ref":"main","inputs":{
               "mode":"benchmark","class_no":"6","source_book_id":"ncert-c6-english-fecu1",
               "benchmark_models":"qwen3.5:2b,qwen3.5:4b","generation_model":sys.argv[1],
-              "max_model_calls":6,"checkpoint_every":"2","allow_experimental_model":False
+              "max_model_calls":int(sys.argv[2]),"checkpoint_every":sys.argv[3],"allow_experimental_model":False
           }},separators=(",",":")))
           PY
               ;;
