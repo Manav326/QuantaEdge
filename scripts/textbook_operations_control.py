@@ -44,6 +44,7 @@ def default_state() -> dict[str, Any]:
         "max_parallel": 2,
         "vision_model": "qwen2.5vl:3b",
         "generation_model": "qwen3.5:4b",
+        "source_book_id": "all",
         "max_model_calls": 6,
         "checkpoint_every": 2,
         "checkpoint_batch_size": "10",
@@ -159,7 +160,8 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
                  generation_model: str = "qwen3.5:4b", vision_model: str = "qwen2.5vl:3b",
                  max_model_calls: int = 6, checkpoint_every: int = 2,
                  checkpoint_batch_size: str = "10",
-                 max_automatic_resume_rounds: int = 3, task: str = "") -> dict[str, Any]:
+                 max_automatic_resume_rounds: int = 3, task: str = "",
+                 source_book_id: str = "all") -> dict[str, Any]:
     """Apply a guarded operator transition; never kills a worker process."""
     current = local_state(repo)
     status = current["status"]
@@ -203,6 +205,7 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
             "classes": sorted(set(selected)),
             "generation": int(current.get("generation", 0)) + 1,
             "task": str(task or "").strip(),
+            "source_book_id": str(source_book_id or "all").strip(),
             "max_parallel": max_parallel,
             "generation_model": str(generation_model).strip(),
             "vision_model": str(vision_model).strip(),
@@ -361,6 +364,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--checkpoint-batch-size", choices=("5", "10"), default="10")
     parser.add_argument("--max-automatic-resume-rounds", type=int, default=3)
     parser.add_argument("--task", default="")
+    parser.add_argument("--source-book-id", default="all")
     parser.add_argument("--branch", default=DEFAULT_BRANCH)
     parser.add_argument("--reason", default="")
     args = parser.parse_args(argv)
@@ -380,6 +384,7 @@ def main(argv: list[str] | None = None) -> int:
                 checkpoint_batch_size=args.checkpoint_batch_size,
                 max_automatic_resume_rounds=args.max_automatic_resume_rounds,
                 task=args.task,
+                source_book_id=args.source_book_id,
             )
         print(json.dumps(state, ensure_ascii=False, sort_keys=True))
         return 0
