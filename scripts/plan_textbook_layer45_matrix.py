@@ -53,34 +53,13 @@ REBUILD_SCOPES = {
 
 
 def pair_complete(repo_root: Path, pair: dict[str, str]) -> bool:
-    """True only if both language editions have source-bound, complete Layer 5 ledgers."""
-    repo_root = Path(repo_root)
-    for book_id, slug in zip(pair["book_ids_csv"].split(","), pair["source_slugs_csv"].split(","), strict=True):
-        grade = pair["class_no"]
-        ledger_path = repo_root / "data" / "textbook-content-pipeline" / f"class-{grade}" / "books" / slug / "coverage-ledger.v1.json"
-        index_path = repo_root / "data" / "textbook-visuals" / slug / "visual-pipeline-index.v1.json"
-        try:
-            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-            index = json.loads(index_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError):
-            return False
-        source = ledger.get("source") or {}
-        summary = ledger.get("summary") or {}
-        source_sha = str(source.get("source_pdf_sha256") or "").lower()
-        index_sha = str(index.get("source_pdf_sha256") or "").lower()
-        if not (
-            ledger.get("schema_version") == "quantaedge.textbook-coverage-ledger.v1"
-            and ledger.get("ledger_status") == "COMPLETE"
-            and summary.get("unresolved_count") == 0
-            and source.get("source_book_id") == book_id
-            and bool(index_sha)
-            and source_sha == index_sha
-            and index.get("source_book_id") == book_id
-            and index.get("layers", {}).get("5") == "COMPLETE"
-            and str(index.get("coverage_ledger_path") or "") == ledger_path.relative_to(repo_root).as_posix()
-        ):
-            return False
-    return True
+    """Use the same strict source/hash/asset crosswalk as the durable handoff."""
+    try:
+        from scripts.textbook_pipeline_handoff import validate_pair_completion
+    except ModuleNotFoundError:
+        from textbook_pipeline_handoff import validate_pair_completion
+    complete, _blockers = validate_pair_completion(Path(repo_root), pair)
+    return complete
 
 
 def plan_matrix(
