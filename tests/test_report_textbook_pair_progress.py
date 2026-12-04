@@ -177,6 +177,76 @@ class TextbookPairProgressReportTests(unittest.TestCase):
         self.assertIn("Not recorded", markdown)
         self.assertIn("model-seconds, not wall-clock time", markdown)
 
+    def test_measured_timing_is_reported_for_all_nine_layers(self):
+        book_id = self.pair["book_ids_csv"].split(",")[0]
+        slug = self.pair["source_slugs_csv"].split(",")[0]
+        self.mark_book_complete(book_id, slug)
+        source = next(item for item in BOOKS if item["book_id"] == book_id)
+        grade = source["class_no"]
+        language = "english"
+        extraction = self.root / "data" / "textbook-extractions" / f"class-{grade}" / language / "pages"
+        manifest_path = next(extraction.glob("*.manifest.json"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["timing"] = {"layer": 0, "status": "COMPLETE", "started_at": "2026-12-04T10:00:00Z",
+                              "completed_at": "2026-12-04T10:00:10Z", "attempt_elapsed_seconds": 10,
+                              "total_elapsed_seconds": 20, "timing_basis": "measured extraction"}
+        self.write_json(manifest_path, manifest)
+
+        visual = self.root / "data" / "textbook-visuals" / slug
+        inventory_path = visual / "visual-inventory.v1.json"
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        inventory["timing"] = {"layer": 1, "status": "COMPLETE", "started_at": "2026-12-04T10:00:10Z",
+                               "completed_at": "2026-12-04T10:00:15Z", "attempt_elapsed_seconds": 5,
+                               "total_elapsed_seconds": 5, "timing_basis": "measured inventory"}
+        self.write_json(inventory_path, inventory)
+
+        candidate_dir = self.root / "data" / "textbook-visual-candidates-v3" / slug
+        self.write_json(candidate_dir / "summary.v3.json", {"summary": {"candidate_pool_count": 5, "selected_candidate_count": 5}})
+        bundle_index_path = candidate_dir / "bundle-index.v3.json"
+        self.write_json(bundle_index_path, {"layer_timings": {
+            "2": {"layer": 2, "status": "COMPLETE", "attempt_elapsed_seconds": 4, "cumulative_elapsed_seconds": 4, "timing_basis": "measured candidates"},
+            "3": {"layer": 3, "status": "COMPLETE", "attempt_elapsed_seconds": 3, "cumulative_elapsed_seconds": 3, "timing_basis": "measured catalogue"},
+        }})
+
+        raw_path = visual / "visual-analysis-qwen2.5vl-3b.v1.json"
+        raw = json.loads(raw_path.read_text(encoding="utf-8"))
+        raw.update({"layer_status": "COMPLETE", "started_at": "2026-12-04T10:00:22Z",
+                    "attempt_started_at": "2026-12-04T10:00:22Z", "completed_at": "2026-12-04T10:00:30Z",
+                    "elapsed_seconds_this_attempt": 8})
+        raw["summary"].update({"duration_sample_count": 5, "total_model_seconds_recorded": 7,
+                               "estimated_model_seconds_remaining": 0})
+        self.write_json(raw_path, raw)
+
+        ledger_path = self.root / "data" / "textbook-content-pipeline" / f"class-{grade}" / "books" / slug / "coverage-ledger.v1.json"
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        ledger["timing"] = {"layer": 5, "status": "COMPLETE", "started_at": "2026-12-04T10:00:30Z",
+                            "completed_at": "2026-12-04T10:00:32Z", "attempt_elapsed_seconds": 2,
+                            "total_elapsed_seconds": 2, "timing_basis": "measured ledger"}
+        self.write_json(ledger_path, ledger)
+
+        l68_dir = ledger_path.parent / "layers-6-8" / "qwen3.5-4b-sha1234-v5"
+        self.write_json(l68_dir / "layers-6-8-run-manifest.v1.json", {
+            "source_book_id": book_id, "source_pdf_sha256": "a" * 64,
+            "layers": {"6": "NEEDS_REVIEW", "7": "NEEDS_REVIEW", "8": "NEEDS_REVIEW"},
+            "segments_total": 4, "segments_completed": 4,
+            "layer_timings": {
+                str(layer): {"layer": layer, "status": "NEEDS_REVIEW", "attempt_elapsed_seconds": 11,
+                             "cumulative_elapsed_seconds": 11, "model_runtime_seconds": 9,
+                             "shared_runtime_across_layers_6_8": True,
+                             "timing_basis": "shared measured generation wall time"}
+                for layer in (6, 7, 8)
+            },
+        })
+
+        report = build_report(self.root)
+        pair = next(item for item in report["classes"][0]["pairs"] if item["book_pair_id"] == self.pair["book_pair_id"])
+        edition = next(item for item in pair["languages"] if item["language"] == "english")
+        rows = edition["layer_timings"]
+        self.assertEqual(list(range(9)), [row["layer"] for row in rows])
+        self.assertEqual([10, 5, 4, 3, 8, 2, 11, 11, 11], [row["actual_elapsed_seconds"] for row in rows])
+        self.assertEqual(7, rows[4]["model_runtime_seconds"])
+        self.assertTrue(all(row["timing_available"] for row in rows))
+
     def test_mismatched_language_ledger_hash_blocks_pair_completion(self):
         ids = self.pair["book_ids_csv"].split(",")
         slugs = self.pair["source_slugs_csv"].split(",")
