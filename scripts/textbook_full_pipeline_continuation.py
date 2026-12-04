@@ -100,6 +100,7 @@ def _generation_inputs(state: dict[str, Any], mode: str) -> dict[str, Any]:
     return {
         "mode": mode,
         "class_no": class_scope(state),
+        "source_book_id": str(state.get("source_book_id") or "all"),
         "generation_model": state["generation_model"],
         "max_model_calls": int(state["max_model_calls"]),
         "checkpoint_every": str(state["checkpoint_every"]),
@@ -210,7 +211,14 @@ def process_event(
     if reconcile_generation is None:
         from scripts.reconcile_textbook_layers_6_8_matrix import reconcile as reconcile_generation
 
-    report = reconcile_generation(repo.resolve(), class_scope(state), state["generation_model"])
+    selected_book = str(state.get("source_book_id") or "all")
+    if selected_book == "all":
+        report = reconcile_generation(repo.resolve(), class_scope(state), state["generation_model"])
+    else:
+        report = reconcile_generation(
+            repo.resolve(), class_scope(state), state["generation_model"],
+            source_book_id=selected_book,
+        )
     if report.get("all_terminal") is True:
         updated = run_control_action(
             repo.resolve(), "complete",
