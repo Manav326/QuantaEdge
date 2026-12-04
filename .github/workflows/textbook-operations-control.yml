@@ -253,7 +253,7 @@ jobs:
           set -euo pipefail
           gh api --paginate "repos/$GH_REPOSITORY/actions/runs?per_page=100"             --jq '.workflow_runs[]
               | select(.status == "queued" or .status == "in_progress" or .status == "pending" or .status == "waiting" or .status == "requested")
-              | select(.name | test("QuantaEdge GHCR Textbook Extraction Pilot|Process Class 6–8 Textbooks in English and Hindi|Resume Class 6–8 Layer 4–5 checkpoints|QuantaEdge Layers 6-8 - local Ollama pipeline|Run or resume Class 6–8 bilingual Layers 6–8 matrix|Resumable textbook visual extraction and analysis|Mirror verified textbook extraction artifact")) 
+              | select(.name | test("QuantaEdge Textbook Cache|QuantaEdge GHCR Textbook Extraction Pilot|Process Class 6–8 Textbooks in English and Hindi|Resume Class 6–8 Layer 4–5 checkpoints|QuantaEdge Layers 6-8 - local Ollama pipeline|Run or resume Class 6–8 bilingual Layers 6–8 matrix|Resumable textbook visual extraction and analysis|Mirror verified textbook extraction artifact")) 
               | {id:.id,name:.name,status:.status,html_url:.html_url}'             > "$RUNNER_TEMP/active-textbook-runs.jsonl"
           active_count="$(wc -l < "$RUNNER_TEMP/active-textbook-runs.jsonl" | tr -d ' ')"
           {
