@@ -299,15 +299,37 @@ def _seed_state_from_latest_main(repo: Path, branch: str) -> str:
 
     return _import_late_main_data(repo, branch)
 
-def restore_state(repo_root: Path, branch: str = DEFAULT_STATE_BRANCH) -> dict[str, str]:
+def restore_state(
+    repo_root: Path,
+    branch: str = DEFAULT_STATE_BRANCH,
+    *,
+    read_only: bool = False,
+) -> dict[str, str]:
     repo = Path(repo_root).resolve()
     _validate_branch(repo, branch)
-    state_ref = _seed_state_from_latest_main(repo, branch)
+    if read_only:
+        # Progress/report jobs must never seed or mutate the shared branch. A
+        # missing/unreachable branch is an error rather than permission to fall
+        # back to stale generated data left on application main.
+        _fetch_refs(repo, branch)
+        state_ref = f"refs/remotes/origin/{branch}"
+    else:
+        state_ref = _seed_state_from_latest_main(repo, branch)
+
+    # Remove all legacy worktree copies first so deleted or untracked state files
+    # on application main cannot leak into a report or a later resumed pipeline.
+    for relative in STATE_PATHS:
+        destination = repo / relative
+        if destination.is_dir() and not destination.is_symlink():
+            shutil.rmtree(destination)
+        elif destination.exists() or destination.is_symlink():
+            destination.unlink()
+
     existing: list[str] = []
-    for path in STATE_PATHS:
-        result = _git(repo, "ls-tree", "-r", "--name-only", state_ref, "--", path)
+    for relative in STATE_PATHS:
+        result = _git(repo, "ls-tree", "-r", "--name-only", state_ref, "--", relative)
         if result.stdout.strip():
-            existing.append(path)
+            existing.append(relative)
     if existing:
         _git(repo, "restore", "--source", state_ref, "--worktree", "--", *existing)
     baseline_sha = _git(repo, "rev-parse", state_ref).stdout.strip()
@@ -317,6 +339,7 @@ def restore_state(repo_root: Path, branch: str = DEFAULT_STATE_BRANCH) -> dict[s
         "source_ref": state_ref,
         "baseline_sha": baseline_sha,
         "restored_paths": ",".join(existing),
+        "read_only": str(read_only).lower(),
     }
 
 
@@ -470,6 +493,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     restore = sub.add_parser("restore", help="Restore isolated textbook data into the current checkout.")
     restore.add_argument("--repo-root", type=Path, default=Path.cwd())
     restore.add_argument("--branch", default=os.environ.get("QUANTAEDGE_TEXTBOOK_STATE_BRANCH", DEFAULT_STATE_BRANCH))
+    restore.add_argument("--read-only", action="store_true", help="Restore an existing state branch without seeding or importing from main.")
     commit = sub.add_parser("commit", help="Commit selected textbook data paths to the isolated state branch.")
     commit.add_argument("--repo-root", type=Path, default=Path.cwd())
     commit.add_argument("--branch", default=os.environ.get("QUANTAEDGE_TEXTBOOK_STATE_BRANCH", DEFAULT_STATE_BRANCH))
@@ -478,7 +502,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "restore":
-            result = restore_state(args.repo_root, args.branch)
+            result = restore_state(args.repo_root, args.branch, read_only=args.read_only)
         else:
             result = commit_state(args.repo_root, args.paths, args.message, args.branch)
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
