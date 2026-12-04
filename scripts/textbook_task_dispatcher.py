@@ -172,7 +172,8 @@ def build_task_plan(values: dict[str, Any]) -> dict[str, Any]:
 
 
 def start_and_dispatch(repo: Path, repository: str, token: str, values: dict[str, Any],
-                       *, dispatch=dispatch_workflow) -> dict[str, Any]:
+                       *, dispatch=None) -> dict[str, Any]:
+    dispatch = dispatch or dispatch_workflow
     plan = build_task_plan(values)
     if plan["stage"] is None:
         dispatch(repository, plan["workflow"], plan["inputs"], token)
