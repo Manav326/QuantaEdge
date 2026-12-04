@@ -1,12 +1,15 @@
 name: Mirror verified textbook extraction artifact to isolated state
 
 on:
+  workflow_run:
+    workflows: ["QuantaEdge GHCR Textbook Extraction Pilot"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       class_no:
         description: "Class whose verified extraction artifact should be persisted"
         type: choice
-        options: ["7", "8"]
+        options: ["6", "7", "8"]
         default: "7"
         required: true
       source_run_id:
@@ -25,7 +28,7 @@ concurrency:
 
 jobs:
   commit-extraction:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout application code from main
@@ -45,16 +48,22 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           CLASS_NO_INPUT: ${{ inputs.class_no }}
           SOURCE_RUN_ID_INPUT: ${{ inputs.source_run_id }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
         shell: bash
         run: |
           set -euo pipefail
 
-          SOURCE_RUN_ID="$SOURCE_RUN_ID_INPUT"
-          case "$CLASS_NO_INPUT" in
-            7|8) ;;
-            *) echo "::error::Only Class 7 or Class 8 is supported."; exit 2 ;;
-          esac
-          requested_classes=("$CLASS_NO_INPUT")
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            SOURCE_RUN_ID="$SOURCE_RUN_ID_INPUT"
+            case "$CLASS_NO_INPUT" in
+              6|7|8) ;;
+              *) echo "::error::Only Class 6, Class 7 or Class 8 is supported."; exit 2 ;;
+            esac
+            requested_classes=("$CLASS_NO_INPUT")
+          else
+            SOURCE_RUN_ID="$WORKFLOW_RUN_ID"
+            requested_classes=()
+          fi
 
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || {
             echo "::error::The source run ID must be numeric."
@@ -83,13 +92,13 @@ jobs:
           if [[ "$EVENT_NAME" == "workflow_run" ]]; then
             mapfile -t requested_classes < <(
               printf '%s\n' "$available_artifacts" |
-                sed -nE "s/^quantaedge-textbook-extraction-pilot-class-([78])-${SOURCE_RUN_ID}$/\1/p" |
+                sed -nE "s/^quantaedge-textbook-extraction-pilot-class-([678])-${SOURCE_RUN_ID}$/\1/p" |
                 sort -nu
             )
           fi
 
           if [[ "${#requested_classes[@]}" -eq 0 ]]; then
-            echo "::error::No unexpired Class 7/8 extraction artifact was found in source run $SOURCE_RUN_ID."
+            echo "::error::No unexpired Class 6–8 extraction artifact was found in source run $SOURCE_RUN_ID."
             printf 'Available artifacts:\n%s\n' "$available_artifacts"
             exit 1
           fi
