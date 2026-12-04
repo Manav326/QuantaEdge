@@ -78,6 +78,8 @@ jobs:
         env:
           QUANTAEDGE_TEXTBOOK_STATE_BRANCH: automation/textbook-pipeline-state
         run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
+      - name: Require explicit global operator start
+        run: python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage layers_1_5
 
       - name: Validate inputs and install Python dependencies
         shell: bash
@@ -228,10 +230,11 @@ jobs:
             batch="$batch_size"
             # Full-page previews remain in the bundle as context; only embedded figures
             # are sent to VLM inference to avoid spending minutes on duplicate whole pages.
-            args=(--inventory "$out/visual-inventory.v1.json" --model "$VISION_MODEL" --max-assets "$batch" --run-id "$GITHUB_RUN_ID" --timeout 360 --num-ctx 8192 --num-predict 512 --output "$analysis_output")
+            args=(--inventory "$out/visual-inventory.v1.json" --model "$VISION_MODEL" --max-assets "$batch" --run-id "$GITHUB_RUN_ID" --timeout 360 --num-ctx 8192 --num-predict 512 --output "$analysis_output" --control-repo "$GITHUB_WORKSPACE")
             if [[ -f "$analysis_output" ]]; then args+=(--resume); fi
             python scripts/analyze_visual_inventory_with_ollama.py "${args[@]}"
             batch_processed="$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["summary"]["assets_processed_this_run"])' "$analysis_output")"
+            operator_yield="$(python -c 'import json,sys; print(str(json.load(open(sys.argv[1], encoding="utf-8"))["summary"].get("operator_yield_requested", False)).lower())' "$analysis_output")"
 
             # Commit each batch before proceeding. A cancelled runner only repeats the
             # currently active batch, not the book or already committed analysis.
@@ -245,6 +248,10 @@ jobs:
             # Mirror the small durable checkpoint to GHCR after the repository commit.
             oras push --artifact-type application/vnd.quantaedge.textbook.visual-analysis-checkpoint.v1 "$package:class${CLASS_NO}-$BOOK_SLUG-checkpoint" "$analysis_output:application/json"
 
+            if [[ "$operator_yield" == "true" ]]; then
+              echo "::notice::Global pause/stop requested; current book batch is durable and the worker yielded."
+              break
+            fi
             if (( batch_processed == 0 )); then break; fi
           done
 
