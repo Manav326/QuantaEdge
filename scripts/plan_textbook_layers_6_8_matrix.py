@@ -15,7 +15,7 @@ def plan_sources(class_scope: str = "all") -> list[dict[str, Any]]:
     scope = str(class_scope).strip().lower()
     if scope not in {"all", "6", "7", "8"}:
         raise ValueError("class scope must be all, 6, 7 or 8")
-    selected = [dict(item) for item in BOOKS if scope == "all" or item["class_no"] == scope]
+    selected = [dict(item) for item in BOOKS if scope == "all" or str(item["class_no"]) == scope]
     rows = [
         {
             "class_no": str(item["class_no"]),
@@ -32,7 +32,7 @@ def plan_sources(class_scope: str = "all") -> list[dict[str, Any]]:
     expected = {"6": 4, "7": 6, "8": 6}
     if scope == "all":
         for grade, count in expected.items():
-            actual = sum(row["class_no"] == int(grade) for row in rows)
+            actual = sum(str(row["class_no"]) == grade for row in rows)
             if actual != count:
                 raise ValueError(f"Class {grade} source registry mismatch: expected {count}, found {actual}.")
         if len(rows) != 16:
