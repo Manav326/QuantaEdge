@@ -207,6 +207,23 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
         legacy_paths = update_legacy_resume_control(repo, active=False, reason=str(value.get("reason") or ""))
         return save_state(repo, value, f"ops(textbooks): request {action}", legacy_paths)
 
+    if action in {"complete", "fail"}:
+        if status != "RUNNING":
+            raise ControlError(f"Cannot mark the pipeline {action} from state {status}.")
+        value = dict(current)
+        value.update({
+            "status": "COMPLETE" if action == "complete" else "FAILED",
+            "requested_action": action,
+            "reason": reason or (
+                "All selected source editions reached their bounded generation terminal state; drafts still require human review."
+                if action == "complete" else "The orchestrated textbook pipeline failed; inspect the latest workflow run."
+            ),
+            "updated_at": now,
+            "last_checkpoint_at": now,
+            "publication_allowed": False,
+        })
+        return save_state(repo, value, f"ops(textbooks): mark pipeline {action}")
+
     if action == "reconcile":
         if status not in REQUEST_STATES:
             return current
@@ -258,7 +275,7 @@ def guard(repo: Path, stage: str = "all", *, branch: str = DEFAULT_BRANCH) -> di
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("start", "resume", "pause", "stop_all", "status", "reconcile", "guard"))
+    parser.add_argument("action", choices=("start", "resume", "pause", "stop_all", "status", "reconcile", "complete", "fail", "guard"))
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--stage", choices=sorted(STAGES), default="all")
     parser.add_argument("--classes", type=int, nargs="+", choices=(6, 7, 8), default=[6, 7, 8])
