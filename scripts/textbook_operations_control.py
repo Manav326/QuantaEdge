@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Global cooperative start/pause/resume/stop gate for textbook processing workers."""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+SCHEMA = "quantaedge.textbook-operations-control.v1"
+DEFAULT_BRANCH = "automation/textbook-pipeline-state"
+CONTROL_PATH = "data/textbook-content-pipeline/operations-control.v1.json"
+ACTIVE_STATES = {"RUNNING"}
+REQUEST_STATES = {"PAUSE_REQUESTED", "STOP_REQUESTED"}
+TERMINAL_STATES = {"PAUSED", "STOPPED", "COMPLETE", "FAILED"}
+STAGES = {"all", "extraction", "layers_1_5", "layers_6_8", "benchmark", "cache"}
+
+
+class ControlError(RuntimeError):
+    """Fail-closed control-state or state-branch error."""
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args], cwd=repo, text=True, capture_output=True, check=check
+    )
+
+
+def default_state() -> dict[str, Any]:
+    now = utc_now()
+    return {
+        "schema_version": SCHEMA,
+        "status": "PAUSED",
+        "stage": "all",
+        "classes": [6, 7, 8],
+        "generation": 0,
+        "max_parallel": 2,
+        "requested_action": "pause",
+        "reason": "Initial safe default; a manual operator Start is required.",
+        "created_at": now,
+        "updated_at": now,
+        "started_at": None,
+        "pause_requested_at": now,
+        "stop_requested_at": None,
+        "last_checkpoint_at": None,
+        "last_worker_run_id": None,
+        "automatic_launch_enabled": False,
+        "publication_allowed": False,
+    }
+
+
+def validate_state(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict) or value.get("schema_version") != SCHEMA:
+        raise ControlError("Textbook operations-control schema is missing or unsupported.")
+    if value.get("status") not in {
+        "IDLE", "RUNNING", "PAUSE_REQUESTED", "PAUSED",
+        "STOP_REQUESTED", "STOPPED", "COMPLETE", "FAILED",
+    }:
+        raise ControlError("Textbook operations-control status is invalid.")
+    if value.get("stage") not in STAGES:
+        raise ControlError("Textbook operations-control stage is invalid.")
+    if value.get("publication_allowed") is not False:
+        raise ControlError("The textbook operations control must never authorize publication.")
+    if value.get("automatic_launch_enabled") is not False:
+        raise ControlError("Automatic textbook launch is not supported; manual start is required.")
+    return value
+
+
+def local_state(repo: Path) -> dict[str, Any]:
+    path = repo / CONTROL_PATH
+    if not path.is_file():
+        return default_state()
+    try:
+        return validate_state(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ControlError(f"Cannot read operations-control file: {exc}") from exc
+
+
+def remote_state(repo: Path, branch: str = DEFAULT_BRANCH) -> dict[str, Any]:
+    """Read the latest operator state without restoring/overwriting worker files."""
+    refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
+    fetched = git(repo, "fetch", "--no-tags", "origin", refspec, check=False)
+    if fetched.returncode != 0:
+        detail = (fetched.stderr or fetched.stdout or "git fetch failed").strip()
+        raise ControlError(f"Cannot refresh the global operations lock; refusing new work: {detail}")
+    ref = f"refs/remotes/origin/{branch}"
+    result = git(repo, "show", f"{ref}:{CONTROL_PATH}", check=False)
+    if result.returncode != 0:
+        # A not-yet-created control document is deliberately treated as paused.
+        return default_state()
+    try:
+        return validate_state(json.loads(result.stdout))
+    except (json.JSONDecodeError, ControlError) as exc:
+        raise ControlError(f"Latest operations-control state is invalid: {exc}") from exc
+
+
+def save_state(repo: Path, value: dict[str, Any], message: str) -> dict[str, Any]:
+    path = repo / CONTROL_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+    command = [
+        sys.executable, str(repo / "scripts" / "persist_textbook_pipeline_state.py"),
+        "commit", "--repo-root", str(repo), "--message", message, "--paths", CONTROL_PATH,
+    ]
+    subprocess.run(command, cwd=repo, check=True)
+    return value
+
+
+def change_state(repo: Path, action: str, *, stage: str = "all",
+                 classes: list[int] | None = None, max_parallel: int = 2,
+                 reason: str = "") -> dict[str, Any]:
+    """Apply a guarded operator transition; never kills a worker process."""
+    current = local_state(repo)
+    status = current["status"]
+    now = utc_now()
+
+    if action in {"start", "resume"}:
+        if status in {"RUNNING", "PAUSE_REQUESTED", "STOP_REQUESTED"}:
+            raise ControlError(f"Cannot {action}: current system state is {status}; reconcile workers first.")
+        if action == "resume" and status not in {"PAUSED", "STOPPED"}:
+            raise ControlError(f"Resume is valid only from PAUSED or STOPPED, not {status}.")
+        if action == "start" and status not in {"IDLE", "PAUSED", "STOPPED", "COMPLETE", "FAILED"}:
+            raise ControlError(f"Start is not valid from {status}.")
+        if stage not in STAGES:
+            raise ControlError(f"Unsupported textbook stage: {stage}")
+        if max_parallel not in {1, 2, 4, 8}:
+            raise ControlError("max_parallel must be one of 1, 2, 4 or 8.")
+        selected = classes or [6, 7, 8]
+        if not selected or any(item not in {6, 7, 8} for item in selected):
+            raise ControlError("Class scope must contain one or more of Classes 6, 7 or 8.")
+        value = dict(current)
+        value.update({
+            "status": "RUNNING",
+            "stage": stage,
+            "classes": sorted(set(selected)),
+            "generation": int(current.get("generation", 0)) + 1,
+            "max_parallel": max_parallel,
+            "requested_action": action,
+            "reason": reason or f"Manual operator {action}.",
+            "updated_at": now,
+            "started_at": now,
+            "pause_requested_at": None,
+            "stop_requested_at": None,
+            "last_checkpoint_at": None,
+            "publication_allowed": False,
+            "automatic_launch_enabled": False,
+        })
+        return save_state(repo, value, f"ops(textbooks): {action} generation {value['generation']}")
+
+    if action in {"pause", "stop_all"}:
+        if status not in {"RUNNING", "PAUSE_REQUESTED", "STOP_REQUESTED"}:
+            target = "PAUSED" if action == "pause" else "STOPPED"
+            value = dict(current)
+            value.update({
+                "status": target,
+                "requested_action": action,
+                "reason": reason or f"Manual operator {action}; no active worker was known.",
+                "updated_at": now,
+            })
+        else:
+            target = "PAUSE_REQUESTED" if action == "pause" else "STOP_REQUESTED"
+            value = dict(current)
+            value.update({
+                "status": target,
+                "requested_action": action,
+                "reason": reason or f"Manual operator {action}; workers must checkpoint and yield.",
+                "updated_at": now,
+                "pause_requested_at": now if action == "pause" else value.get("pause_requested_at"),
+                "stop_requested_at": now if action == "stop_all" else value.get("stop_requested_at"),
+            })
+        return save_state(repo, value, f"ops(textbooks): request {action}")
+
+    if action == "reconcile":
+        if status not in REQUEST_STATES:
+            return current
+        target = "PAUSED" if status == "PAUSE_REQUESTED" else "STOPPED"
+        value = dict(current)
+        value.update({
+            "status": target,
+            "updated_at": now,
+            "last_checkpoint_at": now,
+            "reason": (str(current.get("reason") or "") + " All matching GitHub Actions workers have completed.").strip(),
+        })
+        return save_state(repo, value, f"ops(textbooks): reconcile {target.lower()} after workers exit")
+
+    if action == "status":
+        return current
+    raise ControlError(f"Unknown operations-control action: {action}")
+
+
+def guard(repo: Path, stage: str = "all", *, branch: str = DEFAULT_BRANCH) -> dict[str, Any]:
+    """Refresh the shared state branch and return the lock only while it allows this stage."""
+    state = remote_state(repo, branch)
+    if state["status"] != "RUNNING":
+        raise ControlError(
+            f"Textbook processing is not RUNNING (status={state['status']}). "
+            "No new model call or work unit was started; the current checkpoint is preserved."
+        )
+    allowed_stage = state.get("stage", "all")
+    if allowed_stage not in {"all", stage}:
+        raise ControlError(
+            f"Textbook operations are scoped to {allowed_stage}, not {stage}. "
+            "No work was started."
+        )
+    return state
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("start", "resume", "pause", "stop_all", "status", "reconcile", "guard"))
+    parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--stage", choices=sorted(STAGES), default="all")
+    parser.add_argument("--classes", type=int, nargs="+", choices=(6, 7, 8), default=[6, 7, 8])
+    parser.add_argument("--max-parallel", type=int, choices=(1, 2, 4, 8), default=2)
+    parser.add_argument("--branch", default=DEFAULT_BRANCH)
+    parser.add_argument("--reason", default="")
+    args = parser.parse_args(argv)
+    try:
+        repo = args.repo_root.resolve()
+        if args.action == "guard":
+            state = guard(repo, args.stage, branch=args.branch)
+        elif args.action == "status":
+            state = remote_state(repo, args.branch)
+        else:
+            state = change_state(
+                repo, args.action, stage=args.stage, classes=args.classes,
+                max_parallel=args.max_parallel, reason=args.reason,
+            )
+        print(json.dumps(state, ensure_ascii=False, sort_keys=True))
+        return 0
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"Textbook operations control stopped safely: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
