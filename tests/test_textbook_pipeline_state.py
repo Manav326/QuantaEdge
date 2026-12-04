@@ -190,6 +190,10 @@ class TextbookPipelineStateTests(unittest.TestCase):
 
         def race_before_first_checkpoint_push(cwd, *args, check=True):
             if not raced["done"] and args and args[0] == "push":
+                subprocess.run(
+                    ["git", "checkout", "-B", DEFAULT_STATE_BRANCH, f"origin/{DEFAULT_STATE_BRANCH}"],
+                    cwd=second, check=True, capture_output=True,
+                )
                 subprocess.run(["git", "add", "--", shared_path], cwd=second, check=True, capture_output=True)
                 subprocess.run(
                     ["git", "commit", "-m", "concurrent Hindi checkpoint"],
