@@ -18,7 +18,7 @@ def plan_sources(class_scope: str = "all") -> list[dict[str, Any]]:
     selected = [dict(item) for item in BOOKS if scope == "all" or item["class_no"] == scope]
     rows = [
         {
-            "class_no": int(item["class_no"]),
+            "class_no": str(item["class_no"]),
             "book_id": item["book_id"],
             "book_slug": item["book_slug"],
         }
