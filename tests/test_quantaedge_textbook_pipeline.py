@@ -24,46 +24,24 @@ class PipelineTests(unittest.TestCase):
     push_oci_artifact_with_retry(["oras","push"],cwd=self.root,description="test checkpoint",attempts=4,initial_delay_seconds=1)
   run.assert_called_once()
   sleep.assert_not_called()
- def test_git_checkpoint_retries_non_fast_forward_push_after_fetch_and_rebase(self):
-  data_path=self.root/"data"/"book"/"checkpoint.json"
+ def test_git_checkpoint_delegates_to_isolated_state_helper(self):
+  data_path=self.root/"data"/"textbook-content-pipeline"/"class-6"/"books"/"book"/"raw-analysis.json"
   data_path.parent.mkdir(parents=True,exist_ok=True)
   w(data_path,{"checkpoint":1})
-  pushes=[
-   subprocess.CompletedProcess(["git","push","origin","HEAD:main"],1,"","! [rejected] HEAD -> main (fetch first)\\nerror: failed to push some refs"),
-   subprocess.CompletedProcess(["git","push","origin","HEAD:main"],0,"ok",""),
-  ]
-  commands=[]
-  def fake_run(command,**kwargs):
-   commands.append(command)
-   if command[:3]==["git","diff","--cached"]:
-    return subprocess.CompletedProcess(command,1,"","")
-   if command[:2]==["git","push"]:
-    return pushes.pop(0)
-   return subprocess.CompletedProcess(command,0,"","")
-  with patch("scripts.quantaedge_textbook_pipeline.subprocess.run",side_effect=fake_run), patch("scripts.quantaedge_textbook_pipeline.time.sleep") as sleep:
-   git_checkpoint(self.root,["data/book/checkpoint.json"],"checkpoint(content): test")
-  self.assertEqual(2,sum(command[:2]==["git","push"] for command in commands))
-  self.assertEqual(2,sum(command[:3]==["git","fetch","origin"] for command in commands))
-  self.assertEqual(2,sum(command[:2]==["git","rebase"] for command in commands))
-  sleep.assert_called_once_with(1)
+  with patch("scripts.quantaedge_textbook_pipeline.subprocess.run") as run:
+   git_checkpoint(self.root,[data_path],"checkpoint(content): test")
+  command=run.call_args.args[0]
+  self.assertTrue(command[1].endswith("persist_textbook_pipeline_state.py"))
+  self.assertEqual("commit",command[2])
+  self.assertIn("--paths",command)
+  self.assertEqual("data/textbook-content-pipeline/class-6/books/book/raw-analysis.json",command[-1])
+  self.assertTrue(run.call_args.kwargs["check"])
 
- def test_git_checkpoint_does_not_retry_non_retryable_push_failures(self):
-  data_path=self.root/"data"/"book"/"checkpoint.json"
-  data_path.parent.mkdir(parents=True,exist_ok=True)
-  w(data_path,{"checkpoint":1})
-  commands=[]
-  def fake_run(command,**kwargs):
-   commands.append(command)
-   if command[:3]==["git","diff","--cached"]:
-    return subprocess.CompletedProcess(command,1,"","")
-   if command[:2]==["git","push"]:
-    return subprocess.CompletedProcess(command,1,"","remote: Permission denied")
-   return subprocess.CompletedProcess(command,0,"","")
-  with patch("scripts.quantaedge_textbook_pipeline.subprocess.run",side_effect=fake_run), patch("scripts.quantaedge_textbook_pipeline.time.sleep") as sleep:
-   with self.assertRaises(subprocess.CalledProcessError):
-    git_checkpoint(self.root,["data/book/checkpoint.json"],"checkpoint(content): test")
-  self.assertEqual(1,sum(command[:2]==["git","push"] for command in commands))
-  sleep.assert_not_called()
+ def test_git_checkpoint_rejects_application_or_unapproved_paths_before_delegating(self):
+  with patch("scripts.quantaedge_textbook_pipeline.subprocess.run") as run:
+   with self.assertRaisesRegex(ValueError,"under data/"):
+    git_checkpoint(self.root,[self.root/"scripts"/"unsafe.py"],"must reject")
+  run.assert_not_called()
 
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name);self.sha="a"*64;self.ash=hashlib.sha256(b"x").hexdigest()
