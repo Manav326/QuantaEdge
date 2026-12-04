@@ -1668,6 +1668,16 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
     if not 1 <= retry_rounds <= MAX_RETRY_ROUNDS:
         raise ValueError("retry-rounds must be between 1 and 5.")
 
+    if not cache_worker_should_continue(control_repo):
+         return {
+             "image": image, "language": language, "class_no": class_no,
+             "operator_yield_requested": True, "cached_book_ids": [],
+             "books_in_registry": 0, "already_cached": [],
+             "downloaded_successfully": [], "downloaded_and_pushed": [],
+             "failed_after_retries": [], "push_failures": [], "partial_books": [],
+             "unavailable_books": [], "content_incomplete": True,
+         }
+
     # Always pull the exact existing language image before attempting any source download.
     base_exists, index = pull_index(image)
     index.setdefault("schema_version", 1)
