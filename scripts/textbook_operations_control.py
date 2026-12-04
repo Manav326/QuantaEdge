@@ -201,21 +201,32 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
     raise ControlError(f"Unknown operations-control action: {action}")
 
 
-def guard(repo: Path, stage: str = "all", *, branch: str = DEFAULT_BRANCH) -> dict[str, Any]:
-    """Refresh the shared state branch and return the lock only while it allows this stage."""
+def poll_control(repo: Path, stage: str = "all", *, branch: str = DEFAULT_BRANCH) -> dict[str, Any]:
+    """Refresh the shared control lock for a worker safe-point decision."""
     state = remote_state(repo, branch)
-    if state["status"] != "RUNNING":
-        raise ControlError(
-            f"Textbook processing is not RUNNING (status={state['status']}). "
-            "No new model call or work unit was started; the current checkpoint is preserved."
-        )
     allowed_stage = state.get("stage", "all")
     if allowed_stage not in {"all", stage}:
         raise ControlError(
-            f"Textbook operations are scoped to {allowed_stage}, not {stage}. "
-            "No work was started."
+            f"Textbook operations are scoped to {allowed_stage}, not {stage}."
         )
-    return state
+    return {
+        "continue": state["status"] == "RUNNING",
+        "status": state["status"],
+        "generation": state.get("generation", 0),
+        "reason": state.get("reason", ""),
+        "state": state,
+    }
+
+
+def guard(repo: Path, stage: str = "all", *, branch: str = DEFAULT_BRANCH) -> dict[str, Any]:
+    """Refresh the shared state branch and return the lock only while it allows this stage."""
+    decision = poll_control(repo, stage, branch=branch)
+    if not decision["continue"]:
+        raise ControlError(
+            f"Textbook processing is not RUNNING (status={decision['status']}). "
+            "No new model call or work unit was started; the current checkpoint is preserved."
+        )
+    return decision["state"]
 
 
 def main(argv: list[str] | None = None) -> int:
