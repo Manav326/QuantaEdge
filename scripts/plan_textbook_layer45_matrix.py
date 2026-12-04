@@ -71,7 +71,7 @@ def plan_matrix(
     repo_root: Path | None = None,
     skip_completed: bool = False,
 ) -> list[dict[str, str]]:
-    """Return one runner per bilingual pair for resumes; catalog rebuilds remain class-wide."""
+    """Return one runner per bilingual pair; the shared catalog index is finalized once afterward."""
     grades: tuple[str, ...] = ()
     pair_sharded = False
 
@@ -83,7 +83,7 @@ def plan_matrix(
         if not grades:
             for marker, scoped_grades in REBUILD_SCOPES.items():
                 if marker in head_message:
-                    grades = scoped_grades
+                    grades, pair_sharded = scoped_grades, True
                     break
         if not grades:
             return []
@@ -95,7 +95,7 @@ def plan_matrix(
             grades, pair_sharded = ("6", "7", "8"), True
         elif selected in {"6", "7", "8"}:
             grades = (selected,)
-            pair_sharded = analysis_mode == "resume_layers_4_5"
+            pair_sharded = True
         else:
             return []
     else:
@@ -108,7 +108,7 @@ def plan_matrix(
             planned = [pair for pair in planned if not pair_complete(root, pair)]
         return planned
 
-    # Candidate catalog rebuilding writes a shared catalog index, so it stays one job per class.
+    # Legacy class-wide fallback. Current supported modes are pair-sharded and return above.
     return [
         {
             "class_no": grade,
