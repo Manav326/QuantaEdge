@@ -344,5 +344,16 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
         self.assertIn("github.event.head_commit.message || '', '[resume-visual-layers-4-5-class-8]'", workflow)
         self.assertIn("Plan source-bound Layer 4–5 workers", workflow)
 
+    def test_global_pause_and_stop_reconcile_automatically_after_worker_completion(self):
+        workflow = read("textbook-operations-control.yml")
+        self.assertIn("workflow_run:", workflow)
+        self.assertIn("types: [completed]", workflow)
+        self.assertIn("github.event_name == 'workflow_run'", workflow)
+        self.assertIn("if: github.event_name == 'workflow_dispatch'", workflow)
+        self.assertIn('python scripts/textbook_operations_control.py reconcile', workflow)
+        self.assertIn("QuantaEdge Textbook Cache", workflow)
+        self.assertIn("Run or resume Class 6–8 bilingual Layers 6–8 matrix", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()
