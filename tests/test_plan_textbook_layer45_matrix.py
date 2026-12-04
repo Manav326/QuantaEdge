@@ -36,15 +36,17 @@ class TextbookLayer45MatrixTests(unittest.TestCase):
         self.assertEqual(3, len(plan_matrix("push", "[resume-visual-layers-4-5-class-8]")))
         self.assertEqual(6, len(plan_matrix("push", "[resume-visual-layers-4-5-classes-7-8]")))
 
-    def test_catalog_rebuild_modes_remain_class_wide(self):
-        self.assertEqual(
-            [{
-                "class_no": "8", "book_slug": "all-books", "book_pair_id": "",
-                "book_label": "class-wide", "book_ids_csv": "", "source_slugs_csv": "",
-            }],
-            plan_matrix("workflow_dispatch", class_no="8", analysis_mode="analyze_all"),
-        )
-        self.assertEqual("all-books", plan_matrix("push", "[analyze-all-visual-layers-4-5-class-7]")[0]["book_slug"])
+    def test_all_processing_modes_schedule_exact_bilingual_pairs(self):
+        for mode in ("prepare_only", "analyze_all", "resume_preparation", "resume_layers_4_5"):
+            with self.subTest(mode=mode):
+                planned = plan_matrix("workflow_dispatch", class_no="8", analysis_mode=mode)
+                self.assertEqual(3, len(planned))
+                self.assertTrue(all(row["class_no"] == "8" for row in planned))
+                self.assertTrue(all(len(row["book_ids_csv"].split(",")) == 2 for row in planned))
+                self.assertTrue(all(row["book_pair_id"].endswith("-bilingual") for row in planned))
+        rebuilt = plan_matrix("push", "[analyze-all-visual-layers-4-5-class-7]")
+        self.assertEqual(3, len(rebuilt))
+        self.assertTrue(all(row["class_no"] == "7" and len(row["book_ids_csv"].split(",")) == 2 for row in rebuilt))
 
     def test_pair_with_only_summary_ledgers_is_not_skipped_without_full_source_crosswalk(self):
         pair = next(item for item in BOOK_PAIRS if item["class_no"] == "6" and item["book_label"] == "Science")
