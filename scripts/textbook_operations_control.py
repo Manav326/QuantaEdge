@@ -101,7 +101,7 @@ def remote_state(repo: Path, branch: str = DEFAULT_BRANCH) -> dict[str, Any]:
         raise ControlError(f"Latest operations-control state is invalid: {exc}") from exc
 
 
-def save_state(repo: Path, value: dict[str, Any], message: str) -> dict[str, Any]:
+def save_state(repo: Path, value: dict[str, Any], message: str, extra_paths: list[str] | None = None) -> dict[str, Any]:
     path = repo / CONTROL_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -109,10 +109,30 @@ def save_state(repo: Path, value: dict[str, Any], message: str) -> dict[str, Any
     temporary.replace(path)
     command = [
         sys.executable, str(repo / "scripts" / "persist_textbook_pipeline_state.py"),
-        "commit", "--repo-root", str(repo), "--message", message, "--paths", CONTROL_PATH,
+        "commit", "--repo-root", str(repo), "--message", message, "--paths",
+        CONTROL_PATH, *(extra_paths or []),
     ]
     subprocess.run(command, cwd=repo, check=True)
     return value
+
+
+def update_legacy_resume_control(repo: Path, *, active: bool, reason: str) -> list[str]:
+    """Keep the legacy Layer 4–5 coordinator behind the global operator lock."""
+    path = repo / "data/textbook-content-pipeline/resume-control.v1.json"
+    if not path.is_file():
+        return []
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ControlError(f"Cannot read legacy Layer 4–5 resume control: {exc}") from exc
+    if value.get("schema_version") != "quantaedge.textbook-layer45-resume-control.v1":
+        raise ControlError("Legacy Layer 4–5 resume-control schema mismatch.")
+    value["active"] = active
+    value["status"] = "IN_PROGRESS" if active else "PAUSED_BY_USER"
+    value["updated_at"] = utc_now()
+    value["operator_control_reason"] = reason
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return ["data/textbook-content-pipeline/resume-control.v1.json"]
 
 
 def change_state(repo: Path, action: str, *, stage: str = "all",
@@ -154,7 +174,10 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
             "publication_allowed": False,
             "automatic_launch_enabled": False,
         })
-        return save_state(repo, value, f"ops(textbooks): {action} generation {value['generation']}")
+        legacy_paths = []
+        if stage in {"all", "layers_1_5"}:
+            legacy_paths = update_legacy_resume_control(repo, active=True, reason=str(value.get("reason") or ""))
+        return save_state(repo, value, f"ops(textbooks): {action} generation {value['generation']}", legacy_paths)
 
     if action in {"pause", "stop_all"}:
         if status == "STOP_REQUESTED" and action == "pause":
@@ -181,7 +204,8 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
                 "pause_requested_at": now if action == "pause" else value.get("pause_requested_at"),
                 "stop_requested_at": now if action == "stop_all" else value.get("stop_requested_at"),
             })
-        return save_state(repo, value, f"ops(textbooks): request {action}")
+        legacy_paths = update_legacy_resume_control(repo, active=False, reason=str(value.get("reason") or ""))
+        return save_state(repo, value, f"ops(textbooks): request {action}", legacy_paths)
 
     if action == "reconcile":
         if status not in REQUEST_STATES:
