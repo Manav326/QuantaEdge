@@ -114,6 +114,21 @@ jobs:
           ):
               if checks.get(key) not in {"success","skipped"}:
                   raise SystemExit(f"Required check {key} is not successful or legitimately skipped.")
+          changed=evidence.get("changed") or {}
+          for scope,check in (
+              ("web","student_assessment_e2e"),
+              ("admin","admin_assessment_e2e"),
+              ("android","android_assessment"),
+          ):
+              required=changed.get(scope)
+              if not isinstance(required,bool):
+                  raise SystemExit(f"Release evidence is missing the {scope} changed-path decision.")
+              expected={"success"} if required else {"success","skipped"}
+              if checks.get(check) not in expected:
+                  raise SystemExit(
+                      f"Assessment check {check} must succeed when {scope} changed; "
+                      f"changed={required}, result={checks.get(check)!r}."
+                  )
           if evidence.get("images_built_this_run") is True:
               for key in ("api_image","web_image","admin_image","people_image"):
                   if checks.get(key)!="success":
