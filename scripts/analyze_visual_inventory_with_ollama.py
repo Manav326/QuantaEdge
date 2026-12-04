@@ -822,6 +822,19 @@ def run_analysis(
                 "reason": f"Global operations lock could not be read; fail-closed yield: {exc}",
             }
     result = checkpoint()
+    print(
+        f"[progress] {source.get('book_id')}: "
+        f"{result['summary']['assets_analyzed']:,}/{total_eligible:,} analyzed "
+        f"({result['summary']['assets_completion_percent']:.1f}%) | "
+        f"remaining: {result['summary']['assets_remaining']:,} | "
+        f"failures recorded: {result['summary']['assets_failed']:,} | "
+        f"this pass: {processed_this_run}/{len(selected)}"
+        + (
+            f" | estimated passes remaining: {math.ceil(result['summary']['assets_remaining'] / max_assets):,} "
+            f"at {max_assets} visuals/pass" if max_assets else ""
+        ),
+        flush=True,
+    )
     if operator_yield:
         print(
             f"[visual-analysis] OPERATOR_YIELD status={operator_yield['status']} "
