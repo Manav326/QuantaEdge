@@ -124,6 +124,7 @@ jobs:
 
       - name: Apply guarded global state transition
         id: transition
+        if: github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           ACTION: ${{ inputs.action }}
