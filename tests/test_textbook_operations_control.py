@@ -106,6 +106,13 @@ class TextbookOperationsControlTests(unittest.TestCase):
             with self.assertRaisesRegex(control.ControlError, "fetch denied"):
                 control.guard(self.repo, "layers_1_5")
 
+    def test_all_stage_authorizes_each_individual_pipeline_stage(self):
+        state = self.write_state(status="RUNNING", stage="all")
+        with patch.object(control, "remote_state", return_value=state):
+            for stage in ("extraction", "layers_1_5", "benchmark", "layers_6_8"):
+                with self.subTest(stage=stage):
+                    self.assertEqual(state, control.guard(self.repo, stage))
+
     def test_layers_6_to_8_stage_also_allows_the_benchmark_substage(self):
         state = self.write_state(status="RUNNING", stage="layers_6_8")
         with patch.object(control, "remote_state", return_value=state):
