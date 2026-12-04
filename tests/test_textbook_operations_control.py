@@ -180,5 +180,15 @@ class TextbookOperationsControlTests(unittest.TestCase):
             control.change_state(self.repo, "start", stage="layers_6_8", classes=[5], allow_experimental_model=True)
 
 
+    def test_start_persists_exact_source_book_scope_for_resumes(self):
+        with patch.object(control, "save_state", side_effect=lambda *args, **kwargs: args[1]):
+            state = control.change_state(
+                self.repo, "start", stage="layers_6_8", classes=[8],
+                allow_experimental_model=True, source_book_id="ncert-c8-hindi-hhgp2",
+            )
+        self.assertEqual("ncert-c8-hindi-hhgp2", state["source_book_id"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
