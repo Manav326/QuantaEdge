@@ -1720,6 +1720,7 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
 
     downloaded: list[str] = []
     downloaded_successfully_ids: set[str] = set()
+    operator_yield_requested = False
     unchanged: list[str] = []
     failed_downloads: dict[str, dict[str, Any]] = {}
     push_failures: dict[str, str] = {}
@@ -1943,6 +1944,9 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
             for offset in range(0, len(successful_ids), push_batch_size):
                 push_ready(successful_ids[offset:offset + push_batch_size])
         for round_no in range(1, retry_rounds + 1):
+            if not cache_worker_should_continue(control_repo):
+                operator_yield_requested = True
+                break
             log("RETRY_ROUND " + str(round_no) + "/" + str(retry_rounds) + " language=" + language)
             pending_push_ids = list(ready_for_push)
             for offset in range(0, len(pending_push_ids), push_batch_size):
@@ -1970,9 +1974,18 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
                 continue
             chunks = [pending[offset:offset + push_batch_size] for offset in range(0, len(pending), push_batch_size)]
             for batch in chunks:
+                if not cache_worker_should_continue(control_repo):
+                    operator_yield_requested = True
+                    break
                 download_batch(batch, round_no)
+                # Honour pause/stop only after this complete-book batch has been pushed.
+                if not cache_worker_should_continue(control_repo):
+                    operator_yield_requested = True
+                    break
             if status_revision > persisted_status_revision:
                 persist_index_only()
+            if operator_yield_requested:
+                break
 
         while ready_for_push:
             batch_ids = list(ready_for_push)[:push_batch_size]
@@ -2034,6 +2047,7 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
         "books_in_registry": len(index.get("books", [])),
         "cached_book_ids": sorted(str(book_id) for book_id in existing.keys()),
         "retry_rounds": retry_rounds,
+        "operator_yield_requested": operator_yield_requested,
         "download_workers": download_workers,
         "push_batch_size": push_batch_size,
         "updated_at": now(),
