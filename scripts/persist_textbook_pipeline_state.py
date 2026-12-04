@@ -316,14 +316,16 @@ def restore_state(
     else:
         state_ref = _seed_state_from_latest_main(repo, branch)
 
-    # Remove all legacy worktree copies first so deleted or untracked state files
-    # on application main cannot leak into a report or a later resumed pipeline.
-    for relative in STATE_PATHS:
-        destination = repo / relative
-        if destination.is_dir() and not destination.is_symlink():
-            shutil.rmtree(destination)
-        elif destination.exists() or destination.is_symlink():
-            destination.unlink()
+    # Read-only reporting must never expose stale files left on application main.
+    # Writable restore imports non-conflicting late-main checkpoints first, so those
+    # imported paths must remain in place when the state branch is restored below.
+    if read_only:
+        for relative in STATE_PATHS:
+            destination = repo / relative
+            if destination.is_dir() and not destination.is_symlink():
+                shutil.rmtree(destination)
+            elif destination.exists() or destination.is_symlink():
+                destination.unlink()
 
     existing: list[str] = []
     for relative in STATE_PATHS:
