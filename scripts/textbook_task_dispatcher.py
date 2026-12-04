@@ -72,9 +72,11 @@ def build_task_plan(values: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("checkpoint_batch_size must be 5 or 10.")
 
     if task in {"refresh_source_cache", "repair_source_cache_queue"}:
-        cache_class = int(values.get("cache_class_no", 0))
-        if cache_class not in {0, *range(6, 13)}:
-            raise ValueError("cache_class_no must be 0 (all) or 6–12.")
+        cache_class = int(values.get("cache_class_no", 6))
+        if cache_class not in {6, 7, 8}:
+            raise ValueError("Unified textbook cache work is scoped to one of Classes 6, 7 or 8.")
+        if class_scope != "all" and int(class_scope) != cache_class:
+            raise ValueError(f"cache_class_no={cache_class} does not match selected class scope {class_scope}.")
         language = str(values.get("cache_language") or "both")
         if language not in {"both", "hindi", "english"}:
             raise ValueError("cache_language must be both, hindi or english.")
@@ -96,7 +98,7 @@ def build_task_plan(values: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("Cache max_books must be non-negative and retry_rounds must be 1–5.")
         return {
             "task": task, "workflow": CACHE_WORKFLOW, "inputs": inputs,
-            "stage": "cache", "classes": selected_classes,
+            "stage": "cache", "classes": [cache_class],
             "state_task": task,
         }
 
