@@ -2,7 +2,7 @@
 
 ## Existing operator workflows
 
-This integration does not replace the existing Actions workflows or create a second orchestrator. Use the existing **Prepare textbook visual candidates v3** workflow for Layers 1–5, the **QuantaEdge Layers 6–8 - local Ollama pipeline** workflow for bounded draft generation, and the existing **Resume Class 6–8 Layer 4–5 checkpoints** coordinator for checkpoint recovery. The progress report is read-only and is available through the **Textbook checkpoint progress report** workflow.
+This integration does not replace the existing Actions workflows or create a second orchestrator. Use the existing **Process Class 6–8 Textbooks in English and Hindi** workflow for Layers 1–5, the **QuantaEdge Layers 6–8 - local Ollama pipeline** workflow for bounded draft generation, and the existing **Resume Class 6–8 Layer 4–5 checkpoints** coordinator for checkpoint recovery. The progress report is read-only and is available through the **Textbook checkpoint progress report** workflow.
 
 A successful GitHub Actions run is not proof that a book or pair is complete. The saved source-bound artifacts and coverage ledger remain authoritative. No workflow in this integration approves or publishes generated content.
 
