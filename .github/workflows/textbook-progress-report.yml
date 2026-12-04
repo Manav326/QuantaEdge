@@ -12,8 +12,6 @@ on:
       - "scripts/plan_textbook_layer45_matrix.py"
       - "scripts/textbook_pipeline_handoff.py"
       - ".github/workflows/textbook-progress-report.yml"
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_run:
     workflows:
       - "QuantaEdge Textbook Content Pipeline"
@@ -22,6 +20,7 @@ on:
       - "Mirror verified textbook extraction artifact to main"
       - "QuantaEdge Textbook Cache"
       - "QuantaEdge GHCR Textbook Extraction Pilot"
+      - "QuantaEdge Layers 6-8 - local Ollama pipeline"
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -29,7 +28,7 @@ on:
 permissions:
   contents: read
 
-# Read-only reporting has its own lane and keeps only the newest checkpoint snapshot.
+# Event-driven, read-only reporting has its own lane; no idle polling or model work.
 concurrency:
   group: qe-textbook-progress-report-${{ github.ref }}
   cancel-in-progress: false
