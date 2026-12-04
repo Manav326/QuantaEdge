@@ -182,6 +182,7 @@ jobs:
           echo "admin=$admin" >> "$GITHUB_OUTPUT"
           echo "people=$people" >> "$GITHUB_OUTPUT"
           echo "content=$content" >> "$GITHUB_OUTPUT"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
 
   build-android-apk:
     name: Build Android APK
