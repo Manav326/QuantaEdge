@@ -276,6 +276,7 @@ jobs:
           CACHE_DOWNLOAD_WORKERS: ${{ inputs.cache_download_workers }}
           CACHE_PUSH_BATCH_SIZE: ${{ inputs.cache_push_batch_size }}
           CACHE_RETRY_ROUNDS: ${{ inputs.cache_retry_rounds }}
+          CACHE_REPAIR_QUEUE: ${{ inputs.task == 'repair_source_cache_queue' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -302,6 +303,7 @@ jobs:
             --cache-download-workers "$CACHE_DOWNLOAD_WORKERS"
             --cache-push-batch-size "$CACHE_PUSH_BATCH_SIZE"
             --cache-retry-rounds "$CACHE_RETRY_ROUNDS"
+            --cache-repair-queue "$CACHE_REPAIR_QUEUE"
           )
           [[ "$CONFIRM_EXPENSIVE" == "true" ]] && args+=(--confirm-expensive-processing)
           [[ "$ALLOW_EXPERIMENTAL" == "true" ]] && args+=(--allow-experimental-model)
