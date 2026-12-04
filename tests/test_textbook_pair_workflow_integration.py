@@ -12,6 +12,7 @@ class TextbookPairWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("SOURCE_SLUGS_CSV: ${{ matrix.source_slugs_csv || '' }}", workflow)
         self.assertIn("BOOK_PAIR_ID: ${{ matrix.book_pair_id || '' }}", workflow)
         self.assertIn("BOOK_LABEL: ${{ matrix.book_label || '' }}", workflow)
+        self.assertIn("target_book_ids = {item.strip() for item in os.environ.get(\"BOOK_IDS_CSV\", \"\").split(\",\")", workflow)
         self.assertIn("from scripts.select_textbook_source_pair import build_selection", workflow)
         self.assertIn("book_ids_csv=pair_ids", workflow)
         self.assertIn("source_slugs_csv=pair_slugs", workflow)
@@ -29,6 +30,7 @@ class TextbookPairWorkflowIntegrationTests(unittest.TestCase):
     def test_pair_handoffs_are_written_and_committed_after_processing(self):
         workflow = (ROOT / ".github/workflows/textbook-visual-candidates-v3.yml").read_text(encoding="utf-8")
         self.assertIn("Persist source-bound bilingual pair handoffs", workflow)
+        self.assertIn("env.BOOK_PAIR_ID != '' && (env.ANALYSIS_MODE == 'analyze_all' || env.ANALYSIS_MODE == 'resume_layers_4_5')", workflow)
         self.assertIn("record_book_checkpoint(root, slug)", workflow)
         self.assertIn("validate_pair_completion(root, pair)", workflow)
         self.assertIn("git_checkpoint(root, unique_paths", workflow)
