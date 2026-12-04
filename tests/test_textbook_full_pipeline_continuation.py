@@ -47,10 +47,11 @@ class TextbookFullPipelineContinuationTests(unittest.TestCase):
         self.temp.cleanup()
 
     def run_event(self, workflow, *, dispatch=None, conclusion="success", state=None, layer45=None, reconcile=None):
+        active_state = state or self.state
         def control_action(_repo, action_name, _reason=""):
             if action_name == "advance_round":
-                return {"status": "RUNNING", "continue": True}
-            return {"status": "COMPLETE"}
+                return {**active_state, "status": "RUNNING", "continue": True}
+            return {**active_state, "status": "COMPLETE"}
         with patch.object(continuation, "read_control", return_value=state or self.state), \
              patch.object(continuation, "read_layer45_control", return_value=layer45 or {
                  "schema_version": "quantaedge.textbook-layer45-resume-control.v1",
