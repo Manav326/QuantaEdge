@@ -124,6 +124,7 @@ class TextbookTaskDispatcherTests(unittest.TestCase):
         self.assertEqual("textbook-layers-6-8-matrix.yml", plan["workflow"])
         self.assertEqual("ncert-c8-hindi-hhgp2", plan["inputs"]["source_book_id"])
         self.assertEqual("layers_6_8", plan["stage"])
+        self.assertEqual([8], plan["classes"])
         with self.assertRaisesRegex(ValueError, "not part of the selected class scope"):
             dispatcher.build_task_plan(self.base(
                 task="layers_6_8",
