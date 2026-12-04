@@ -6,7 +6,7 @@ on:
       class_no:
         description: "Class to extract (both English and Hindi, Science + Maths Parts 1 and 2)"
         type: choice
-        options: ["7", "8"]
+        options: ["6", "7", "8"]
         default: "7"
         required: true
 
@@ -64,7 +64,7 @@ jobs:
           CLASS_NO: ${{ matrix.class_no }}
         run: |
           set -euo pipefail
-          [[ "$CLASS_NO" == "7" || "$CLASS_NO" == "8" ]] || { echo "Only Class 7 or Class 8 is supported."; exit 2; }
+          [[ "$CLASS_NO" == "6" || "$CLASS_NO" == "7" || "$CLASS_NO" == "8" ]] || { echo "Only Class 6, 7 or Class 8 is supported."; exit 2; }
           owner="$(printf '%s' "$GHCR_OWNER" | tr '[:upper:]' '[:lower:]')"
           mkdir -p pilot-output/reports
           for medium in hindi english; do
