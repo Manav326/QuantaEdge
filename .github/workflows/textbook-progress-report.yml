@@ -31,7 +31,7 @@ permissions:
 # Event-driven, read-only reporting has its own lane; no idle polling or model work.
 concurrency:
   group: qe-textbook-progress-report-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   report:
