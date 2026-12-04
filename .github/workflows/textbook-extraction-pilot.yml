@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       class_no:
-        description: "Class to extract (both English and Hindi, Science + Maths Parts 1 and 2)"
+        description: "One class or all three classes; extraction is whole-book and bilingual"
         type: choice
-        options: ["6", "7", "8"]
-        default: "7"
+        options: ["all", "6", "7", "8"]
+        default: "all"
         required: true
 
 permissions:
@@ -22,8 +22,9 @@ jobs:
   extract:
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        class_no: ${{ fromJSON(format('[{0}]', inputs.class_no)) }}
+        class_no: ${{ inputs.class_no == 'all' && fromJSON('["6","7","8"]') || fromJSON(format('[{0}]', inputs.class_no)) }}
     name: Extract selected Class ${{ matrix.class_no }} in English and Hindi
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -35,6 +36,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Require explicit global operator start
+        run: python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage extraction
 
       - name: Install PDF parser
         run: python -m pip install --disable-pip-version-check "PyMuPDF>=1.24,<2"
@@ -104,6 +108,10 @@ jobs:
 
             cp "$prepared_dir/prepare-report.json" "pilot-output/reports/class-$CLASS_NO-$medium-prepare-report.json"
             cp "$extracted_dir/extraction-report.json" "pilot-output/reports/class-$CLASS_NO-$medium-extraction-report.json"
+            if ! python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage extraction; then
+              echo "::notice::Operator pause/stop requested; preserving this extraction artifact and yielding before the next language."
+              break
+            fi
           done
 
       # Artifact names include the class number and source run ID. A separate,
