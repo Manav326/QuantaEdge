@@ -1337,6 +1337,12 @@ def publish_classwise(
         raise ValueError("Class filter must be from 6 through 12.")
     image_prefix = image_prefix.rstrip("-").lower()
     languages = ["hindi", "english"] if language == "both" else [language]
+    if not cache_worker_should_continue(control_repo):
+        return {
+            "layout": "class-and-medium", "image_count": 0, "images": [],
+            "operator_yield_requested": True, "exit_code": 0,
+        }
+    operator_yield_requested = False
     classes = [class_no] if class_no is not None else list(range(6, 13))
     reports: list[dict[str, Any]] = []
     seed_reports: dict[str, dict[str, Any]] = {}
@@ -1398,15 +1404,22 @@ def publish_classwise(
             else:
                 scert_catalog, ncert_catalog = [scoped_book], []
             for grade in classes:
+                if not cache_worker_should_continue(control_repo):
+                    operator_yield_requested = True
+                    break
                 image = class_image_reference(image_prefix, grade, languages[0])
                 seed_reports[image] = _seed_class_image_from_legacy(
                     image_prefix, grade, languages[0], legacy_loader, work_root)
-                reports.append(publish_language(
+                report = publish_language(
                     languages[0], image, book_code, refresh, max_books, False,
                     catalog=[scoped_book], download_workers=download_workers,
                     push_batch_size=push_batch_size, retry_rounds=retry_rounds, class_no=grade,
                     control_repo=control_repo,
-                ))
+                )
+                reports.append(report)
+                if report.get("operator_yield_requested"):
+                    operator_yield_requested = True
+                    break
         else:
             # Seed each of the fourteen stable images from the legacy image indexes in
             # parallel. The legacy loader itself is locked so each old medium image is
@@ -1438,6 +1451,10 @@ def publish_classwise(
                         summary("- MIGRATION FAILED: " + image + " — " + message.replace("\n", " "))
 
             def run_class_phase(catalog: list[dict[str, Any]], ncert_only: bool, phase: str) -> None:
+                nonlocal operator_yield_requested
+                if operator_yield_requested or not cache_worker_should_continue(control_repo):
+                    operator_yield_requested = True
+                    return
                 tasks = [
                     (medium, grade, class_image_reference(image_prefix, grade, medium))
                     for medium in languages for grade in classes
@@ -1464,7 +1481,10 @@ def publish_classwise(
                     for future in as_completed(future_to_task):
                         medium, grade, image = future_to_task[future]
                         try:
-                            reports.append(future.result())
+                            phase_report = future.result()
+                            reports.append(phase_report)
+                            if phase_report.get("operator_yield_requested"):
+                                operator_yield_requested = True
                         except Exception as exc:
                             message = str(exc) or exc.__class__.__name__
                             failure_report = {
@@ -1504,7 +1524,10 @@ def publish_classwise(
                 catalogue_errors.append({"source": "SCERT Bihar", "error": str(exc)})
                 log("SCERT_CATALOG_DISCOVERY_FAILED: " + str(exc))
                 summary("\n- SCERT Bihar catalogue unavailable; existing images preserved. Error: " + str(exc).replace("\n", " "))
-            run_class_phase(scert_catalog, False, "SCERT Bihar")
+            if not operator_yield_requested and cache_worker_should_continue(control_repo):
+                run_class_phase(scert_catalog, False, "SCERT Bihar")
+            elif control_repo is not None:
+                operator_yield_requested = True
 
         reports_by_image: dict[str, list[dict[str, Any]]] = {}
         for report in reports:
@@ -1600,6 +1623,7 @@ def publish_classwise(
                 final_rows.append(row)
         final_report = {"layout": "class-and-medium", "image_count": len(final_rows),
                         "images": final_rows, "catalogue_errors": locals().get("catalogue_errors", []),
+                        "operator_yield_requested": operator_yield_requested,
                         "updated_at": now()}
         log("CLASSWISE_GHCR_FINAL_REPORT " + json.dumps(final_report, ensure_ascii=False))
         summary("\n## Final per-GHCR coverage summary\n\n"
