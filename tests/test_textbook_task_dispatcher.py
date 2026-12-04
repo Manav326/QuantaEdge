@@ -84,6 +84,23 @@ class TextbookTaskDispatcherTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "download_workers"):
             dispatcher.build_task_plan(self.base(task="refresh_source_cache", cache_download_workers=9))
 
+    def test_cache_start_persists_the_actual_download_worker_budget(self):
+        values = self.base(
+            task="refresh_source_cache",
+            class_no="all",
+            cache_class_no=8,
+            cache_download_workers=7,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(dispatcher, "change_state", return_value={"status": "RUNNING"}) as change, patch.object(
+                dispatcher, "dispatch_workflow"
+            ):
+                dispatcher.start_and_dispatch(
+                    Path(temp), "Manav326/QuantaEdge", "token", values
+                )
+        self.assertEqual([8], change.call_args.kwargs["classes"])
+        self.assertEqual(7, change.call_args.kwargs["max_parallel"])
+
     def test_extract_task_uses_manual_class_scope_and_global_extraction_stage(self):
         plan = dispatcher.build_task_plan(self.base(task="extract_and_mirror", class_no="7"))
         self.assertEqual("textbook-extraction-pilot.yml", plan["workflow"])
@@ -167,6 +184,7 @@ class TextbookTaskDispatcherTests(unittest.TestCase):
         self.assertEqual("extraction", change.call_args.kwargs["stage"])
         self.assertEqual("extract_and_mirror", change.call_args.kwargs["task"])
         self.assertEqual("all", change.call_args.kwargs["source_book_id"])
+        self.assertEqual(2, change.call_args.kwargs["max_parallel"])
         dispatch.assert_called_once_with(
             "Manav326/QuantaEdge", "textbook-extraction-pilot.yml", {"class_no": "all"}, "token"
         )
