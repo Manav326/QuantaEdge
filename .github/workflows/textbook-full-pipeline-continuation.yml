@@ -3,7 +3,9 @@ name: Continue Class 6–8 textbook pipeline after durable checkpoints
 on:
   workflow_run:
     workflows:
+      - "QuantaEdge Textbook Cache"
       - "Mirror verified textbook extraction artifact to main"
+      - "Process Class 6–8 Textbooks in English and Hindi"
       - "Resume Class 6–8 Layer 4–5 checkpoints"
       - "Run or resume Class 6–8 bilingual Layers 6–8 matrix"
     types: [completed]
@@ -49,7 +51,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$WORKFLOW_NAME" == "Mirror verified textbook extraction artifact to main" ||              "$WORKFLOW_NAME" == "Resume Class 6–8 Layer 4–5 checkpoints" ||              "$WORKFLOW_NAME" == "Run or resume Class 6–8 bilingual Layers 6–8 matrix" ]] || {
+          [[ "$WORKFLOW_NAME" == "QuantaEdge Textbook Cache" ||              "$WORKFLOW_NAME" == "Mirror verified textbook extraction artifact to main" ||              "$WORKFLOW_NAME" == "Process Class 6–8 Textbooks in English and Hindi" ||              "$WORKFLOW_NAME" == "Resume Class 6–8 Layer 4–5 checkpoints" ||              "$WORKFLOW_NAME" == "Run or resume Class 6–8 bilingual Layers 6–8 matrix" ]] || {
             echo "::error::Unexpected continuation source workflow."
             exit 2
           }
