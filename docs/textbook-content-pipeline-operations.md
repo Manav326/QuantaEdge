@@ -1,4 +1,4 @@
-# Class 6–8 bilingual textbook pipeline: handoffs and progress
+# Class 6–8 bilingual textbook pipeline: pair orchestration, handoffs and progress
 
 ## Existing operator workflows
 
