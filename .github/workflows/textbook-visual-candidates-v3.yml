@@ -232,11 +232,14 @@ jobs:
           root = Path(root_arg)
           repo = Path(repo_arg)
           target_book_id = os.environ.get("BOOK_ID", "").strip()
+          target_book_ids = {item.strip() for item in os.environ.get("BOOK_IDS_CSV", "").split(",") if item.strip()}
           manifest_dir = repo / "data" / "textbook-extractions" / f"class-{class_no}" / language / "pages"
           if not manifest_dir.is_dir():
               raise SystemExit(f"Committed extracted pages are missing: {manifest_dir}. Run the extraction pilot and mirror its verified artifact first.")
           for source in selection.get("sources", []):
               book_id = source["book_id"]
+              if target_book_ids and book_id not in target_book_ids:
+                  continue
               if target_book_id and book_id != target_book_id:
                   continue
               book_dir = root / source["book_slug"]
