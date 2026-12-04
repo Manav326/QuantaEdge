@@ -1,4 +1,4 @@
-name: Mirror verified textbook extraction artifact to isolated state
+name: Mirror verified textbook extraction artifact to main
 
 on:
   workflow_run:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       class_no:
-        description: "Class whose verified extraction artifact should be persisted"
+        description: "Class whose verified extraction artifact should be committed"
         type: choice
         options: ["6", "7", "8"]
         default: "7"
@@ -37,6 +37,12 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: true
+
+      - name: Set up Python for state-branch persistence
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Restore isolated textbook pipeline state
         env:
           QUANTAEDGE_TEXTBOOK_STATE_BRANCH: automation/textbook-pipeline-state
@@ -133,7 +139,7 @@ jobs:
 
       - name: Validate both languages and copy verified class artifacts
         env:
-          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.source_run_id || github.event.workflow_run.id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -174,18 +180,18 @@ jobs:
           cat > data/textbook-extractions/README.md <<'EOF'
           # Textbook extraction artifacts
 
-          Verified class-wise whole-book extracted page text, manifests and reports are stored on the isolated automation/textbook-pipeline-state branch. Application main remains code and workflow definitions only. Original source PDFs remain in GHCR. These are draft extraction artifacts only, not approved or published lessons/questions. Source-bound chapter mapping and human review are required before generation/import/publication.
+          Verified class-wise whole-book extracted page text, manifests and reports are persisted on automation/textbook-pipeline-state. Application main remains code and workflow definitions. Original source PDFs remain in GHCR. These are draft extraction artifacts only, not approved or published lessons/questions. Source-bound chapter mapping and human review are required before generation/import/publication.
           EOF
 
-      - name: Persist extracted text on isolated state branch
+      - name: Persist verified extraction text to the isolated state branch
         env:
-          QUANTAEDGE_TEXTBOOK_STATE_BRANCH: automation/textbook-pipeline-state
+          SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.source_run_id || github.event.workflow_run.id }}
         shell: bash
         run: |
           set -euo pipefail
           classes_for_message="$(printf '%s' "$MIRROR_CLASSES" | tr ' ' '-')"
           python scripts/persist_textbook_pipeline_state.py commit \
             --repo-root "$GITHUB_WORKSPACE" \
-            --message "data(content): mirror verified extraction artifacts for classes ${classes_for_message}" \
+            --message "Mirror verified textbook extraction artifacts for classes ${classes_for_message}" \
             --paths data/textbook-extractions
-          echo "Persisted extracted data for classes $MIRROR_CLASSES on $QUANTAEDGE_TEXTBOOK_STATE_BRANCH; main remains unchanged."
+          echo "Persisted extraction artifacts for classes $MIRROR_CLASSES from run $SOURCE_RUN_ID to automation/textbook-pipeline-state."
