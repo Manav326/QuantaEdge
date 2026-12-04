@@ -88,6 +88,7 @@ def build_task_plan(values: dict[str, Any]) -> dict[str, Any]:
             "download_workers": int(values.get("cache_download_workers", 2)),
             "push_batch_size": int(values.get("cache_push_batch_size", 2)),
             "retry_rounds": int(values.get("cache_retry_rounds", 3)),
+            "repair_queue": task == "repair_source_cache_queue",
         }
         if inputs["download_workers"] not in range(1, 9) or inputs["push_batch_size"] not in range(1, 9):
             raise ValueError("Cache download_workers and push_batch_size must be 1–8.")
