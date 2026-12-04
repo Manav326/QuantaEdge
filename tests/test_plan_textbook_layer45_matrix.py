@@ -46,7 +46,7 @@ class TextbookLayer45MatrixTests(unittest.TestCase):
         )
         self.assertEqual("all-books", plan_matrix("push", "[analyze-all-visual-layers-4-5-class-7]")[0]["book_slug"])
 
-    def test_completed_pair_is_skipped_only_when_both_language_ledgers_are_valid(self):
+    def test_pair_with_only_summary_ledgers_is_not_skipped_without_full_source_crosswalk(self):
         pair = next(item for item in BOOK_PAIRS if item["class_no"] == "6" and item["book_label"] == "Science")
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -67,19 +67,15 @@ class TextbookLayer45MatrixTests(unittest.TestCase):
                     "source_book_id": book_id, "source_pdf_sha256": sha,
                     "layers": {"5": "COMPLETE"}, "coverage_ledger_path": rel,
                 }), encoding="utf-8")
-            self.assertTrue(pair_complete(root, pair))
+            # A summary flag is insufficient: source extraction, raw/effective analysis,
+            # asset hashes and the complete page/asset crosswalk must also validate.
+            self.assertFalse(pair_complete(root, pair))
             remaining = plan_matrix(
                 "workflow_dispatch", class_no="all", analysis_mode="resume_layers_4_5",
                 repo_root=root, skip_completed=True,
             )
-            self.assertEqual(7, len(remaining))
-            self.assertNotIn(pair["book_pair_id"], {x["book_pair_id"] for x in remaining})
-            hindi_slug = pair["source_slugs_csv"].split(",")[1]
-            bad_ledger = root / "data" / "textbook-content-pipeline" / "class-6" / "books" / hindi_slug / "coverage-ledger.v1.json"
-            bad = json.loads(bad_ledger.read_text(encoding="utf-8"))
-            bad["summary"]["unresolved_count"] = 1
-            bad_ledger.write_text(json.dumps(bad), encoding="utf-8")
-            self.assertFalse(pair_complete(root, pair))
+            self.assertEqual(8, len(remaining))
+            self.assertIn(pair["book_pair_id"], {x["book_pair_id"] for x in remaining})
 
     def test_matrix_output_uses_github_include_envelope(self):
         planner = (Path(__file__).resolve().parents[1] / "scripts" / "plan_textbook_layer45_matrix.py").read_text(encoding="utf-8")
