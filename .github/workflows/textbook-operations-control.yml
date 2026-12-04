@@ -2,6 +2,18 @@ name: Textbook Operations Control Centre
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows:
+      - "QuantaEdge Textbook Cache"
+      - "QuantaEdge GHCR Textbook Extraction Pilot"
+      - "Process Class 6–8 Textbooks in English and Hindi"
+      - "Resume Class 6–8 Layer 4–5 checkpoints"
+      - "QuantaEdge Layers 6-8 - local Ollama pipeline"
+      - "Run or resume Class 6–8 bilingual Layers 6–8 matrix"
+      - "Resumable textbook visual extraction and analysis"
+      - "Mirror verified textbook extraction artifact to main"
+    types: [completed]
+    branches: [main]
     inputs:
       action:
         description: "Start, resume, request a cooperative pause/stop, or inspect status"
@@ -258,7 +270,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Inspect active textbook runs and reconcile a safe pause/stop
-        if: inputs.action == 'pause' || inputs.action == 'stop_all' || inputs.action == 'status'
+        if: github.event_name == 'workflow_run' || inputs.action == 'pause' || inputs.action == 'stop_all' || inputs.action == 'status'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPOSITORY: ${{ github.repository }}
