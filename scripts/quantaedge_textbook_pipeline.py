@@ -213,13 +213,11 @@ _RETRYABLE_GIT_PUSH_RACES = (
 
 
 def git_checkpoint(repo, paths, message):
-    """Commit data checkpoints and safely retry concurrent main-branch updates.
+    """Persist generated textbook checkpoints on the isolated state branch.
 
-    Each bilingual pair owns disjoint per-book paths. Several pair workers may
-    nevertheless push at nearly the same time, so a single pull/push retry is
-    insufficient. Fetch and rebase the local checkpoint on the latest main
-    before every push attempt. Never force-push or resolve same-path conflicts
-    automatically: those remain explicit failures.
+    The shared state helper validates every path, rejects stale same-path
+    writes, imports non-conflicting legacy main checkpoints, and commits via
+    a bounded fast-forward/rebase loop. Application main is never modified.
     """
     repo_root = Path(repo).resolve()
     data_root = (repo_root / "data").resolve()
@@ -236,89 +234,17 @@ def git_checkpoint(repo, paths, message):
             ) from exc
         staged_paths.append((Path("data") / relative).as_posix())
 
-    subprocess.run(["git", "add", "--", *staged_paths], cwd=repo_root, check=True)
-    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=repo_root).returncode == 0:
+    if not staged_paths:
         return
-
-    subprocess.run(
-        ["git", "config", "user.name", "github-actions[bot]"],
-        cwd=repo_root, check=True,
-    )
-    subprocess.run(
-        ["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"],
-        cwd=repo_root, check=True,
-    )
-    subprocess.run(["git", "commit", "-m", message], cwd=repo_root, check=True)
-
-    push_command = ["git", "push", "origin", "HEAD:main"]
-    max_attempts = 8
-    for attempt in range(1, max_attempts + 1):
-        fetch = subprocess.run(
-            ["git", "fetch", "origin", "main"],
-            cwd=repo_root, text=True, capture_output=True,
-        )
-        if fetch.returncode != 0:
-            detail = (fetch.stderr or fetch.stdout or f"exit code {fetch.returncode}").strip()
-            retryable = any(token in detail.lower() for token in _RETRYABLE_GIT_NETWORK_ERRORS)
-            if not retryable or attempt == max_attempts:
-                raise subprocess.CalledProcessError(
-                    fetch.returncode, ["git", "fetch", "origin", "main"],
-                    output=fetch.stdout, stderr=fetch.stderr,
-                )
-            delay = min(2 ** (attempt - 1), 8)
-            print(
-                f"[pipeline] CHECKPOINT_FETCH_RETRY attempt={attempt}/{max_attempts} "
-                f"delay_seconds={delay} error={detail}",
-                file=sys.stderr, flush=True,
-            )
-            time.sleep(delay)
-            continue
-
-        try:
-            subprocess.run(["git", "rebase", "origin/main"], cwd=repo_root, check=True)
-        except subprocess.CalledProcessError:
-            # Leave the local checkpoint commit intact, but do not leave Git in
-            # a half-rebased state if the worker is inspected before teardown.
-            subprocess.run(["git", "rebase", "--abort"], cwd=repo_root, check=False)
-            raise
-
-        pushed = subprocess.run(
-            push_command, cwd=repo_root, text=True, capture_output=True,
-        )
-        if pushed.returncode == 0:
-            if pushed.stdout:
-                print(pushed.stdout, end="" if pushed.stdout.endswith("\n") else "\n", flush=True)
-            print(
-                f"[pipeline] CHECKPOINT_PUSHED attempt={attempt}/{max_attempts} "
-                f"message={message}",
-                flush=True,
-            )
-            return
-
-        detail = (pushed.stderr or pushed.stdout or f"exit code {pushed.returncode}").strip()
-        retryable = any(token in detail.lower() for token in (
-            *_RETRYABLE_GIT_NETWORK_ERRORS, *_RETRYABLE_GIT_PUSH_RACES,
-        ))
-        if not retryable or attempt == max_attempts:
-            print(
-                f"[pipeline] CHECKPOINT_PUSH_FAILED attempt={attempt}/{max_attempts} "
-                f"message={message} error={detail}",
-                file=sys.stderr, flush=True,
-            )
-            raise subprocess.CalledProcessError(
-                pushed.returncode, push_command, output=pushed.stdout, stderr=pushed.stderr,
-            )
-
-        delay = min(2 ** (attempt - 1), 8)
-        print(
-            f"[pipeline] CHECKPOINT_PUSH_RETRY attempt={attempt}/{max_attempts} "
-            f"delay_seconds={delay} error={detail}",
-            file=sys.stderr, flush=True,
-        )
-        time.sleep(delay)
-
-    raise RuntimeError(f"Checkpoint push exhausted {max_attempts} attempts: {message}")
-
+    command = [
+        sys.executable,
+        str(repo_root / "scripts" / "persist_textbook_pipeline_state.py"),
+        "commit",
+        "--repo-root", str(repo_root),
+        "--message", message,
+        "--paths", *staged_paths,
+    ]
+    subprocess.run(command, cwd=repo_root, check=True)
 def backfill_legacy_context_hashes(previous_inventory, raw_path, *, book_id, source_sha, model):
     """Recover legacy per-asset text-context fingerprints from the exact committed prior inventory.
 
