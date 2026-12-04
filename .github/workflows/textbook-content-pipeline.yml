@@ -307,4 +307,4 @@ jobs:
           [[ "$ALLOW_EXPERIMENTAL" == "true" ]] && args+=(--allow-experimental-model)
           [[ "$CACHE_DOWNLOAD_ARTIFACTS" == "true" ]] && args+=(--cache-download-artifacts)
           [[ "$CACHE_REFRESH" == "true" ]] && args+=(--cache-refresh)
-          python scripts/textbook_task_dispatcher.py "\${args[@]}"
+          python scripts/textbook_task_dispatcher.py "${args[@]}"
