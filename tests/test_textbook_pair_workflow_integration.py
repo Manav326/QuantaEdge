@@ -17,6 +17,7 @@ class TextbookPairWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("source_slugs_csv=pair_slugs", workflow)
         self.assertIn("book_pair_id=pair_id", workflow)
         self.assertIn("len(worker_selection[\"sources\"]) != 2", workflow)
+        self.assertIn("target_book_ids = {item.strip() for item in os.environ.get(\"BOOK_IDS_CSV\", \"\").split(\";\")", workflow)
 
     def test_pair_workers_are_bounded_and_shared_catalog_finalizer_is_retained(self):
         workflow = (ROOT / ".github/workflows/textbook-visual-candidates-v3.yml").read_text(encoding="utf-8")
