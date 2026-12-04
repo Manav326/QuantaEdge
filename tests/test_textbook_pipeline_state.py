@@ -150,7 +150,7 @@ class TextbookPipelineStateTests(unittest.TestCase):
         shared_path = "data/textbook-content-pipeline/class-6/books/shared/coverage-ledger.v1.json"
 
         write(self.clone / shared_path, '{"status":"ENGLISH"}\n')
-        write(second / shared_path, '{"status":"HINDI"}\n')
+                write(second / shared_path, json.dumps({"english": "old", "hindi": "new"}, indent=2) + chr(10))
         commit_state(
             self.clone, [shared_path], "checkpoint(content): first shared path writer",
             DEFAULT_STATE_BRANCH,
@@ -367,7 +367,7 @@ class TextbookPipelineStateTests(unittest.TestCase):
 
     def test_read_only_restore_does_not_import_late_main_checkpoints(self):
         legacy_path = "data/textbook-extractions/class-7/english/late.manifest.json"
-        write(self.seed / legacy_path, "late main checkpoint\\n")
+        write(self.seed / legacy_path, "late main checkpoint" + chr(10))
         git(self.seed, "add", "-A")
         git(self.seed, "commit", "-m", "late main-only extraction checkpoint")
         git(self.seed, "push", "origin", "main")
