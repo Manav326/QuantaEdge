@@ -18,6 +18,7 @@ REPO_API_VERSION = "2022-11-28"
 MIRROR_WORKFLOW = "Mirror verified textbook extraction artifact to main"
 COORDINATOR_WORKFLOW = "Resume Class 6–8 Layer 4–5 checkpoints"
 GENERATION_WORKFLOW = "Run or resume Class 6–8 bilingual Layers 6–8 matrix"
+CACHE_WORKFLOW = "QuantaEdge Textbook Cache"
 V3_INPUTS_WORKFLOW = "Process Class 6–8 Textbooks in English and Hindi"
 
 
@@ -144,7 +145,7 @@ def process_event(
     if state["status"] != "RUNNING":
         return {"action": "NOOP", "reason": f"Global control state is {state['status']}."}
 
-    known = {MIRROR_WORKFLOW, COORDINATOR_WORKFLOW, GENERATION_WORKFLOW}
+    known = {MIRROR_WORKFLOW, COORDINATOR_WORKFLOW, GENERATION_WORKFLOW, CACHE_WORKFLOW, V3_INPUTS_WORKFLOW}
     if workflow_name not in known:
         return {"action": "NOOP", "reason": f"Workflow {workflow_name!r} is not a continuation source."}
     if conclusion != "success":
@@ -160,6 +161,35 @@ def process_event(
             return {"action": "COMPLETE_EXTRACTION", "state": updated}
         _dispatch_layer45(repository, state, token, dispatch)
         return {"action": "DISPATCH_LAYERS_1_5", "class_scope": "all"}
+
+    if workflow_name == CACHE_WORKFLOW:
+        if state["stage"] != "cache":
+            return {"action": "NOOP", "reason": f"Cache completed while global stage was {state['stage']}."}
+        updated = run_control_action(repo.resolve(), "complete", "The selected whole-book source-cache task completed.")
+        return {"action": "COMPLETE_SOURCE_CACHE", "state": updated}
+
+    if workflow_name == V3_INPUTS_WORKFLOW:
+        task = str(state.get("task") or "")
+        if task in {"rebuild_corrections", "prepare_layers_1_5:prepare_only", "prepare_layers_1_5:resume_preparation"}:
+            updated = run_control_action(
+                repo.resolve(), "complete",
+                f"Manual task {task} completed. No model publication or approval was enabled.",
+            )
+            return {"action": "COMPLETE_LAYERS_1_5_TASK", "task": task, "state": updated}
+        if task in {"repair_layers_4_5", "prepare_layers_1_5:analyze_all"}:
+            layer45 = read_layer45_control(repo.resolve())
+            if layer45.get("active") is True or layer45.get("status") != "COMPLETE":
+                return {
+                    "action": "WAIT_FOR_LAYER45",
+                    "layer45_status": layer45.get("status"),
+                    "active": layer45.get("active"),
+                }
+            updated = run_control_action(
+                repo.resolve(), "complete",
+                f"Manual Layer 4–5 task {task} completed with source-bound terminal checkpoints.",
+            )
+            return {"action": "COMPLETE_LAYERS_1_5_TASK", "task": task, "state": updated}
+        return {"action": "NOOP", "reason": "Core Layer 1–5 workflow completed; its coordinator remains responsible for any continuation."}
 
     if workflow_name == COORDINATOR_WORKFLOW:
         layer45 = read_layer45_control(repo.resolve())
