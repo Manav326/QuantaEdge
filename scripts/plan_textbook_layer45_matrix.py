@@ -90,8 +90,8 @@ def plan_matrix(
     elif event_name in {"workflow_dispatch", "workflow_call"}:
         selected = str(class_no).strip().lower()
         if selected == "all":
-            if analysis_mode != "resume_layers_4_5":
-                raise ValueError("class_no=all is supported only for synchronized Layer 4–5 resume.")
+            if analysis_mode not in {"prepare_only", "analyze_all", "resume_preparation", "resume_layers_4_5"}:
+                raise ValueError(f"class_no=all is not supported for analysis_mode={analysis_mode!r}.")
             grades, pair_sharded = ("6", "7", "8"), True
         elif selected in {"6", "7", "8"}:
             grades = (selected,)
