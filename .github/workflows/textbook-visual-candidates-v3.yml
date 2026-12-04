@@ -746,7 +746,7 @@ jobs:
         run: docker rm -f quantaedge-ollama >/dev/null 2>&1 || true
 
       - name: Persist source-bound bilingual pair handoffs
-        if: always() && env.BOOK_PAIR_ID != ''
+        if: always() && env.BOOK_PAIR_ID != '' && (env.ANALYSIS_MODE == 'analyze_all' || env.ANALYSIS_MODE == 'resume_layers_4_5')
         shell: bash
         run: |
           set -euo pipefail
