@@ -15,6 +15,12 @@ on:
         options: ["all", "6", "7", "8"]
         default: "all"
         required: true
+      source_book_id:
+        description: "One canonical whole-book English/Hindi edition or all books in the class scope"
+        type: choice
+        options: ["all", "ncert-c6-english-fecu1", "ncert-c6-english-fegp1", "ncert-c6-hindi-fhcu1", "ncert-c6-hindi-fhgp1", "ncert-c7-english-gecu1", "ncert-c7-english-gegp1", "ncert-c7-english-gegp2", "ncert-c7-hindi-ghcu1", "ncert-c7-hindi-ghgp1", "ncert-c7-hindi-ghgp2", "ncert-c8-english-hecu1", "ncert-c8-english-hegp1", "ncert-c8-english-hegp2", "ncert-c8-hindi-hhcu1", "ncert-c8-hindi-hhgp1", "ncert-c8-hindi-hhgp2"]
+        default: "all"
+        required: true
       generation_model:
         description: "Experimental local Ollama model; drafts remain review-only"
         type: string
@@ -50,6 +56,10 @@ on:
         type: string
       class_no:
         required: true
+        type: string
+        default: "all"
+      source_book_id:
+        required: false
         type: string
         default: "all"
       generation_model:
@@ -118,7 +128,8 @@ jobs:
         id: matrix
         env:
           CLASS_SCOPE: ${{ inputs.class_no || 'all' }}
-        run: python scripts/plan_textbook_layers_6_8_matrix.py --class-no "$CLASS_SCOPE" --github-output "$GITHUB_OUTPUT"
+          SOURCE_BOOK_ID: ${{ inputs.source_book_id || 'all' }}
+        run: python scripts/plan_textbook_layers_6_8_matrix.py --class-no "$CLASS_SCOPE" --source-book-id "$SOURCE_BOOK_ID" --github-output "$GITHUB_OUTPUT"
 
   benchmark:
     name: Re-validate the fixed Class 6 English Science model benchmark
