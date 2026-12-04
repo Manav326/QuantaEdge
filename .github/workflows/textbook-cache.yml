@@ -156,7 +156,7 @@ jobs:
               [ -n "$code" ] || continue
               processed=$((processed + 1))
               echo "::group::Repair Class $grade $medium — $title ($code)"
-              target_args=(python scripts/textbook_registry.py publish --class-wise --language "$medium" --class-no "$grade" --book-code "$code" --refresh --download-workers 1 --push-batch-size 1 --retry-rounds "$retry_rounds" --image-prefix "$image_prefix")
+              target_args=(python scripts/textbook_registry.py publish --class-wise --language "$medium" --class-no "$grade" --book-code "$code" --refresh --download-workers 1 --push-batch-size 1 --retry-rounds "$retry_rounds" --image-prefix "$image_prefix" --control-repo "$GITHUB_WORKSPACE")
               output_file="$RUNNER_TEMP/repair-class-$grade-$medium-$code.log"
               set +e
               "${target_args[@]}" 2>&1 | tee "$output_file"
@@ -182,7 +182,7 @@ jobs:
             exit 0
           fi
           echo "repair_only=false" >> "$GITHUB_OUTPUT"
-          args=(python scripts/textbook_registry.py publish --class-wise --language "$language" --download-workers "$workers" --push-batch-size "$batch_size" --retry-rounds "$retry_rounds" --image-prefix "$image_prefix")
+          args=(python scripts/textbook_registry.py publish --class-wise --language "$language" --download-workers "$workers" --push-batch-size "$batch_size" --retry-rounds "$retry_rounds" --image-prefix "$image_prefix" --control-repo "$GITHUB_WORKSPACE")
           if [ "$class_no" != "0" ] && [ -n "$class_no" ]; then args+=(--class-no "$class_no"); fi
           if [ -n "${INPUT_BOOK_CODE}" ]; then args+=(--book-code "$INPUT_BOOK_CODE"); fi
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_MAX_BOOKS" ] && [ "$INPUT_MAX_BOOKS" != "0" ]; then args+=(--max-books "$INPUT_MAX_BOOKS"); fi
