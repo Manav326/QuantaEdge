@@ -21,7 +21,8 @@ class TextbookPairWorkflowIntegrationTests(unittest.TestCase):
 
     def test_pair_workers_are_bounded_and_shared_catalog_finalizer_is_retained(self):
         workflow = (ROOT / ".github/workflows/textbook-visual-candidates-v3.yml").read_text(encoding="utf-8")
-        self.assertIn("max-parallel: 8", workflow)
+        self.assertIn("max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}", workflow)
+        self.assertIn('options: ["1", "2", "4", "8"]', workflow)
         self.assertIn("textbook-layer45-pair-${{ matrix.book_pair_id || matrix.book_slug }}", workflow)
         self.assertIn("Rebuild the shared visual catalog index after all book-pair workers", workflow)
         self.assertIn("DEFERRED_TO_COORDINATOR", workflow)
