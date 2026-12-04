@@ -47,7 +47,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Restore isolated textbook state
-        run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
+        run: python scripts/persist_textbook_pipeline_state.py restore --read-only --repo-root "$GITHUB_WORKSPACE"
       - name: Build timestamped per-book, per-layer progress report
         shell: bash
         run: |
