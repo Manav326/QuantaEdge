@@ -169,7 +169,7 @@ jobs:
               "${target_args[@]}" 2>&1 | tee "$output_file"
               command_status=${PIPESTATUS[0]}
               set -e
-              if grep -Fq '"operator_yield_requested": true' "$output_file"; then
+              if [ "$command_status" -eq 0 ] && grep -Fq '"operator_yield_requested": true' "$output_file"; then
                 echo "CACHE_OPERATOR_YIELDED after class=$grade medium=$medium code=$code; completed GHCR batches are preserved."
                 operator_yield=true
                 echo "operator_yield_requested=true" >> "$GITHUB_OUTPUT"
