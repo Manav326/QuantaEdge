@@ -509,6 +509,34 @@ def run_analysis(
         seen.add(asset_id)
         existing = previous.get(str(asset_id), {})
         if (
+            existing.get("analysis_status") in {"ANALYSIS_ERROR", "ANALYSIS_ERROR_TERMINAL"}
+            and existing.get("model_input_preprocessing_version") != MODEL_IMAGE_PREPROCESS_VERSION
+        ):
+            # A safer preprocessing profile grants failed legacy assets one fresh
+            # bounded retry budget; successful old analyses remain reusable.
+            existing = dict(existing)
+            existing["attempt_count"] = 0
+            existing["analysis_status"] = "ANALYSIS_ERROR"
+            existing["run_id"] = None
+            existing["model_input_preprocessing_version"] = MODEL_IMAGE_PREPROCESS_VERSION
+            existing["error"] = ("Retrying after a vision preprocessing upgrade. " + str(existing.get("error") or ""))[:1200]
+            previous[str(asset_id)] = existing
+        if (
+            existing.get("analysis_status") == "ANALYSIS_ERROR_TERMINAL"
+            and existing.get("model_input_preprocessing_version") == MODEL_IMAGE_PREPROCESS_VERSION
+        ):
+            continue
+        if (
+            existing.get("analysis_status") == "ANALYSIS_ERROR"
+            and int(existing.get("attempt_count", 0) or 0) >= MAX_ASSET_ANALYSIS_ATTEMPTS
+        ):
+            existing = dict(existing)
+            existing["analysis_status"] = "ANALYSIS_ERROR_TERMINAL"
+            existing["human_review_required"] = True
+            existing["publication_allowed"] = False
+            previous[str(asset_id)] = existing
+            continue
+        if (
             existing.get("analysis_status") == "DRAFT_REQUIRES_REVIEW"
             and _saved_analysis_is_valid(existing.get("analysis"))
             and existing.get("asset_sha256") == asset.get("asset_sha256")
