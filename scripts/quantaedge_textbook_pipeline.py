@@ -400,8 +400,19 @@ def run_layers(args):
     per_book_batch_limit=book_batch_limit(args.max_batches_per_run,len(sources))
     yielded_books=[]
     budget_exhausted=False
+    operator_yield_reason=None
+    control_repo=getattr(args,"control_repo",None)
+    if control_repo is not None:
+        from scripts.textbook_operations_control import guard
+        guard(repo,"layers_1_5")
     print(f"[pipeline] SOURCE_SCHEDULE class={selection['class']} books={len(sources)} max_batches_per_run={args.max_batches_per_run} per_book_batch_limit={per_book_batch_limit}",flush=True)
     for s in sources:
+        if control_repo is not None:
+            from scripts.textbook_operations_control import poll_control
+            decision=poll_control(repo,"layers_1_5")
+            if not decision["continue"]:
+                operator_yield_reason=f"{decision['status']}: {decision.get('reason') or 'operator request'}"
+                break
         if total_batches >= args.max_batches_per_run:
             budget_exhausted=True
             print(f"[pipeline] RUN_BUDGET_REACHED class={selection['class']} max_batches={args.max_batches_per_run} completed_batches={total_batches}; remaining books retain their durable checkpoints.",flush=True)
@@ -474,6 +485,13 @@ def run_layers(args):
         book_yielded=False
         print(f"[pipeline] BOOK_START class={selection['class']} book={slug} eligible_inventory_assets={len(inventory.get('assets',[]))} batch_size={args.batch_size} checkpoint_tag={checkpoint}",flush=True)
         while True:
+            if control_repo is not None:
+                from scripts.textbook_operations_control import poll_control
+                decision=poll_control(repo,"layers_1_5")
+                if not decision["continue"]:
+                    operator_yield_reason=f"{decision['status']}: {decision.get('reason') or 'operator request'}"
+                    book_yielded=True
+                    break
             if total_batches >= args.max_batches_per_run:
                 budget_exhausted=True
                 book_yielded=True
@@ -486,6 +504,8 @@ def run_layers(args):
             batch_number+=1
             print(f"[pipeline] BATCH_START class={selection['class']} book={slug} batch={batch_number} batch_limit={args.batch_size} run_id={args.run_id}",flush=True)
             cmd=[sys.executable,"scripts/analyze_visual_inventory_with_ollama.py","--inventory",str(inv),"--model",args.model,"--max-assets",str(args.batch_size),"--include-page-previews","--run-id",args.run_id,"--timeout",str(args.request_timeout),"--output",str(raw)]
+            if control_repo is not None:
+                cmd.extend(["--control-repo",str(repo)])
             if raw.is_file():cmd.append("--resume")
             else:
                 pull=vis/".checkpoint-recovery";pull.mkdir(exist_ok=True)
@@ -520,6 +540,12 @@ def run_layers(args):
                     f"{slug}: Layer 4–5 repeated prior successful asset IDs without increasing analyzed/failed counts: {processed_ids}. "
                     "Stopping instead of burning the runner on an infinite repeat; the last durable checkpoint is preserved."
                 )
+            if summary.get("operator_yield_requested"):
+                operator_yield_reason=(
+                    f"{summary.get('operator_control_status') or 'PAUSE_REQUESTED'}: "
+                    f"{summary.get('operator_control_reason') or 'operator request'}"
+                )
+                book_yielded=True
             # Git is committed first: even if GHCR times out after analysis, this batch
             # survives runner teardown and the next resume can continue from the repo.
             git_checkpoint(repo,[rel(p,repo) for p in (invrepo,vis/"source.manifest.json",raw,eff,ledger,index)],f"checkpoint(content): Layer 4-5 {slug}")
@@ -538,6 +564,11 @@ def run_layers(args):
             yielded_books.append(slug)
             print(json.dumps({"pipeline_run_status":"BOOK_YIELDED_FOR_RESUME","class":selection["class"],"book":slug,"completed_batches":total_batches,"max_batches_per_run":args.max_batches_per_run,"per_book_batch_limit":per_book_batch_limit,"ledger_status":result["ledger_status"],"unresolved_count":result["summary"]["unresolved_count"],"publication_allowed":False}),flush=True)
         if result["ledger_status"]!="COMPLETE":bad.append({"book":slug,"ledger_status":result["ledger_status"],"unresolved_count":result["summary"]["unresolved_count"]})
+        if operator_yield_reason:
+            break
+    if operator_yield_reason:
+        print(json.dumps({"pipeline_run_status":"OPERATOR_YIELDED","class":selection["class"],"reason":operator_yield_reason,"completed_batches":total_batches,"yielded_books":yielded_books,"publication_allowed":False},indent=2),flush=True)
+        return 10
     if yielded_books or budget_exhausted:
         print(json.dumps({"pipeline_run_status":"YIELDED_FOR_RESUME","class":selection["class"],"completed_batches":total_batches,"max_batches_per_run":args.max_batches_per_run,"per_book_batch_limit":per_book_batch_limit,"yielded_books":yielded_books,"budget_exhausted":budget_exhausted,"publication_allowed":False},indent=2),flush=True)
         return 10
@@ -568,7 +599,7 @@ def rebuild_corrections(args):
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="mode",required=True)
-    q=sub.add_parser("run");q.add_argument("--selection",type=Path,required=True);q.add_argument("--source-root",type=Path,required=True);q.add_argument("--repo-root",type=Path,default=Path.cwd());q.add_argument("--package",required=True);q.add_argument("--run-id",required=True);q.add_argument("--model",required=True);q.add_argument("--batch-size",type=int,default=5,help="Assets per durable Layer 4–5 checkpoint; smaller batches make progress visible and reduce uncheckpointed work.");q.add_argument("--max-batches-per-run",type=int,default=8,help="Maximum durable analysis invocations per workflow run. Yield after a bounded run so GitHub's hard timeout cannot discard a long-running pass.");q.add_argument("--request-timeout",type=int,default=300,help="Maximum seconds for each Ollama HTTP request; prevents a stuck model call from hanging a GitHub runner indefinitely.")
+    q=sub.add_parser("run");q.add_argument("--selection",type=Path,required=True);q.add_argument("--source-root",type=Path,required=True);q.add_argument("--repo-root",type=Path,default=Path.cwd());q.add_argument("--package",required=True);q.add_argument("--run-id",required=True);q.add_argument("--model",required=True);q.add_argument("--batch-size",type=int,default=5,help="Assets per durable Layer 4–5 checkpoint; smaller batches make progress visible and reduce uncheckpointed work.");q.add_argument("--max-batches-per-run",type=int,default=8,help="Maximum durable analysis invocations per workflow run. Yield after a bounded run so GitHub's hard timeout cannot discard a long-running pass.");q.add_argument("--request-timeout",type=int,default=300,help="Maximum seconds for each Ollama HTTP request; prevents a stuck model call from hanging a GitHub runner indefinitely.");q.add_argument("--control-repo",type=Path,help="Enable global operations-control checks at each book and batch boundary.")
     q=sub.add_parser("ledger")
     for k in ("inventory","raw-analysis","manifest","text-jsonl","effective-output","ledger-output"):q.add_argument("--"+k,type=Path,required=True)
     q.add_argument("--corrections",type=Path);q.add_argument("--repo-root",type=Path,default=Path.cwd())
