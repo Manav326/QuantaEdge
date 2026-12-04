@@ -157,7 +157,11 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
         return save_state(repo, value, f"ops(textbooks): {action} generation {value['generation']}")
 
     if action in {"pause", "stop_all"}:
-        if status not in {"RUNNING", "PAUSE_REQUESTED", "STOP_REQUESTED"}:
+        if status == "STOP_REQUESTED" and action == "pause":
+            raise ControlError("Pause cannot downgrade a stop request; reconcile the stop before restarting.")
+        if status == "STOP_REQUESTED" and action == "stop_all":
+            return current
+        if status not in {"RUNNING", "PAUSE_REQUESTED"}:
             target = "PAUSED" if action == "pause" else "STOPPED"
             value = dict(current)
             value.update({
