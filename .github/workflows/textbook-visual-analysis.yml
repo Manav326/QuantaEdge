@@ -164,6 +164,7 @@ jobs:
           ollama pull "$VISION_MODEL"
 
       - name: Build inventory and persist resumable vision batches
+        id: run_batches
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -250,6 +251,7 @@ jobs:
 
             if [[ "$operator_yield" == "true" ]]; then
               echo "::notice::Global pause/stop requested; current book batch is durable and the worker yielded."
+              echo "operator_yield=true" >> "$GITHUB_OUTPUT"
               break
             fi
             if (( batch_processed == 0 )); then break; fi
@@ -257,6 +259,7 @@ jobs:
 
 
       - name: Package full-resolution assets and previews
+        if: steps.run_batches.outputs.operator_yield != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -269,6 +272,7 @@ jobs:
           sha256sum "$RUNNER_TEMP/$BOOK_SLUG-visual-bundle.tar.gz" | tee "$RUNNER_TEMP/$BOOK_SLUG-bundle.sha256"
 
       - name: Publish versioned and stable visual bundles to GHCR
+        if: steps.run_batches.outputs.operator_yield != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
@@ -292,6 +296,7 @@ jobs:
           echo "VISUAL_SHA256=$(cut -d' ' -f1 "$RUNNER_TEMP/$BOOK_SLUG-bundle.sha256")" >> "$GITHUB_ENV"
 
       - name: Update repository checkpoint and GHCR index
+        if: steps.run_batches.outputs.operator_yield != 'true'
         shell: bash
         run: |
           set -euo pipefail
