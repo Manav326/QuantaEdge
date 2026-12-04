@@ -291,7 +291,11 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
             "last_checkpoint_at": now,
             "publication_allowed": False,
         })
-        return save_state(repo, value, f"ops(textbooks): mark pipeline {action}")
+        legacy_paths = update_legacy_resume_control(
+            repo, active=False, reason=str(value.get("reason") or "")
+        ) if value.get("stage") in {"all", "layers_1_5"} else []
+        message = f"ops(textbooks): mark pipeline {action}"
+        return save_state(repo, value, message, legacy_paths) if legacy_paths else save_state(repo, value, message)
 
     if action == "reconcile":
         if status not in REQUEST_STATES:
