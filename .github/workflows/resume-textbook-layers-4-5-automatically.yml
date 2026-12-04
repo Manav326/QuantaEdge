@@ -41,8 +41,26 @@ jobs:
           QUANTAEDGE_TEXTBOOK_STATE_BRANCH: automation/textbook-pipeline-state
         run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
 
+      - name: Check global operator control before resuming any worker
+        id: global-control
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/textbook_operations_control.py status --repo-root "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/operations-control.json"
+          python - "$RUNNER_TEMP/operations-control.json" "$GITHUB_OUTPUT" <<'PY'
+          import json,sys
+          from pathlib import Path
+          state=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          allowed=state.get("status")=="RUNNING" and state.get("stage") in {"all","layers_1_5"}
+          with Path(sys.argv[2]).open("a",encoding="utf-8") as output:
+              output.write(f"allowed={'true' if allowed else 'false'}\n")
+          print(json.dumps({"status":state.get("status"),"stage":state.get("stage"),"allowed":allowed}))
+          if not allowed:
+              print("::notice::Global textbook operations are paused/stopped or scoped to another stage. No continuation was dispatched.")
+
       - name: Validate state and find exact pending bilingual pairs
         id: plan
+        if: steps.global-control.outputs.allowed == 'true'
         env:
           CLASS_SCOPE: ${{ inputs.class_no || 'all' }}
         shell: bash
@@ -110,6 +128,7 @@ jobs:
 
       - name: Avoid duplicate worker runs without cancelling any active work
         id: active
+        if: steps.plan.outputs.active == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPOSITORY: ${{ github.repository }}
