@@ -43,6 +43,25 @@ class TextbookOperationsControlTests(unittest.TestCase):
         self.assertFalse(state["automatic_launch_enabled"])
         self.assertFalse(state["publication_allowed"])
 
+    def test_full_pipeline_requires_explicit_experimental_model_acknowledgement(self):
+        with self.assertRaisesRegex(control.ControlError, "allow_experimental_model"):
+            control.change_state(self.repo, "start", stage="all")
+        with patch.object(control, "save_state", side_effect=lambda _repo, value, _message, _extra=None: value):
+            state = control.change_state(self.repo, "start", stage="all", allow_experimental_model=True)
+        self.assertTrue(state["allow_experimental_model"])
+        self.assertEqual("qwen3.5:4b", state["generation_model"])
+        self.assertEqual(3, state["max_automatic_resume_rounds"])
+
+    def test_class_scoped_layer45_start_is_rejected_because_coordinator_is_class_wide(self):
+        with self.assertRaisesRegex(control.ControlError, "class-wide"):
+            control.change_state(self.repo, "start", stage="layers_1_5", classes=[6])
+
+    def test_layers_6_to_8_can_be_started_for_one_class_with_explicit_model_consent(self):
+        with patch.object(control, "save_state", side_effect=lambda _repo, value, _message, _extra=None: value):
+            state = control.change_state(self.repo, "start", stage="layers_6_8", classes=[7], allow_experimental_model=True)
+        self.assertEqual([7], state["classes"])
+        self.assertTrue(state["allow_experimental_model"])
+
     def test_resume_is_allowed_only_from_paused_or_stopped(self):
         self.write_state(status="RUNNING")
         with self.assertRaisesRegex(control.ControlError, "current system state is RUNNING"):
