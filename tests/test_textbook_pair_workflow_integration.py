@@ -40,6 +40,8 @@ class TextbookPairWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", workflow)
         self.assertNotIn("schedule:", workflow)
         self.assertIn("contents: read", workflow)
+        self.assertIn("cancel-in-progress: true", workflow)
+        self.assertNotIn("QuantaEdge Textbook Content Pipeline", workflow)
         self.assertIn("report_textbook_pair_progress.py", workflow)
         self.assertNotIn("ollama pull", workflow.lower())
         self.assertNotIn("ollama run", workflow.lower())
