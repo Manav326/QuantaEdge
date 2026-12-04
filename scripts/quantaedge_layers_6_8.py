@@ -1180,19 +1180,13 @@ def checkpoint_git(repo:Path,paths:list[Path],message:str)->None:
             raise ValueError(f"Checkpoint outside repository: {raw_path}") from exc
     if not items:
         return
-    outside_state=[
-        item for item in items
-        if not any(item == root or item.startswith(root + "/") for root in (
-            "data/textbook-extractions",
-            "data/textbook-visual-candidates-v3",
-            "data/textbook-visuals",
-            "data/textbook-content-pipeline",
-            "data/structured-lessons",
-            "data/ai-training",
-        ))
-    ]
-    if outside_state:
-        raise ValueError(f"Generated Layers 6–8 checkpoints use unapproved state paths: {outside_state}")
+    data_root=(repo/"data").resolve()
+    for item in items:
+        try:
+            (repo/item).resolve().relative_to(data_root)
+        except ValueError as exc:
+            raise ValueError(f"Generated Layers 6–8 checkpoints may only be committed under data/: {item}") from exc
+
 
     command=[
         sys.executable,
