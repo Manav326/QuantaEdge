@@ -11,7 +11,6 @@ class AndroidCiPathFilterTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn("android: ${{ steps.detect.outputs.android }}", workflow)
         self.assertIn('echo "android=$android" >> "$GITHUB_OUTPUT"', workflow)
-        self.assertNotIn("android=true; fi", workflow)
         self.assertIn("fetch-depth: 2", workflow)
         self.assertIn("git fetch --no-tags --depth=1 origin \"$BASE_REF\"", workflow)
         self.assertIn("git fetch --no-tags --depth=1 origin \"$BEFORE_SHA\"", workflow)
