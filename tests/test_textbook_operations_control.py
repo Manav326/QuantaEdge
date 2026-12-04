@@ -34,11 +34,11 @@ class TextbookOperationsControlTests(unittest.TestCase):
     def test_start_creates_new_generation_and_keeps_publication_disabled(self):
         with patch.object(control, "save_state", side_effect=lambda _repo, value, _message: value):
             state = control.change_state(
-                self.repo, "start", stage="layers_1_5", classes=[6, 7], max_parallel=2
+                self.repo, "start", stage="layers_1_5", classes=[6, 7, 8], max_parallel=2
             )
         self.assertEqual("RUNNING", state["status"])
         self.assertEqual("layers_1_5", state["stage"])
-        self.assertEqual([6, 7], state["classes"])
+        self.assertEqual([6, 7, 8], state["classes"])
         self.assertEqual(1, state["generation"])
         self.assertFalse(state["automatic_launch_enabled"])
         self.assertFalse(state["publication_allowed"])
@@ -68,7 +68,7 @@ class TextbookOperationsControlTests(unittest.TestCase):
             control.change_state(self.repo, "resume")
         self.write_state(status="PAUSED")
         with patch.object(control, "save_state", side_effect=lambda _repo, value, _message: value):
-            resumed = control.change_state(self.repo, "resume", stage="layers_6_8")
+            resumed = control.change_state(self.repo, "resume", stage="layers_6_8", allow_experimental_model=True)
         self.assertEqual("RUNNING", resumed["status"])
         self.assertEqual("layers_6_8", resumed["stage"])
 
@@ -174,10 +174,10 @@ class TextbookOperationsControlTests(unittest.TestCase):
 
     def test_classes_are_validated_and_deduplicated(self):
         with patch.object(control, "save_state", side_effect=lambda _repo, value, _message: value):
-            state = control.change_state(self.repo, "start", classes=[8, 6, 8])
+            state = control.change_state(self.repo, "start", stage="layers_6_8", classes=[8, 6, 8], allow_experimental_model=True)
         self.assertEqual([6, 8], state["classes"])
         with self.assertRaises(control.ControlError):
-            control.change_state(self.repo, "start", classes=[5])
+            control.change_state(self.repo, "start", stage="layers_6_8", classes=[5], allow_experimental_model=True)
 
 
 if __name__ == "__main__":
