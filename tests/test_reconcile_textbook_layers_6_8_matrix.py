@@ -36,7 +36,7 @@ class ReconcileTextbookLayers68MatrixTests(unittest.TestCase):
         self.ledger_path.write_text('{"ledger":"source-bound"}', encoding="utf-8")
         self.model = "qwen3.5:4b"
         model_slug = "qwen3.5-4b"
-        self.outdir = self.ledger_path.parent / "layers-6-8" / f"{model_slug}-shaaaaaaaa-v5"
+        self.outdir = self.ledger_path.parent / "layers-6-8" / f"{model_slug}-sha{self.source['source_pdf_sha256'][:8]}-v5"
         self.outdir.mkdir(parents=True)
         self.checkpoint_path = self.outdir / "generation-checkpoints.v1.json"
         self.manifest_path = self.outdir / "layers-6-8-run-manifest.v1.json"
