@@ -223,6 +223,15 @@ jobs:
           python-version: "3.12"
       - name: Restore isolated textbook state
         run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
+      - name: Require explicit global operator start for this stage
+        shell: bash
+        run: |
+          set -euo pipefail
+          control_stage=layers_6_8
+          if [[ "${{ inputs.mode }}" == "benchmark" || "${{ inputs.mode }}" == "refresh_benchmark" ]]; then
+            control_stage=benchmark
+          fi
+          python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage "$control_stage"
       - name: Repeat checks on the execution checkout
         run: |
           [[ "$CHECKPOINT_EVERY" =~ ^[0-9]+$ ]] && (( CHECKPOINT_EVERY >= 1 && CHECKPOINT_EVERY <= 5 )) || { echo "checkpoint_every must be 1..5"; exit 2; }
@@ -318,7 +327,8 @@ jobs:
             --model "$MODEL" --max-model-calls "$MAX_MODEL_CALLS" \
             --checkpoint-every "$CHECKPOINT_EVERY" --request-timeout 180 \
             --benchmark-report data/textbook-content-pipeline/model-benchmarks/class-6-ncert-curiosity.v1.json \
-            --allow-experimental-model --rebuild-outputs-only --commit-checkpoints
+            --allow-experimental-model --rebuild-outputs-only --commit-checkpoints \
+            --control-repo "$GITHUB_WORKSPACE"
 
       - name: Start loopback-only Ollama service
         if: inputs.mode == 'benchmark' || ((inputs.mode == 'run' || inputs.mode == 'resume') && steps.generation_preflight.outputs.retryable_segments != '0')
@@ -399,7 +409,8 @@ jobs:
             --model "$MODEL" --max-model-calls "$MAX_MODEL_CALLS" \
             --checkpoint-every "$CHECKPOINT_EVERY" --request-timeout 180 \
             --benchmark-report data/textbook-content-pipeline/model-benchmarks/class-6-ncert-curiosity.v1.json \
-            --allow-experimental-model --commit-checkpoints
+            --allow-experimental-model --commit-checkpoints \
+            --control-repo "$GITHUB_WORKSPACE"
       - name: Run summary
         if: always()
         shell: bash
@@ -408,7 +419,7 @@ jobs:
             echo "## QuantaEdge Layers 6-8"
             echo "- Provider: native local Ollama /api/chat; no OpenAI API key or hosted endpoint."
             echo "- One whole-book source per run and a strict model-call budget."
-            echo "- Git savepoints are pushed to main; resume reuses matching source, edition, model, prompt, contract and visual-evidence fingerprints."
+            echo "- Git savepoints are written to automation/textbook-pipeline-state; application main remains code and workflow definitions."
             if [[ "${{ inputs.mode }}" == "resume" ]]; then echo "- Explicit RESUME mode selected: completed matching segments are reused; only pending/error segments within the new model-call budget are attempted."; fi
             if [[ ("${{ inputs.mode }}" == "resume" || "${{ inputs.mode }}" == "run") && "${{ steps.generation_preflight.outputs.preflight_state }}" == "MATCHED_CHECKPOINT" && "${{ steps.generation_preflight.outputs.retryable_segments }}" == "0" ]]; then echo "- All segments are already terminal; skipped Ollama startup/model download/inference."; fi
             echo "- Lessons, retrieval records and SFT examples remain review-only; production selection remains pending human review."
