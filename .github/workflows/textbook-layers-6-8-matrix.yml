@@ -1,0 +1,159 @@
+name: Run or resume Class 6–8 bilingual Layers 6–8 matrix
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run a fresh bounded generation or resume matching source-bound checkpoints"
+        type: choice
+        options: ["run", "resume"]
+        default: "run"
+        required: true
+      class_no:
+        description: "One class or all three classes (all 16 English/Hindi whole-book editions)"
+        type: choice
+        options: ["all", "6", "7", "8"]
+        default: "all"
+        required: true
+      generation_model:
+        description: "Experimental local Ollama model; drafts remain review-only"
+        type: string
+        default: "qwen3.5:4b"
+        required: true
+      max_model_calls:
+        description: "Maximum model calls per source edition"
+        type: number
+        default: 6
+        required: true
+      checkpoint_every:
+        description: "Durable savepoint interval in model calls"
+        type: choice
+        options: ["1", "2", "3", "5"]
+        default: "2"
+        required: true
+      max_parallel:
+        description: "Maximum number of source editions running at once"
+        type: choice
+        options: ["1", "2", "4", "8"]
+        default: "2"
+        required: true
+      allow_experimental_model:
+        description: "Explicitly authorize experimental model inference; output is still not approved or publishable"
+        type: boolean
+        default: false
+        required: true
+
+  workflow_call:
+    inputs:
+      mode:
+        required: true
+        type: string
+      class_no:
+        required: true
+        type: string
+        default: "all"
+      generation_model:
+        required: true
+        type: string
+        default: "qwen3.5:4b"
+      max_model_calls:
+        required: true
+        type: number
+        default: 6
+      checkpoint_every:
+        required: true
+        type: string
+        default: "2"
+      max_parallel:
+        required: true
+        type: string
+        default: "2"
+      allow_experimental_model:
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  packages: write
+  actions: read
+
+concurrency:
+  group: qe-textbook-layers-6-8-matrix-${{ inputs.class_no || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate explicit generation approval and resource budget
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require explicit experimental-draft authorization
+        env:
+          MODE: ${{ inputs.mode }}
+          ALLOW_EXPERIMENTAL: ${{ inputs.allow_experimental_model }}
+          MAX_MODEL_CALLS: ${{ inputs.max_model_calls }}
+          MAX_PARALLEL: ${{ inputs.max_parallel || '2' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MODE" == "run" || "$MODE" == "resume" ]] || { echo "::error::Only run or resume mode is supported."; exit 2; }
+          [[ "$ALLOW_EXPERIMENTAL" == "true" ]] || { echo "::error::Set allow_experimental_model=true to authorize inference. Output remains review-only."; exit 2; }
+          [[ "$MAX_MODEL_CALLS" =~ ^[0-9]+$ ]] && (( MAX_MODEL_CALLS >= 1 && MAX_MODEL_CALLS <= 20 )) || { echo "::error::max_model_calls must be 1..20."; exit 2; }
+          [[ "$MAX_PARALLEL" =~ ^(1|2|4|8)$ ]] || { echo "::error::max_parallel must be 1, 2, 4 or 8."; exit 2; }
+
+  plan:
+    name: Plan exact whole-book English/Hindi editions
+    needs: validate
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Plan the canonical bilingual source set
+        id: matrix
+        env:
+          CLASS_SCOPE: ${{ inputs.class_no || 'all' }}
+        run: python scripts/plan_textbook_layers_6_8_matrix.py --class-no "$CLASS_SCOPE" --github-output "$GITHUB_OUTPUT"
+
+  benchmark:
+    name: Re-validate the fixed Class 6 English Science model benchmark
+    if: inputs.mode == 'run'
+    needs: [validate, plan]
+    uses: ./.github/workflows/quantaedge-layers-6-8.yml
+    with:
+      mode: benchmark
+      class_no: "6"
+      source_book_id: "ncert-c6-english-fecu1"
+      benchmark_models: "qwen3.5:2b,qwen3.5:4b"
+      generation_model: ${{ inputs.generation_model }}
+      max_model_calls: 6
+      checkpoint_every: "2"
+      allow_experimental_model: false
+
+  generate:
+    name: Generate Class ${{ matrix.class_no }} ${{ matrix.book_id }}
+    needs: [validate, plan, benchmark]
+    if: >-
+      always() &&
+      needs.validate.result == 'success' &&
+      needs.plan.result == 'success' &&
+      (needs.benchmark.result == 'success' || needs.benchmark.result == 'skipped')
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    uses: ./.github/workflows/quantaedge-layers-6-8.yml
+    with:
+      mode: ${{ inputs.mode }}
+      class_no: ${{ matrix.class_no }}
+      source_book_id: ${{ matrix.book_id }}
+      benchmark_models: "qwen3.5:2b,qwen3.5:4b"
+      generation_model: ${{ inputs.generation_model }}
+      max_model_calls: ${{ inputs.max_model_calls }}
+      checkpoint_every: ${{ inputs.checkpoint_every || '2' }}
+      allow_experimental_model: ${{ inputs.allow_experimental_model }}
