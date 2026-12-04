@@ -188,9 +188,14 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
             raise ControlError("Model tags must be non-empty.")
         if stage in {"all", "layers_6_8"} and not allow_experimental_model:
             raise ControlError("Explicit allow_experimental_model acknowledgement is required for generation stages.")
-        selected = classes or [6, 7, 8]
+        selected = sorted(set(classes or [6, 7, 8]))
         if not selected or any(item not in {6, 7, 8} for item in selected):
             raise ControlError("Class scope must contain one or more of Classes 6, 7 or 8.")
+        if stage in {"all", "layers_1_5"} and selected != [6, 7, 8]:
+            raise ControlError(
+                "The coordinated extraction and Layers 1-5 resume controller is class-wide. "
+                "Select all Classes 6-8, or run a single stage without the global coordinator."
+            )
         value = dict(current)
         value.update({
             "status": "RUNNING",
