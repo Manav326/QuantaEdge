@@ -12,7 +12,7 @@ class AndroidCiPathFilterTests(unittest.TestCase):
         self.assertIn("android: ${{ steps.detect.outputs.android }}", workflow)
         self.assertIn('echo "android=$android" >> "$GITHUB_OUTPUT"', workflow)
         self.assertIn("fetch-depth: 2", workflow)
-        self.assertIn("git fetch --no-tags --depth=1 origin \"$BASE_REF\"", workflow)
+        self.assertIn('git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"', workflow)
         self.assertIn("git fetch --no-tags --depth=1 origin \"$BEFORE_SHA\"", workflow)
         self.assertIn("needs: changes\n    if: needs.changes.outputs.android == 'true'", workflow)
         self.assertIn("needs: build-android-apk\n    if: needs.build-android-apk.result == 'success'", workflow)
