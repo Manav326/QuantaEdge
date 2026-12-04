@@ -1242,6 +1242,10 @@ def run(args:argparse.Namespace,opener:Any=None)->dict[str,Any]:
     run_started_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
     run_started_clock=time.monotonic()
     repo=args.repo_root.resolve(); source=load_source(repo,args.class_no,args.source_book_id)
+    control_repo=getattr(args,"control_repo",None)
+    if control_repo is not None:
+        from scripts.textbook_operations_control import guard
+        guard(repo,"layers_6_8")
     ledger_path,ledger,layer5_by_page=load_layer5_evidence(repo,source)
     layer5_sha=sha_file(ledger_path)
     source["layer5_ledger_path"]=ledger_path.relative_to(repo).as_posix()
@@ -1349,7 +1353,14 @@ def run(args:argparse.Namespace,opener:Any=None)->dict[str,Any]:
             "overall_status":current.get("overall_status"),"segments_completed":current.get("segments_completed"),
             "segments_total":current.get("segment_count"),"checkpoint_path":cpfile.relative_to(repo).as_posix()}
     calls=0
+    operator_yield_reason=None
     for seg in segments:
+        if control_repo is not None:
+            from scripts.textbook_operations_control import poll_control
+            decision=poll_control(repo,"layers_6_8")
+            if not decision["continue"]:
+                operator_yield_reason=str(decision.get("status")) + ": " + str(decision.get("reason") or "operator request")
+                break
         prior=checkpoints.get(seg["segment_id"])
         if isinstance(prior,dict) and prior.get("status") in {"COMPLETE","UNRESOLVED_SOURCE_TEXT"}:
             if prior.get("status")=="COMPLETE" and prior.get("segment_sha256")!=seg["segment_sha256"]:
@@ -1394,15 +1405,27 @@ def run(args:argparse.Namespace,opener:Any=None)->dict[str,Any]:
               "completed_at":segment_completed_at,"duration_seconds":round(time.monotonic()-segment_started_clock,3),
               "error":str(exc)[:1200]}
         doc["segments"]=checkpoints; write_json(cpfile,doc)
-        if calls%args.checkpoint_every==0 or calls==args.max_model_calls:
+        if control_repo is not None:
+            try:
+                from scripts.textbook_operations_control import poll_control
+                decision=poll_control(repo,"layers_6_8")
+                if not decision["continue"]:
+                    operator_yield_reason=str(decision.get("status")) + ": " + str(decision.get("reason") or "operator request")
+            except Exception as exc:
+                operator_yield_reason="CONTROL_UNAVAILABLE: fail-closed yield: " + str(exc)
+        if calls%args.checkpoint_every==0 or calls==args.max_model_calls or operator_yield_reason:
             current=write_outputs(source,segments,checkpoints,outdir,rag,args.model,sha(json.dumps(report,sort_keys=True)),layer5_by_page)
             stamp_layer_timings(current)
             if args.commit_checkpoints: checkpoint_git(repo,[outdir,rag],f"checkpoint(content): L6-8 {source['book_id']} ({calls} calls)")
             print(json.dumps({"book_id":source["book_id"],"model":args.model,"calls_this_run":calls,
               "segments_completed":current["segments_completed"],"segments_total":current["segments_total"],"status":current["overall_status"]}))
+        if operator_yield_reason:
+            break
     doc["segments"]=checkpoints; write_json(cpfile,doc)
     result=write_outputs(source,segments,checkpoints,outdir,rag,args.model,sha(json.dumps(report,sort_keys=True)),layer5_by_page)
     result["model_calls_this_run"]=calls; result["model_calls_budgeted_per_invocation"]=args.max_model_calls
+    result["operator_yield_requested"]=operator_yield_reason is not None
+    result["operator_control_reason"]=operator_yield_reason
     stamp_layer_timings(result, final=True)
     if args.commit_checkpoints: checkpoint_git(repo,[outdir,rag],f"status(content): L6-8 {source['book_id']} ({result['overall_status']})")
     return result
@@ -1611,7 +1634,7 @@ def main(argv:list[str]|None=None)->int:
     r.add_argument("--source-book-id",required=True); r.add_argument("--endpoint",default="http://127.0.0.1:11434"); r.add_argument("--model",default="qwen2.5:1.5b")
     r.add_argument("--max-model-calls",type=int,default=6); r.add_argument("--max-pages-per-segment",type=int,default=2); r.add_argument("--max-context-chars",type=int,default=5000)
     r.add_argument("--request-timeout",type=int,default=300); r.add_argument("--checkpoint-every",type=int,default=2); r.add_argument("--benchmark-report",type=Path); r.add_argument("--preflight-only",action="store_true",help="Validate source/evidence/fingerprint/checkpoint without starting model inference."); r.add_argument("--require-existing-checkpoint",action="store_true",help="With preflight-only, fail if no matching checkpoint exists; never start a new run by accident.")
-    r.add_argument("--allow-experimental-model",action="store_true"); r.add_argument("--commit-checkpoints",action="store_true"); r.add_argument("--rebuild-outputs-only",action="store_true",help="Rebuild aggregated review outputs from a complete checkpoint without starting or calling a model.")
+    r.add_argument("--allow-experimental-model",action="store_true"); r.add_argument("--commit-checkpoints",action="store_true"); r.add_argument("--rebuild-outputs-only",action="store_true",help="Rebuild aggregated review outputs from a complete checkpoint without starting or calling a model."); r.add_argument("--control-repo",type=Path,help="Enable global operations-control polling after each generated segment.")
     b=sub.add_parser("benchmark"); b.add_argument("--repo-root",type=Path,default=Path.cwd()); b.add_argument("--source-book-id",default="ncert-c6-english-fecu1")
     b.add_argument("--endpoint",default="http://127.0.0.1:11434"); b.add_argument("--models",default="qwen2.5:1.5b,qwen2.5:3b")
     b.add_argument("--sample-segments",type=int,default=2); b.add_argument("--request-timeout",type=int,default=300)
