@@ -10,6 +10,9 @@ class AndroidCiPathFilterTests(unittest.TestCase):
     def test_android_build_and_emulator_are_gated_by_android_changes(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn("android: ${{ steps.detect.outputs.android }}", workflow)
+        self.assertIn("fetch-depth: 2", workflow)
+        self.assertIn("git fetch --no-tags --depth=1 origin \"$BASE_REF\"", workflow)
+        self.assertIn("git fetch --no-tags --depth=1 origin \"$BEFORE_SHA\"", workflow)
         self.assertIn("needs: changes\n    if: needs.changes.outputs.android == 'true'", workflow)
         self.assertIn("needs: build-android-apk\n    if: needs.build-android-apk.result == 'success'", workflow)
         self.assertIn("android=true; fi", workflow)
