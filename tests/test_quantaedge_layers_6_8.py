@@ -106,48 +106,30 @@ def install_layer5_fixture(root:Path, pagesdir:Path, book:str, pdfhash:str, body
 
 
 class LayersTests(unittest.TestCase):
-    def test_checkpoint_git_retries_concurrent_push_race_after_fetch_and_rebase(self):
+    def test_checkpoint_git_delegates_to_isolated_state_helper(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
-            checkpoint=root/"data"/"book"/"generation-checkpoints.v1.json"
+            checkpoint=root/"data"/"textbook-content-pipeline"/"class-6"/"books"/"book"/"layers-6-8"/"model"/"generation-checkpoints.v1.json"
             write_json(checkpoint,{"status":"IN_PROGRESS"})
-            push_results=[
-                subprocess.CompletedProcess(["git","push","origin","HEAD:main"],1,"","! [rejected] HEAD -> main (fetch first)\\nerror: failed to push some refs"),
-                subprocess.CompletedProcess(["git","push","origin","HEAD:main"],0,"ok",""),
-            ]
-            commands=[]
-            def fake_run(command,**kwargs):
-                commands.append(command)
-                if command[:3]==["git","diff","--cached"]:
-                    return subprocess.CompletedProcess(command,1,"","")
-                if command[:2]==["git","push"]:
-                    return push_results.pop(0)
-                return subprocess.CompletedProcess(command,0,"","")
-            with patch("scripts.quantaedge_layers_6_8.subprocess.run",side_effect=fake_run), patch("scripts.quantaedge_layers_6_8.time.sleep") as sleep:
+            with patch("scripts.quantaedge_layers_6_8.subprocess.run") as run:
                 checkpoint_git(root,[checkpoint],"checkpoint(content): test L6-8")
-            self.assertEqual(2,sum(command[:2]==["git","push"] for command in commands))
-            self.assertEqual(2,sum(command[:3]==["git","fetch","origin"] for command in commands))
-            self.assertEqual(2,sum(command[:2]==["git","rebase"] for command in commands))
-            sleep.assert_called_once_with(1)
+            command=run.call_args.args[0]
+            self.assertTrue(command[1].endswith("persist_textbook_pipeline_state.py"))
+            self.assertEqual("commit",command[2])
+            self.assertIn("--paths",command)
+            self.assertEqual("data/textbook-content-pipeline/class-6/books/book/layers-6-8/model/generation-checkpoints.v1.json",command[-1])
+            self.assertTrue(run.call_args.kwargs["check"])
 
-    def test_checkpoint_git_does_not_retry_permission_denied(self):
+    def test_checkpoint_git_never_pushes_directly_to_application_main(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)
-            checkpoint=root/"data"/"book"/"generation-checkpoints.v1.json"
+            checkpoint=root/"data"/"textbook-visuals"/"book"/"analysis.json"
             write_json(checkpoint,{"status":"IN_PROGRESS"})
-            commands=[]
-            def fake_run(command,**kwargs):
-                commands.append(command)
-                if command[:3]==["git","diff","--cached"]:
-                    return subprocess.CompletedProcess(command,1,"","")
-                if command[:2]==["git","push"]:
-                    return subprocess.CompletedProcess(command,1,"","remote: Permission denied")
-                return subprocess.CompletedProcess(command,0,"","")
-            with patch("scripts.quantaedge_layers_6_8.subprocess.run",side_effect=fake_run), patch("scripts.quantaedge_layers_6_8.time.sleep") as sleep:
-                with self.assertRaises(subprocess.CalledProcessError):
-                    checkpoint_git(root,[checkpoint],"checkpoint(content): test L6-8")
-            self.assertEqual(1,sum(command[:2]==["git","push"] for command in commands))
-            sleep.assert_not_called()
+            with patch("scripts.quantaedge_layers_6_8.subprocess.run") as run:
+                checkpoint_git(root,[checkpoint],"checkpoint(content): test L6-8")
+            command=run.call_args.args[0]
+            self.assertNotIn("push",command)
+            self.assertNotIn("main",command)
 
     def test_checkpoint_git_rejects_paths_outside_data(self):
         with tempfile.TemporaryDirectory() as temp:
