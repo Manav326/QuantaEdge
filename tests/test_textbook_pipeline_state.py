@@ -360,6 +360,22 @@ class TextbookPipelineStateTests(unittest.TestCase):
             (shallow / state_path).read_text(encoding="utf-8"),
         )
 
+    def test_read_only_restore_does_not_import_late_main_checkpoints(self):
+        legacy_path = "data/textbook-extractions/class-7/english/late.manifest.json"
+        write(self.seed / legacy_path, "late main checkpoint\\n")
+        git(self.seed, "add", "-A")
+        git(self.seed, "commit", "-m", "late main-only extraction checkpoint")
+        git(self.seed, "push", "origin", "main")
+        before = git(self.clone, "rev-parse", f"origin/{DEFAULT_STATE_BRANCH}")
+
+        result = restore_state(self.clone, DEFAULT_STATE_BRANCH, read_only=True)
+
+        self.assertEqual("true", result["read_only"])
+        self.assertFalse((self.clone / legacy_path).exists())
+        self.assertEqual(before, git(self.clone, "rev-parse", f"origin/{DEFAULT_STATE_BRANCH}"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            git(self.clone, "show", f"origin/{DEFAULT_STATE_BRANCH}:{legacy_path}")
+
     def test_rejects_application_code_and_parent_traversal(self):
         restore_state(self.clone, DEFAULT_STATE_BRANCH)
         with self.assertRaisesRegex(ValueError, "approved textbook data"):
