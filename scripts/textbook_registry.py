@@ -1327,8 +1327,8 @@ def publish_classwise(
     refresh: bool = False, max_books: int = 0,
     download_workers: int = DEFAULT_DOWNLOAD_WORKERS,
     push_batch_size: int = DEFAULT_PUSH_BATCH_SIZE,
-    control_repo: Path | None = None,
     retry_rounds: int = MAX_RETRY_ROUNDS,
+    control_repo: Path | None = None,
 ) -> dict[str, Any]:
     """Publish to stable class/medium images and report the full coverage of each image."""
     if language not in {"hindi", "english", "both"}:
@@ -2364,7 +2364,7 @@ def main(argv: list[str] | None = None) -> int:
     publish.add_argument("--download-workers", type=int, default=DEFAULT_DOWNLOAD_WORKERS)
     publish.add_argument("--push-batch-size", type=int, default=DEFAULT_PUSH_BATCH_SIZE)
     publish.add_argument("--retry-rounds", type=int, default=MAX_RETRY_ROUNDS)
-     publish.add_argument("--control-repo", type=Path, help="Poll global pause/stop state between complete book batches.")
+    publish.add_argument("--control-repo", type=Path, help="Poll global pause/stop state between complete book batches.")
     publish.add_argument("--class-wise", action="store_true",
                          help="Publish into separate class/medium GHCR images.")
     publish.add_argument("--class-no", type=int, choices=range(6, 13),
@@ -2392,7 +2392,7 @@ def main(argv: list[str] | None = None) -> int:
             final_report = publish_classwise(
                 args.language, args.image_prefix, args.class_no, args.book_code,
                 args.refresh, args.max_books, args.download_workers,
-                args.push_batch_size, args.retry_rounds,
+                args.push_batch_size, args.retry_rounds, control_repo=args.control_repo,
             )
             print(json.dumps(final_report, ensure_ascii=False, indent=2))
             return int(final_report.get("exit_code", 1))
@@ -2412,7 +2412,7 @@ def main(argv: list[str] | None = None) -> int:
                         language, prefix + "-" + language + ":latest", args.book_code,
                         args.refresh, args.max_books, False, catalog=matched,
                         download_workers=args.download_workers, push_batch_size=args.push_batch_size,
-                        retry_rounds=args.retry_rounds,
+                         retry_rounds=args.retry_rounds, control_repo=args.control_repo,
                     ))
             else:
                 # Bootstrap NCERT immediately. Do not wait for the larger SCERT
@@ -2431,7 +2431,7 @@ def main(argv: list[str] | None = None) -> int:
                         language, prefix + "-" + language + ":latest", args.book_code,
                         args.refresh, args.max_books, True, catalog=ncert_catalog,
                         download_workers=args.download_workers, push_batch_size=args.push_batch_size,
-                        retry_rounds=args.retry_rounds,
+                         retry_rounds=args.retry_rounds, control_repo=args.control_repo,
                     ))
 
                 # Once all selected NCERT books have been pushed, discover SCERT.
@@ -2443,7 +2443,7 @@ def main(argv: list[str] | None = None) -> int:
                             language, prefix + "-" + language + ":latest", None,
                             args.refresh, args.max_books, False, catalog=scert_catalog,
                             download_workers=args.download_workers, push_batch_size=args.push_batch_size,
-                            retry_rounds=args.retry_rounds,
+                         retry_rounds=args.retry_rounds, control_repo=args.control_repo,
                         ))
             print(json.dumps({"results": reports}, ensure_ascii=False, indent=2))
             # Source gaps are included in reports; missing books are retried on later runs.
