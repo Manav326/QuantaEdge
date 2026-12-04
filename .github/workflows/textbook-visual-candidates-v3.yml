@@ -110,10 +110,13 @@ jobs:
       - name: Install extraction dependency
         run: python -m pip install --disable-pip-version-check "PyMuPDF>=1.24,<2" "Pillow>=10,<13"
       - name: Compile preparation and validation scripts
-        run: python -m py_compile scripts/extract_visual_asset_inventory.py scripts/prepare_visual_candidates_v3.py scripts/prepare_visual_candidate_batch.py scripts/select_textbook_visual_sources.py scripts/validate_textbook_extraction_artifacts.py scripts/build_visual_lesson_attachment_manifest.py scripts/update_visual_catalog_index.py scripts/plan_textbook_layer45_matrix.py
+        run: python -m py_compile scripts/extract_visual_asset_inventory.py scripts/prepare_visual_candidates_v3.py scripts/prepare_visual_candidate_batch.py scripts/select_textbook_visual_sources.py scripts/validate_textbook_extraction_artifacts.py scripts/build_visual_lesson_attachment_manifest.py scripts/update_visual_catalog_index.py scripts/plan_textbook_layer45_matrix.py scripts/select_textbook_source_pair.py scripts/textbook_pipeline_handoff.py scripts/report_textbook_pair_progress.py
       - name: Test source selection, extraction integrity and candidate preparation
         run: |
           python -m unittest discover -s tests -p "test_plan_textbook_layer45_matrix.py" -v
+          python -m unittest discover -s tests -p "test_select_textbook_source_pair.py" -v
+          python -m unittest discover -s tests -p "test_textbook_pipeline_handoff.py" -v
+          python -m unittest discover -s tests -p "test_report_textbook_pair_progress.py" -v
           python -m unittest discover -s tests -p "test_select_textbook_visual_sources.py" -v
           python -m unittest discover -s tests -p "test_validate_textbook_extraction_artifacts.py" -v
           python -m unittest discover -s tests -p "test_extract_visual_asset_inventory.py" -v
@@ -134,13 +137,13 @@ jobs:
     concurrency:
       # A second guard prevents the same bilingual pair from running twice
       # across older workflow invocations with different workflow-level locks.
-      group: textbook-layer45-pair-${{ matrix.book_slug }}
+      group: textbook-layer45-pair-${{ matrix.book_pair_id || matrix.book_slug }}
       cancel-in-progress: false
     outputs:
       yielded: ${{ steps.layer45_run.outputs.yielded || 'false' }}
     strategy:
       fail-fast: false
-      max-parallel: 16
+      max-parallel: 8
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -195,6 +198,10 @@ jobs:
         env:
           GHCR_OWNER: ${{ github.repository_owner }}
           BOOK_ID: ${{ matrix.book_id || '' }}
+          BOOK_IDS_CSV: ${{ matrix.book_ids_csv || '' }}
+          SOURCE_SLUGS_CSV: ${{ matrix.source_slugs_csv || '' }}
+          BOOK_PAIR_ID: ${{ matrix.book_pair_id || '' }}
+          BOOK_LABEL: ${{ matrix.book_label || '' }}
         run: |
           set -euo pipefail
           owner="$(printf '%s' "$GHCR_OWNER" | tr '[:upper:]' '[:lower:]')"
@@ -293,18 +300,38 @@ jobs:
           expected_total = expected_per_language * 2
           if len(all_sources) != expected_total or len({x["book_slug"] for x in all_sources}) != expected_total:
               raise SystemExit(f"Expected {expected_total} unique Class {grade} source books across English and Hindi; found {len(all_sources)}.")
-          full_selection = {"class": grade, "sources": all_sources, "publication_allowed": False, "review_required": True}
-          (root / "selected-sources-all.json").write_text(json.dumps(full_selection, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          target_book_id = __import__("os").environ.get("BOOK_ID", "").strip()
-          if target_book_id:
-              selected_sources = [source for source in all_sources if source.get("book_id") == target_book_id]
-              if len(selected_sources) != 1:
-                  raise SystemExit(f"Worker must select exactly one book_id={target_book_id}; found {len(selected_sources)}.")
+          import os
+          from scripts.select_textbook_source_pair import build_selection
+          english_payload = json.loads((root / "selected-english.json").read_text(encoding="utf-8"))
+          hindi_payload = json.loads((root / "selected-hindi.json").read_text(encoding="utf-8"))
+          pair_ids = os.environ.get("BOOK_IDS_CSV", "").strip()
+          pair_slugs = os.environ.get("SOURCE_SLUGS_CSV", "").strip()
+          pair_id = os.environ.get("BOOK_PAIR_ID", "").strip()
+          pair_label = os.environ.get("BOOK_LABEL", "").strip()
+          target_book_id = os.environ.get("BOOK_ID", "").strip()
+          if pair_ids or pair_slugs or pair_id or pair_label:
+              full_selection, worker_selection, scope = build_selection(
+                  english_payload, hindi_payload, grade=grade,
+                  book_ids_csv=pair_ids, source_slugs_csv=pair_slugs,
+                  book_pair_id=pair_id, book_label=pair_label,
+              )
+              if {x["book_id"] for x in full_selection["sources"]} != {x["book_id"] for x in all_sources}:
+                  raise SystemExit("Pair selector full-class source set differs from the validated extraction set.")
+              if len(worker_selection["sources"]) != 2:
+                  raise SystemExit("A bilingual pair worker must contain exactly two source editions.")
           else:
-              selected_sources = all_sources
-          worker_selection = dict(full_selection, sources=selected_sources)
+              full_selection = {"class": grade, "sources": all_sources, "publication_allowed": False, "review_required": True}
+              if target_book_id:
+                  selected_sources = [source for source in all_sources if source.get("book_id") == target_book_id]
+                  if len(selected_sources) != 1:
+                      raise SystemExit(f"Worker must select exactly one book_id={target_book_id}; found {len(selected_sources)}.")
+              else:
+                  selected_sources = all_sources
+              worker_selection = dict(full_selection, sources=selected_sources)
+              scope = {"mode": "legacy_book_or_class", "book_pair_id": None}
+          (root / "selected-sources-all.json").write_text(json.dumps(full_selection, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           (root / "selected-sources.json").write_text(json.dumps(worker_selection, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          print(json.dumps({"class": grade, "full_class_source_count": len(all_sources), "selected_worker_source_count": len(selected_sources), "target_book_id": target_book_id or None, "maths_books_per_language": 1 if grade == 6 else 2, "science_books_per_language": 1, "languages": ["english", "hindi"], "publication_allowed": False}, indent=2))
+          print(json.dumps({"class": grade, "full_class_source_count": len(full_selection["sources"]), "selected_worker_source_count": len(worker_selection["sources"]), "selection_scope": scope, "target_book_id": target_book_id or None, "languages": ["english", "hindi"], "publication_allowed": False}, indent=2))
           PY
           echo "VISUAL_SOURCE_ROOT=$source_root" >> "$GITHUB_ENV"
 
