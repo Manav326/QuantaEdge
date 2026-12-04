@@ -153,5 +153,18 @@ class ReconcileTextbookLayers68MatrixTests(unittest.TestCase):
         self.assertFalse(result["publication_allowed"])
 
 
+    def test_reconcile_can_be_limited_to_exact_source_book_id(self):
+        with patch.object(reconcile, "plan_sources", return_value=[self.book]) as planner, patch.object(
+            reconcile, "audit_source", return_value={"terminal": True, "status": "TERMINAL_REVIEW_REQUIRED"}
+        ):
+            result = reconcile.reconcile(
+                self.repo, "all", self.model, source_book_id=self.book["book_id"]
+            )
+        planner.assert_called_once_with("all", self.book["book_id"])
+        self.assertEqual(1, result["source_books_total"])
+        self.assertEqual(self.book["book_id"], result["books"][0]["source_book_id"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
