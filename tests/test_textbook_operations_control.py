@@ -119,6 +119,26 @@ class TextbookOperationsControlTests(unittest.TestCase):
             self.assertEqual(state, control.guard(self.repo, "benchmark"))
             self.assertEqual(state, control.guard(self.repo, "layers_6_8"))
 
+    def test_advance_round_resumes_until_configured_limit_then_pauses(self):
+        self.write_state(status="RUNNING", automatic_resume_rounds_completed=0, max_automatic_resume_rounds=2)
+        with patch.object(control, "save_state", side_effect=lambda _repo, value, _message, _extra=None: value):
+            first = control.change_state(self.repo, "advance_round")
+        self.assertEqual(1, first["automatic_resume_rounds_completed"])
+        self.assertTrue(first["continue"])
+        self.write_state(status="RUNNING", automatic_resume_rounds_completed=1, max_automatic_resume_rounds=2)
+        with patch.object(control, "save_state", side_effect=lambda _repo, value, _message, _extra=None: value):
+            second = control.change_state(self.repo, "advance_round")
+        self.assertEqual("PAUSED", second["status"])
+        self.assertFalse(second["continue"])
+        self.assertEqual(2, second["automatic_resume_rounds_completed"])
+
+    def test_advance_round_refuses_after_pause_or_stop(self):
+        for state in ("PAUSED", "PAUSE_REQUESTED", "STOP_REQUESTED"):
+            self.write_state(status=state)
+            with self.subTest(state=state):
+                with self.assertRaises(control.ControlError):
+                    control.change_state(self.repo, "advance_round")
+
     def test_invalid_publication_or_automatic_launch_flags_are_rejected(self):
         for field, value in (("publication_allowed", True), ("automatic_launch_enabled", True)):
             state = control.default_state()
