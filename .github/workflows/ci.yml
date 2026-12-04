@@ -736,9 +736,9 @@ jobs:
       (needs.build-web.result == 'success' || needs.build-web.result == 'skipped') &&
       (needs.build-admin.result == 'success' || needs.build-admin.result == 'skipped') &&
       (needs.build-people.result == 'success' || needs.build-people.result == 'skipped') &&
-      (needs.assessment-browser-e2e.result == 'success' || needs.assessment-browser-e2e.result == 'skipped') &&
-      (needs.assessment-admin-browser-e2e.result == 'success' || needs.assessment-admin-browser-e2e.result == 'skipped') &&
-      (needs.android-assessment-emulator.result == 'success' || needs.android-assessment-emulator.result == 'skipped')
+      ((needs.changes.outputs.web == 'true' && needs.assessment-browser-e2e.result == 'success') || (needs.changes.outputs.web != 'true' && needs.assessment-browser-e2e.result == 'skipped')) &&
+      ((needs.changes.outputs.admin == 'true' && needs.assessment-admin-browser-e2e.result == 'success') || (needs.changes.outputs.admin != 'true' && needs.assessment-admin-browser-e2e.result == 'skipped')) &&
+      ((needs.changes.outputs.android == 'true' && needs.android-assessment-emulator.result == 'success') || (needs.changes.outputs.android != 'true' && needs.android-assessment-emulator.result == 'skipped'))
     steps:
       - name: Checkout exact tested main commit
         uses: actions/checkout@v4
@@ -832,6 +832,9 @@ jobs:
           STUDENT_ASSESSMENT_E2E: ${{ needs.assessment-browser-e2e.result }}
           ADMIN_ASSESSMENT_E2E: ${{ needs.assessment-admin-browser-e2e.result }}
           ANDROID_ASSESSMENT: ${{ needs.android-assessment-emulator.result }}
+          WEB_CHANGED: ${{ needs.changes.outputs.web }}
+          ADMIN_CHANGED: ${{ needs.changes.outputs.admin }}
+          ANDROID_CHANGED: ${{ needs.changes.outputs.android }}
         shell: bash
         run: |
           set -euo pipefail
@@ -850,6 +853,11 @@ jobs:
               "image_source_commit_sha":image_source,
               "image_tag":tag,
               "images_built_this_run":os.environ["IMAGES_BUILT"]=="true",
+              "changed":{
+                  "web":os.environ["WEB_CHANGED"]=="true",
+                  "admin":os.environ["ADMIN_CHANGED"]=="true",
+                  "android":os.environ["ANDROID_CHANGED"]=="true",
+              },
               "images":{
                   "api":f"ghcr.io/{owner.lower()}/quantaedge-api:{tag}",
                   "web":f"ghcr.io/{owner.lower()}/quantaedge-web:{tag}",
