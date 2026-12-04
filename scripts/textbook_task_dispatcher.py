@@ -194,6 +194,7 @@ def start_and_dispatch(repo: Path, repository: str, token: str, values: dict[str
         checkpoint_every=int(values.get("checkpoint_every", 2)),
         checkpoint_batch_size=str(values.get("checkpoint_batch_size") or "10"),
         task=str(plan.get("state_task") or plan["task"]),
+        source_book_id=str(values.get("source_book_id") or "all"),
     )
     try:
         dispatch(repository, plan["workflow"], plan["inputs"], token)
