@@ -158,8 +158,8 @@ def audit_source(repo: Path, source_row: dict[str, Any], model: str) -> dict[str
         return result
 
 
-def reconcile(repo: Path, class_scope: str, model: str) -> dict[str, Any]:
-    rows = plan_sources(class_scope)
+def reconcile(repo: Path, class_scope: str, model: str, *, source_book_id: str = "all") -> dict[str, Any]:
+    rows = plan_sources(class_scope, source_book_id)
     books = [audit_source(repo.resolve(), row, model) for row in rows]
     terminal_count = sum(bool(row["terminal"]) for row in books)
     return {
@@ -181,10 +181,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--class-no", choices=("all", "6", "7", "8"), default="all")
     parser.add_argument("--model", required=True)
+    parser.add_argument("--source-book-id", default="all")
     parser.add_argument("--json-out", type=Path)
     args = parser.parse_args(argv)
     try:
-        result = reconcile(args.repo_root, args.class_no, args.model)
+        result = reconcile(args.repo_root, args.class_no, args.model, source_book_id=args.source_book_id)
         payload = json.dumps(result, ensure_ascii=False, indent=2)
         if args.json_out:
             args.json_out.parent.mkdir(parents=True, exist_ok=True)
