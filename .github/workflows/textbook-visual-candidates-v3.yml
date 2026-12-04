@@ -1108,13 +1108,15 @@ jobs:
           python-version: "3.12"
       - name: Restore isolated textbook state
         run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
+      - name: Require global operator start for correction rebuild
+        run: python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage layers_1_5
       - name: Rebuild affected ledgers without rerunning Layer 4
         shell: bash
         run: |
           set -euo pipefail
           python -m py_compile scripts/quantaedge_textbook_pipeline.py
           python -m unittest discover -s tests -p "test_quantaedge_textbook_pipeline.py" -v
-          python scripts/quantaedge_textbook_pipeline.py rebuild-corrections --event "$GITHUB_EVENT_PATH" --repo-root "$GITHUB_WORKSPACE"
+          python scripts/quantaedge_textbook_pipeline.py rebuild-corrections --event "$GITHUB_EVENT_PATH" --class-no "${{ inputs.class_no || 'all' }}" --book-pair-id "${{ inputs.book_pair_id || 'all' }}" --repo-root "$GITHUB_WORKSPACE"
           python scripts/persist_textbook_pipeline_state.py commit \
             --repo-root "$GITHUB_WORKSPACE" \
             --message "rebuild(content): propagate accepted visual corrections" \
