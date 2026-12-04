@@ -48,6 +48,8 @@ def default_state() -> dict[str, Any]:
         "checkpoint_every": 2,
         "checkpoint_batch_size": "10",
         "allow_experimental_model": False,
+        "automatic_resume_rounds_completed": 0,
+        "max_automatic_resume_rounds": 3,
         "requested_action": "pause",
         "reason": "Initial safe default; a manual operator Start is required.",
         "created_at": now,
@@ -156,7 +158,8 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
                  reason: str = "", allow_experimental_model: bool = False,
                  generation_model: str = "qwen3.5:4b", vision_model: str = "qwen2.5vl:3b",
                  max_model_calls: int = 6, checkpoint_every: int = 2,
-                 checkpoint_batch_size: str = "10") -> dict[str, Any]:
+                 checkpoint_batch_size: str = "10",
+                 max_automatic_resume_rounds: int = 3) -> dict[str, Any]:
     """Apply a guarded operator transition; never kills a worker process."""
     current = local_state(repo)
     status = current["status"]
@@ -179,6 +182,8 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
             raise ControlError("checkpoint_every must be one of 1, 2, 3 or 5.")
         if str(checkpoint_batch_size) not in {"5", "10"}:
             raise ControlError("checkpoint_batch_size must be 5 or 10.")
+        if not 1 <= max_automatic_resume_rounds <= 10:
+            raise ControlError("max_automatic_resume_rounds must be in 1..10.")
         if not str(generation_model).strip() or not str(vision_model).strip():
             raise ControlError("Model tags must be non-empty.")
         if stage in {"all", "layers_6_8"} and not allow_experimental_model:
@@ -199,6 +204,8 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
             "checkpoint_every": checkpoint_every,
             "checkpoint_batch_size": str(checkpoint_batch_size),
             "allow_experimental_model": allow_experimental_model,
+            "automatic_resume_rounds_completed": 0,
+            "max_automatic_resume_rounds": max_automatic_resume_rounds,
             "requested_action": action,
             "reason": reason or f"Manual operator {action}.",
             "updated_at": now,
@@ -241,6 +248,27 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
             })
         legacy_paths = update_legacy_resume_control(repo, active=False, reason=str(value.get("reason") or ""))
         return save_state(repo, value, f"ops(textbooks): request {action}", legacy_paths)
+
+    if action == "advance_round":
+        if status != "RUNNING":
+            raise ControlError(f"Cannot advance automatic resume round from state {status}.")
+        completed = int(current.get("automatic_resume_rounds_completed", 0)) + 1
+        maximum = int(current.get("max_automatic_resume_rounds", 3))
+        value = dict(current)
+        value["automatic_resume_rounds_completed"] = completed
+        value["updated_at"] = now
+        value["last_checkpoint_at"] = now
+        if completed >= maximum:
+            value["status"] = "PAUSED"
+            value["requested_action"] = "pause_after_budget"
+            value["reason"] = f"Reached {maximum} automatic Layers 6–8 generation rounds. Checkpoints are preserved; manual Resume is required."
+            legacy_paths = update_legacy_resume_control(repo, active=False, reason=value["reason"])
+        else:
+            value["reason"] = f"Automatic generation round {completed} of {maximum} completed; remaining source-bound checkpoints may be resumed."
+            legacy_paths = []
+        result = save_state(repo, value, f"ops(textbooks): record automatic generation round {completed}", legacy_paths)
+        result["continue"] = result["status"] == "RUNNING"
+        return result
 
     if action in {"complete", "fail"}:
         if status != "RUNNING":
@@ -310,7 +338,7 @@ def guard(repo: Path, stage: str = "all", *, branch: str = DEFAULT_BRANCH) -> di
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("start", "resume", "pause", "stop_all", "status", "reconcile", "complete", "fail", "guard"))
+    parser.add_argument("action", choices=("start", "resume", "pause", "stop_all", "status", "reconcile", "complete", "fail", "advance_round", "guard"))
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--stage", choices=sorted(STAGES), default="all")
     parser.add_argument("--classes", type=int, nargs="+", choices=(6, 7, 8), default=[6, 7, 8])
@@ -321,6 +349,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-model-calls", type=int, default=6)
     parser.add_argument("--checkpoint-every", type=int, choices=(1, 2, 3, 5), default=2)
     parser.add_argument("--checkpoint-batch-size", choices=("5", "10"), default="10")
+    parser.add_argument("--max-automatic-resume-rounds", type=int, default=3)
     parser.add_argument("--branch", default=DEFAULT_BRANCH)
     parser.add_argument("--reason", default="")
     args = parser.parse_args(argv)
@@ -338,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
                 generation_model=args.generation_model, vision_model=args.vision_model,
                 max_model_calls=args.max_model_calls, checkpoint_every=args.checkpoint_every,
                 checkpoint_batch_size=args.checkpoint_batch_size,
+                max_automatic_resume_rounds=args.max_automatic_resume_rounds,
             )
         print(json.dumps(state, ensure_ascii=False, sort_keys=True))
         return 0
