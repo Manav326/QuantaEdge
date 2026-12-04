@@ -54,6 +54,11 @@ on:
         options: ["5", "10"]
         default: "10"
         required: true
+      max_automatic_resume_rounds:
+        description: "Maximum automatic Layers 6–8 resume rounds before pausing for an operator decision (1–10)"
+        type: number
+        default: 3
+        required: true
       max_parallel:
         description: "Global pair/book worker budget (1–8)"
         type: choice
@@ -113,6 +118,7 @@ jobs:
           STAGE: ${{ inputs.stage }}
           CLASS_SCOPE: ${{ inputs.class_no }}
           MAX_PARALLEL: ${{ inputs.max_parallel }}
+          MAX_RESUME_ROUNDS: ${{ inputs.max_automatic_resume_rounds }}
           CONFIRM: ${{ inputs.confirm_expensive_processing }}
           ALLOW_EXPERIMENTAL: ${{ inputs.allow_experimental_model }}
           GENERATION_MODEL: ${{ inputs.generation_model }}
@@ -139,6 +145,7 @@ jobs:
             fi
             args+=(--generation-model "$GENERATION_MODEL" --vision-model "$VISION_MODEL")
             args+=(--max-model-calls "$MAX_MODEL_CALLS" --checkpoint-every "$CHECKPOINT_EVERY" --checkpoint-batch-size "$CHECKPOINT_BATCH_SIZE")
+            args+=(--max-automatic-resume-rounds "$MAX_RESUME_ROUNDS")
             if [[ "$CLASS_SCOPE" == "all" ]]; then
               args+=(--classes 6 7 8)
             else
