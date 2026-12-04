@@ -226,7 +226,7 @@ def book_layer_timings(repo_root: Path, source: dict[str, str], index: dict[str,
         "started_at": raw_meta.get("attempt_started_at") or raw_meta.get("started_at"),
         "completed_at": raw_meta.get("completed_at"), "last_progress_at": raw_meta.get("last_progress_at"),
         "elapsed_seconds": raw_meta.get("elapsed_seconds_this_attempt"),
-        "timing_basis": "Measured attempt wall time in raw-analysis checkpoint"}
+        "timing_basis": "Per-asset local Ollama call elapsed wall time, including payload preparation and response parsing; not GPU-only compute time"}
     rows.append(make(4, "Raw visual analysis",
         str(raw_meta.get("layer_status") or layers.get("4") or ("IN_PROGRESS" if raw_fields else "NOT_STARTED")),
         raw_timing, assets_total=raw_summary.get("assets_eligible"), assets_processed=raw_summary.get("assets_analyzed"),
