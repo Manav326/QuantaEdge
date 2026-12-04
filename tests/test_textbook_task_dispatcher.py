@@ -57,6 +57,27 @@ class TextbookTaskDispatcherTests(unittest.TestCase):
         self.assertEqual("cache", refresh["stage"])
         self.assertEqual("cache", repair["stage"])
 
+    def test_unified_cache_task_requires_one_class_and_persists_that_exact_scope(self):
+        plan = dispatcher.build_task_plan(self.base(
+            task="refresh_source_cache",
+            class_no="all",
+            cache_class_no=7,
+        ))
+        self.assertEqual([7], plan["classes"])
+        self.assertEqual(7, plan["inputs"]["class_no"])
+        with self.assertRaisesRegex(ValueError, "does not match selected class scope"):
+            dispatcher.build_task_plan(self.base(
+                task="refresh_source_cache",
+                class_no="8",
+                cache_class_no=7,
+            ))
+        with self.assertRaisesRegex(ValueError, "one of Classes 6, 7 or 8"):
+            dispatcher.build_task_plan(self.base(
+                task="refresh_source_cache",
+                class_no="all",
+                cache_class_no=0,
+            ))
+
     def test_cache_class_and_resource_budgets_are_validated(self):
         with self.assertRaisesRegex(ValueError, "cache_class_no"):
             dispatcher.build_task_plan(self.base(task="refresh_source_cache", cache_class_no=5))
