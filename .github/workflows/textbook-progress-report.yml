@@ -14,7 +14,6 @@ on:
       - ".github/workflows/textbook-progress-report.yml"
   workflow_run:
     workflows:
-      - "QuantaEdge Textbook Content Pipeline"
       - "Process Class 6–8 Textbooks in English and Hindi"
       - "Resume Class 6–8 Layer 4–5 checkpoints"
       - "Mirror verified textbook extraction artifact to main"
