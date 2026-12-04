@@ -1,13 +1,6 @@
 name: QuantaEdge Textbook Cache
 
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - "scripts/textbook_registry.py"
-      - ".github/workflows/textbook-cache.yml"
-      - "tests/test_textbook_registry.py"
-      - "data/textbook-cache/repair-queue.json"
   workflow_dispatch:
     inputs:
       language:
@@ -65,7 +58,7 @@ concurrency:
   # Never interrupt a writer or its recovery/export steps mid-run; the next publisher
   # resumes from the last atomically pushed class-image index.
   # A targeted main push must replace stale publishers; manual full-catalog dispatches do not cancel each other.
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  cancel-in-progress: false
 
 jobs:
   cache-textbooks:
@@ -80,6 +73,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Require explicit global operator start for cache work
+        run: python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage cache
 
       - name: Install PDF merge dependency
         run: python -m pip install --disable-pip-version-check "PyMuPDF>=1.24,<2"
