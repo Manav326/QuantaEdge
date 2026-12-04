@@ -142,9 +142,27 @@ class TextbookTaskDispatcherTests(unittest.TestCase):
         self.assertEqual("extract_and_mirror", result["task"])
         self.assertEqual("extraction", change.call_args.kwargs["stage"])
         self.assertEqual("extract_and_mirror", change.call_args.kwargs["task"])
+        self.assertEqual("all", change.call_args.kwargs["source_book_id"])
         dispatch.assert_called_once_with(
             "Manav326/QuantaEdge", "textbook-extraction-pilot.yml", {"class_no": "all"}, "token"
         )
+
+
+    def test_layers68_start_persists_exact_selected_source_book_for_resume(self):
+        values = self.base(
+            task="layers_6_8",
+            class_no="8",
+            source_book_id="ncert-c8-hindi-hhgp2",
+            allow_experimental_model=True,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(dispatcher, "change_state", return_value={"status":"RUNNING"}) as change, patch.object(
+                dispatcher, "dispatch_workflow"
+            ):
+                dispatcher.start_and_dispatch(
+                    Path(temp), "Manav326/QuantaEdge", "token", values
+                )
+        self.assertEqual("ncert-c8-hindi-hhgp2", change.call_args.kwargs["source_book_id"])
 
     def test_dispatch_failure_marks_the_global_task_failed(self):
         values = self.base(task="extract_and_mirror")
