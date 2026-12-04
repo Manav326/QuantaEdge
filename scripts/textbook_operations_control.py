@@ -229,7 +229,10 @@ def poll_control(repo: Path, stage: str = "all", *, branch: str = DEFAULT_BRANCH
     """Refresh the shared control lock for a worker safe-point decision."""
     state = remote_state(repo, branch)
     allowed_stage = state.get("stage", "all")
-    if allowed_stage not in {"all", stage}:
+    compatible_stages = {"all", allowed_stage}
+    if allowed_stage == "layers_6_8":
+        compatible_stages.add("benchmark")
+    if stage not in compatible_stages:
         raise ControlError(
             f"Textbook operations are scoped to {allowed_stage}, not {stage}."
         )
