@@ -28,6 +28,7 @@ jobs:
       admin: ${{ steps.detect.outputs.admin }}
       people: ${{ steps.detect.outputs.people }}
       content: ${{ steps.detect.outputs.content }}
+      android: ${{ steps.detect.outputs.android }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -162,6 +163,7 @@ jobs:
           admin=false
           people=false
           content=false
+          android=false
           all=false
           printf '%s\n' "$files"
           if printf '%s\n' "$files" | grep -qE '^services/api/'; then api=true; fi
@@ -173,15 +175,18 @@ jobs:
           # Production deploys a single SHA tag for API, web, and admin. Publish all
           # three images on each main push so every deploy SHA has a tag for each service.
           if [ "$EVENT_NAME" = "push" ]; then all=true; fi
-          if [ "$all" = "true" ]; then api=true; web=true; admin=true; people=true; content=true; fi
+          if [ "$all" = "true" ]; then api=true; web=true; admin=true; people=true; content=true; android=true; fi
           echo "api=$api" >> "$GITHUB_OUTPUT"
           echo "web=$web" >> "$GITHUB_OUTPUT"
           echo "admin=$admin" >> "$GITHUB_OUTPUT"
           echo "people=$people" >> "$GITHUB_OUTPUT"
           echo "content=$content" >> "$GITHUB_OUTPUT"
+          echo "android=$android" >> "$GITHUB_OUTPUT"
 
   build-android-apk:
     name: Build Android APK
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     environment:
       name: ${{ github.event_name == 'pull_request' && 'ci' || 'production' }}
@@ -531,6 +536,7 @@ jobs:
     name: Android assessment screen instrumentation
     runs-on: ubuntu-24.04
     needs: build-android-apk
+    if: needs.build-android-apk.result == 'success'
     timeout-minutes: 40
     steps:
       - name: Checkout
