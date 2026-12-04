@@ -15,7 +15,7 @@ from typing import Any, Callable
 from scripts.textbook_operations_control import CONTROL_PATH, validate_state
 
 REPO_API_VERSION = "2022-11-28"
-MIRROR_WORKFLOW = "Mirror verified textbook extraction artifact to isolated state"
+MIRROR_WORKFLOW = "Mirror verified textbook extraction artifact to main"
 COORDINATOR_WORKFLOW = "Resume Class 6–8 Layer 4–5 checkpoints"
 GENERATION_WORKFLOW = "Run or resume Class 6–8 bilingual Layers 6–8 matrix"
 V3_INPUTS_WORKFLOW = "Process Class 6–8 Textbooks in English and Hindi"
