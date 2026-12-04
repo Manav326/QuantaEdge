@@ -90,5 +90,42 @@ class TextbookLayer45MatrixTests(unittest.TestCase):
         self.assertEqual(8, len(BOOK_PAIRS))
 
 
+    def test_exact_pair_selection_returns_only_that_bilingual_pair(self):
+        planned = plan_matrix(
+            "workflow_dispatch",
+            class_no="7",
+            analysis_mode="analyze_all",
+            book_pair_id="class7-maths-part2-bilingual",
+        )
+        self.assertEqual(1, len(planned))
+        self.assertEqual("class7-maths-part2-bilingual", planned[0]["book_pair_id"])
+        self.assertEqual(
+            ["ncert-c7-english-gegp2", "ncert-c7-hindi-ghgp2"],
+            planned[0]["book_ids_csv"].split(","),
+        )
+
+    def test_exact_pair_selection_rejects_a_pair_from_another_class(self):
+        with self.assertRaisesRegex(ValueError, "not part of the selected class scope"):
+            plan_matrix(
+                "workflow_dispatch",
+                class_no="7",
+                analysis_mode="analyze_all",
+                book_pair_id="class8-science-bilingual",
+            )
+
+    def test_all_pair_selection_preserves_all_pairs_in_selected_class(self):
+        planned = plan_matrix(
+            "workflow_dispatch",
+            class_no="6",
+            analysis_mode="prepare_only",
+            book_pair_id="all",
+        )
+        self.assertEqual(2, len(planned))
+        self.assertEqual(
+            {"class6-science-bilingual", "class6-maths-bilingual"},
+            {item["book_pair_id"] for item in planned},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
