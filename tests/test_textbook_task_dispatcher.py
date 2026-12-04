@@ -52,6 +52,8 @@ class TextbookTaskDispatcherTests(unittest.TestCase):
         self.assertEqual("textbook-cache.yml", refresh["workflow"])
         self.assertTrue(refresh["inputs"]["refresh"])
         self.assertFalse(repair["inputs"]["refresh"])
+        self.assertFalse(refresh["inputs"]["repair_queue"])
+        self.assertTrue(repair["inputs"]["repair_queue"])
         self.assertEqual("cache", refresh["stage"])
         self.assertEqual("cache", repair["stage"])
 
