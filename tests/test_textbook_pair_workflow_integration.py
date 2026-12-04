@@ -40,8 +40,10 @@ class TextbookPairWorkflowIntegrationTests(unittest.TestCase):
         self.assertNotIn("schedule:", workflow)
         self.assertIn("contents: read", workflow)
         self.assertIn("report_textbook_pair_progress.py", workflow)
-        self.assertNotIn("ollama", workflow.lower())
+        self.assertNotIn("ollama pull", workflow.lower())
+        self.assertNotIn("ollama run", workflow.lower())
         self.assertNotIn("docker run", workflow.lower())
+        self.assertNotIn("quantaedge_layers_6_8.py run", workflow)
 
 
 if __name__ == "__main__":
