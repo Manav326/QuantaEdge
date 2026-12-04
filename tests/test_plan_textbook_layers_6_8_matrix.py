@@ -9,14 +9,14 @@ class PlanTextbookLayers68MatrixTests(unittest.TestCase):
         self.assertEqual(16, len(rows))
         self.assertEqual(16, len({row["book_id"] for row in rows}))
         self.assertEqual({6: 4, 7: 6, 8: 6}, {
-            grade: sum(row["class_no"] == grade for row in rows)
+            grade: sum(row["class_no"] == str(grade) for row in rows)
             for grade in (6, 7, 8)
         })
 
     def test_each_class_has_both_language_editions_and_all_subject_books(self):
         rows = plan_sources("all")
         for grade, expected in ((6, 4), (7, 6), (8, 6)):
-            selected = [row for row in rows if row["class_no"] == grade]
+            selected = [row for row in rows if row["class_no"] == str(grade)]
             self.assertEqual(expected, len(selected))
             languages = {
                 "english" if "english" in row["book_id"] else "hindi"
@@ -37,7 +37,7 @@ class PlanTextbookLayers68MatrixTests(unittest.TestCase):
         rows = plan_sources("all")
         self.assertTrue(all(row["book_id"].startswith("ncert-c") for row in rows))
         self.assertTrue(all(row["book_slug"].startswith("class") for row in rows))
-        self.assertTrue(all(isinstance(row["class_no"], int) for row in rows))
+        self.assertTrue(all(isinstance(row["class_no"], str) for row in rows))
 
 
 if __name__ == "__main__":
