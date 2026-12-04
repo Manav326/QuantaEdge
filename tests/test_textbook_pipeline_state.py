@@ -150,7 +150,7 @@ class TextbookPipelineStateTests(unittest.TestCase):
         shared_path = "data/textbook-content-pipeline/class-6/books/shared/coverage-ledger.v1.json"
 
         write(self.clone / shared_path, '{"status":"ENGLISH"}\n')
-                write(second / shared_path, json.dumps({"english": "old", "hindi": "new"}, indent=2) + chr(10))
+        write(second / shared_path, '{"status":"HINDI"}' + chr(10))
         commit_state(
             self.clone, [shared_path], "checkpoint(content): first shared path writer",
             DEFAULT_STATE_BRANCH,
