@@ -33,7 +33,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Set up Node.js for localization route inventory
         uses: actions/setup-node@v4
@@ -149,19 +149,11 @@ jobs:
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             files="$(git ls-files)"
           elif [ "$EVENT_NAME" = "pull_request" ]; then
-            git fetch --no-tags --depth=1 origin "$BASE_REF"
+            git fetch --no-tags origin "$BASE_REF"
             base="$(git merge-base HEAD "origin/$BASE_REF")"
             files="$(git diff --name-only "$base" HEAD)"
           elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
-            if ! git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
-              if ! git fetch --no-tags --depth=1 origin "$BEFORE_SHA"; then
-                echo "::warning::Previous push commit is unavailable; conservatively scanning all tracked paths."
-                files="$(git ls-files)"
-              fi
-            fi
-            if [ -z "${files:-}" ]; then
-              files="$(git diff --name-only "$BEFORE_SHA" "$HEAD_SHA")"
-            fi
+            files="$(git diff --name-only "$BEFORE_SHA" "$HEAD_SHA")"
           else
             files="$(git ls-files)"
           fi
@@ -183,13 +175,12 @@ jobs:
           # Production deploys a single SHA tag for API, web, and admin. Publish all
           # three images on each main push so every deploy SHA has a tag for each service.
           if [ "$EVENT_NAME" = "push" ]; then all=true; fi
-          if [ "$all" = "true" ]; then api=true; web=true; admin=true; people=true; content=true; android=true; fi
+          if [ "$all" = "true" ]; then api=true; web=true; admin=true; people=true; content=true; fi
           echo "api=$api" >> "$GITHUB_OUTPUT"
           echo "web=$web" >> "$GITHUB_OUTPUT"
           echo "admin=$admin" >> "$GITHUB_OUTPUT"
           echo "people=$people" >> "$GITHUB_OUTPUT"
           echo "content=$content" >> "$GITHUB_OUTPUT"
-          echo "android=$android" >> "$GITHUB_OUTPUT"
 
   build-android-apk:
     name: Build Android APK
@@ -719,18 +710,15 @@ jobs:
           # Production deploys a single SHA tag for API, web, and admin. Publish all
           # three images on each main push so every deploy SHA has a tag for each service.
           if [ "$EVENT_NAME" = "push" ]; then all=true; fi
-          if [ "$all" = "true" ]; then api=true; web=true; admin=true; people=true; content=true; android=true; fi
+          if [ "$all" = "true" ]; then api=true; web=true; admin=true; people=true; content=true; fi
           echo "api=$api" >> "$GITHUB_OUTPUT"
           echo "web=$web" >> "$GITHUB_OUTPUT"
           echo "admin=$admin" >> "$GITHUB_OUTPUT"
           echo "people=$people" >> "$GITHUB_OUTPUT"
           echo "content=$content" >> "$GITHUB_OUTPUT"
-          echo "android=$android" >> "$GITHUB_OUTPUT"
 
   build-android-apk:
     name: Build Android APK
-    needs: changes
-    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     environment:
       name: ${{ github.event_name == 'pull_request' && 'ci' || 'production' }}
@@ -1080,7 +1068,6 @@ jobs:
     name: Android assessment screen instrumentation
     runs-on: ubuntu-24.04
     needs: build-android-apk
-    if: needs.build-android-apk.result == 'success'
     timeout-minutes: 40
     steps:
       - name: Checkout
