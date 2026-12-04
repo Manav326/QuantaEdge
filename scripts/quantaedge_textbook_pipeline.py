@@ -642,7 +642,7 @@ def main(argv=None):
     q=sub.add_parser("ledger")
     for k in ("inventory","raw-analysis","manifest","text-jsonl","effective-output","ledger-output"):q.add_argument("--"+k,type=Path,required=True)
     q.add_argument("--corrections",type=Path);q.add_argument("--repo-root",type=Path,default=Path.cwd())
-     q=sub.add_parser("rebuild-corrections");q.add_argument("--event",type=Path);q.add_argument("--class-no",choices=("all","6","7","8"),default="all");q.add_argument("--book-pair-id",default="all");q.add_argument("--repo-root",type=Path,default=Path.cwd())
+    q=sub.add_parser("rebuild-corrections");q.add_argument("--event",type=Path);q.add_argument("--class-no",choices=("all","6","7","8"),default="all");q.add_argument("--book-pair-id",default="all");q.add_argument("--repo-root",type=Path,default=Path.cwd())
     a=p.parse_args(argv)
     try:
         if a.mode=="run":return run_layers(a)
