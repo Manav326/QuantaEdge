@@ -89,10 +89,10 @@ on:
         options: ["both", "hindi", "english"]
         default: "both"
       cache_class_no:
-        description: "Source-cache class 6–12, or 0 for all"
+        description: "One source-cache class in the coordinated Class 6–8 pipeline"
         required: true
         type: number
-        default: 0
+        default: 6
       cache_download_artifacts:
         description: "Build 90-day browser-download ZIPs"
         required: true
