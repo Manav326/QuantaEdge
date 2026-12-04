@@ -1357,6 +1357,21 @@ def publish_classwise(
 
         legacy_lock = threading.Lock()
 
+        def seed_one_class_image(medium: str, grade: int) -> dict[str, Any]:
+            if not cache_worker_should_continue(control_repo):
+                return {
+                    "image": class_image_reference(image_prefix, grade, medium),
+                    "class": grade, "medium": medium,
+                    "operator_yield_requested": True,
+                    "migration_skipped": True,
+                }
+            report = _seed_class_image_from_legacy(
+                image_prefix, grade, medium, legacy_loader, work_root,
+            )
+            if not cache_worker_should_continue(control_repo):
+                report["operator_yield_requested"] = True
+            return report
+
         def legacy_loader(medium: str) -> tuple[dict[str, Any], Path]:
             with legacy_lock:
                 if medium in legacy_cache:
@@ -1432,8 +1447,7 @@ def publish_classwise(
             with ThreadPoolExecutor(max_workers=seed_workers) as executor:
                 future_to_seed = {
                     executor.submit(
-                        _seed_class_image_from_legacy,
-                        image_prefix, grade, medium, legacy_loader, work_root,
+                        seed_one_class_image, medium, grade,
                     ): (medium, grade, image)
                     for medium, grade, image in seed_tasks
                 }
@@ -1441,6 +1455,8 @@ def publish_classwise(
                     medium, grade, image = future_to_seed[future]
                     try:
                         seed_reports[image] = future.result()
+                        if seed_reports[image].get("operator_yield_requested"):
+                            operator_yield_requested = True
                     except Exception as exc:
                         message = str(exc) or exc.__class__.__name__
                         seed_reports[image] = {
@@ -1669,14 +1685,14 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
         raise ValueError("retry-rounds must be between 1 and 5.")
 
     if not cache_worker_should_continue(control_repo):
-         return {
-             "image": image, "language": language, "class_no": class_no,
-             "operator_yield_requested": True, "cached_book_ids": [],
-             "books_in_registry": 0, "already_cached": [],
-             "downloaded_successfully": [], "downloaded_and_pushed": [],
-             "failed_after_retries": [], "push_failures": [], "partial_books": [],
-             "unavailable_books": [], "content_incomplete": True,
-         }
+        return {
+            "image": image, "language": language, "class_no": class_no,
+            "operator_yield_requested": True, "cached_book_ids": [],
+            "books_in_registry": 0, "already_cached": [],
+            "downloaded_successfully": [], "downloaded_and_pushed": [],
+            "failed_after_retries": [], "push_failures": [], "partial_books": [],
+            "unavailable_books": [], "content_incomplete": True,
+        }
 
     # Always pull the exact existing language image before attempting any source download.
     base_exists, index = pull_index(image)
