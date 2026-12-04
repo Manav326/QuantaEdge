@@ -22,6 +22,12 @@ on:
         type: choice
         options: ["prepare_only", "analyze_all", "resume_preparation", "resume_layers_4_5"]
         default: "analyze_all"
+      book_pair_id:
+        description: "Optional exact bilingual pair; all schedules every pair in the class scope"
+        required: true
+        type: choice
+        options: ["all", "class6-science-bilingual", "class6-maths-bilingual", "class7-science-bilingual", "class7-maths-part1-bilingual", "class7-maths-part2-bilingual", "class8-science-bilingual", "class8-maths-part1-bilingual", "class8-maths-part2-bilingual"]
+        default: "all"
       vision_model:
         description: "Ollama vision model used in Layer 4"
         required: true
@@ -50,6 +56,11 @@ on:
         description: "Shared internal execution mode chosen by the dedicated entrypoint"
         required: true
         type: string
+      book_pair_id:
+        description: "Optional exact bilingual pair; all schedules every pair in the class scope"
+        required: false
+        type: string
+        default: "all"
       vision_model:
         description: "Exact vision model used for Layer 4 analysis"
         required: true
@@ -113,6 +124,7 @@ jobs:
           HEAD_MESSAGE: ${{ github.event.head_commit.message || '' }}
           INPUT_CLASS_NO: ${{ inputs.class_no || '' }}
           INPUT_ANALYSIS_MODE: ${{ inputs.analysis_mode || '' }}
+          INPUT_BOOK_PAIR_ID: ${{ inputs.book_pair_id || 'all' }}
         run: python scripts/plan_textbook_layer45_matrix.py --github-output "$GITHUB_OUTPUT"
 
   validate:
