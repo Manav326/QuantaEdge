@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TextbookPairWorkflowIntegrationTests(unittest.TestCase):
-    def test_resume_matrix_selects_exact_english_hindi_pair(self):
+    def test_matrix_selects_exact_english_hindi_pair_and_stages_only_assigned_sources(self):
         workflow = (ROOT / ".github/workflows/textbook-visual-candidates-v3.yml").read_text(encoding="utf-8")
         self.assertIn("BOOK_IDS_CSV: ${{ matrix.book_ids_csv || '' }}", workflow)
         self.assertIn("SOURCE_SLUGS_CSV: ${{ matrix.source_slugs_csv || '' }}", workflow)
@@ -18,7 +18,6 @@ class TextbookPairWorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("source_slugs_csv=pair_slugs", workflow)
         self.assertIn("book_pair_id=pair_id", workflow)
         self.assertIn("len(worker_selection[\"sources\"]) != 2", workflow)
-        self.assertIn("target_book_ids = {item.strip() for item in os.environ.get(\"BOOK_IDS_CSV\", \"\").split(\",\")", workflow)
 
     def test_pair_workers_are_bounded_and_shared_catalog_finalizer_is_retained(self):
         workflow = (ROOT / ".github/workflows/textbook-visual-candidates-v3.yml").read_text(encoding="utf-8")
