@@ -1306,11 +1306,28 @@ def _seed_class_image_from_legacy(
     return report
 
 
+def cache_worker_should_continue(control_repo: Path | None) -> bool:
+    """Fail closed at a complete-book/cache-batch boundary when globally paused."""
+    if control_repo is None:
+        return True
+    try:
+        from scripts.textbook_operations_control import poll_control
+        decision = poll_control(control_repo.resolve(), "cache")
+        if decision.get("continue"):
+            return True
+        log("CACHE_OPERATOR_YIELD status=" + str(decision.get("status")) + " reason=" + str(decision.get("reason") or "operator pause/stop"))
+        return False
+    except Exception as exc:
+        log("CACHE_OPERATOR_YIELD status=CONTROL_UNAVAILABLE reason=" + str(exc))
+        return False
+
+
 def publish_classwise(
     language: str, image_prefix: str, class_no: int | None = None, book_code: str | None = None,
     refresh: bool = False, max_books: int = 0,
     download_workers: int = DEFAULT_DOWNLOAD_WORKERS,
     push_batch_size: int = DEFAULT_PUSH_BATCH_SIZE,
+    control_repo: Path | None = None,
     retry_rounds: int = MAX_RETRY_ROUNDS,
 ) -> dict[str, Any]:
     """Publish to stable class/medium images and report the full coverage of each image."""
@@ -1388,6 +1405,7 @@ def publish_classwise(
                     languages[0], image, book_code, refresh, max_books, False,
                     catalog=[scoped_book], download_workers=download_workers,
                     push_batch_size=push_batch_size, retry_rounds=retry_rounds, class_no=grade,
+                    control_repo=control_repo,
                 ))
         else:
             # Seed each of the fourteen stable images from the legacy image indexes in
@@ -1439,7 +1457,7 @@ def publish_classwise(
                             medium, image, None, refresh, max_books, ncert_only,
                             catalog=catalog, download_workers=download_workers,
                             push_batch_size=push_batch_size, retry_rounds=retry_rounds,
-                            class_no=grade,
+                            class_no=grade, control_repo=control_repo,
                         ): (medium, grade, image)
                         for medium, grade, image in tasks
                     }
@@ -1615,7 +1633,8 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
                      download_workers: int = DEFAULT_DOWNLOAD_WORKERS,
                      push_batch_size: int = DEFAULT_PUSH_BATCH_SIZE,
                      retry_rounds: int = MAX_RETRY_ROUNDS,
-                     class_no: int | None = None) -> dict[str, Any]:
+                     class_no: int | None = None,
+                     control_repo: Path | None = None) -> dict[str, Any]:
     if language not in LANGUAGES:
         raise ValueError("Language must be hindi or english.")
     if not 1 <= download_workers <= 32:
@@ -2331,6 +2350,7 @@ def main(argv: list[str] | None = None) -> int:
     publish.add_argument("--download-workers", type=int, default=DEFAULT_DOWNLOAD_WORKERS)
     publish.add_argument("--push-batch-size", type=int, default=DEFAULT_PUSH_BATCH_SIZE)
     publish.add_argument("--retry-rounds", type=int, default=MAX_RETRY_ROUNDS)
+     publish.add_argument("--control-repo", type=Path, help="Poll global pause/stop state between complete book batches.")
     publish.add_argument("--class-wise", action="store_true",
                          help="Publish into separate class/medium GHCR images.")
     publish.add_argument("--class-no", type=int, choices=range(6, 13),
