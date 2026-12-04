@@ -175,7 +175,12 @@ jobs:
           [[ -n "$VISION_MODEL" ]] || { echo "vision_model must be non-empty"; exit 2; }
           [[ "$CHECKPOINT_BATCH_SIZE" == "5" || "$CHECKPOINT_BATCH_SIZE" == "10" ]] || { echo "Invalid checkpoint_batch_size"; exit 2; }
           python -m pip install --disable-pip-version-check "PyMuPDF>=1.24,<2" "Pillow>=10,<13"
-          python -m py_compile scripts/extract_visual_asset_inventory.py scripts/prepare_visual_candidates_v3.py scripts/prepare_visual_candidate_batch.py scripts/select_textbook_visual_sources.py scripts/validate_textbook_extraction_artifacts.py scripts/build_visual_lesson_attachment_manifest.py scripts/update_visual_catalog_index.py scripts/analyze_visual_inventory_with_ollama.py scripts/quantaedge_textbook_pipeline.py
+          python -m py_compile scripts/extract_textbook_text.py scripts/extract_visual_asset_inventory.py scripts/prepare_visual_candidates_v3.py scripts/prepare_visual_candidate_batch.py scripts/select_textbook_visual_sources.py scripts/select_textbook_source_pair.py scripts/validate_textbook_extraction_artifacts.py scripts/build_visual_lesson_attachment_manifest.py scripts/update_visual_catalog_index.py scripts/analyze_visual_inventory_with_ollama.py scripts/quantaedge_textbook_pipeline.py scripts/textbook_pipeline_handoff.py scripts/report_textbook_pair_progress.py scripts/quantaedge_layers_6_8.py
+          python -m unittest discover -s tests -p "test_plan_textbook_layer45_matrix.py" -v
+          python -m unittest discover -s tests -p "test_select_textbook_source_pair.py" -v
+          python -m unittest discover -s tests -p "test_textbook_pipeline_handoff.py" -v
+          python -m unittest discover -s tests -p "test_report_textbook_pair_progress.py" -v
+          python -m unittest discover -s tests -p "test_textbook_pair_workflow_integration.py" -v
           python -m unittest discover -s tests -p "test_select_textbook_visual_sources.py" -v
           python -m unittest discover -s tests -p "test_validate_textbook_extraction_artifacts.py" -v
           python -m unittest discover -s tests -p "test_extract_visual_asset_inventory.py" -v
