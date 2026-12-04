@@ -42,6 +42,12 @@ def default_state() -> dict[str, Any]:
         "classes": [6, 7, 8],
         "generation": 0,
         "max_parallel": 2,
+        "vision_model": "qwen2.5vl:3b",
+        "generation_model": "qwen3.5:4b",
+        "max_model_calls": 6,
+        "checkpoint_every": 2,
+        "checkpoint_batch_size": "10",
+        "allow_experimental_model": False,
         "requested_action": "pause",
         "reason": "Initial safe default; a manual operator Start is required.",
         "created_at": now,
@@ -70,6 +76,16 @@ def validate_state(value: Any) -> dict[str, Any]:
         raise ControlError("The textbook operations control must never authorize publication.")
     if value.get("automatic_launch_enabled") is not False:
         raise ControlError("Automatic textbook launch is not supported; manual start is required.")
+    if not isinstance(value.get("allow_experimental_model", False), bool):
+        raise ControlError("allow_experimental_model must be a boolean.")
+    if not 1 <= int(value.get("max_model_calls", 6)) <= 20:
+        raise ControlError("Stored max_model_calls must be in 1..20.")
+    if int(value.get("checkpoint_every", 2)) not in {1, 2, 3, 5}:
+        raise ControlError("Stored checkpoint_every must be one of 1, 2, 3 or 5.")
+    if str(value.get("checkpoint_batch_size", "10")) not in {"5", "10"}:
+        raise ControlError("Stored checkpoint_batch_size must be 5 or 10.")
+    if not str(value.get("generation_model", "")).strip() or not str(value.get("vision_model", "")).strip():
+        raise ControlError("Stored local model tags must be non-empty.")
     return value
 
 
@@ -137,7 +153,10 @@ def update_legacy_resume_control(repo: Path, *, active: bool, reason: str) -> li
 
 def change_state(repo: Path, action: str, *, stage: str = "all",
                  classes: list[int] | None = None, max_parallel: int = 2,
-                 reason: str = "") -> dict[str, Any]:
+                 reason: str = "", allow_experimental_model: bool = False,
+                 generation_model: str = "qwen3.5:4b", vision_model: str = "qwen2.5vl:3b",
+                 max_model_calls: int = 6, checkpoint_every: int = 2,
+                 checkpoint_batch_size: str = "10") -> dict[str, Any]:
     """Apply a guarded operator transition; never kills a worker process."""
     current = local_state(repo)
     status = current["status"]
@@ -154,6 +173,16 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
             raise ControlError(f"Unsupported textbook stage: {stage}")
         if max_parallel not in {1, 2, 4, 8}:
             raise ControlError("max_parallel must be one of 1, 2, 4 or 8.")
+        if not 1 <= max_model_calls <= 20:
+            raise ControlError("max_model_calls must be in 1..20.")
+        if checkpoint_every not in {1, 2, 3, 5}:
+            raise ControlError("checkpoint_every must be one of 1, 2, 3 or 5.")
+        if str(checkpoint_batch_size) not in {"5", "10"}:
+            raise ControlError("checkpoint_batch_size must be 5 or 10.")
+        if not str(generation_model).strip() or not str(vision_model).strip():
+            raise ControlError("Model tags must be non-empty.")
+        if stage in {"all", "layers_6_8"} and not allow_experimental_model:
+            raise ControlError("Explicit allow_experimental_model acknowledgement is required for generation stages.")
         selected = classes or [6, 7, 8]
         if not selected or any(item not in {6, 7, 8} for item in selected):
             raise ControlError("Class scope must contain one or more of Classes 6, 7 or 8.")
@@ -164,6 +193,12 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
             "classes": sorted(set(selected)),
             "generation": int(current.get("generation", 0)) + 1,
             "max_parallel": max_parallel,
+            "generation_model": str(generation_model).strip(),
+            "vision_model": str(vision_model).strip(),
+            "max_model_calls": max_model_calls,
+            "checkpoint_every": checkpoint_every,
+            "checkpoint_batch_size": str(checkpoint_batch_size),
+            "allow_experimental_model": allow_experimental_model,
             "requested_action": action,
             "reason": reason or f"Manual operator {action}.",
             "updated_at": now,
@@ -280,6 +315,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stage", choices=sorted(STAGES), default="all")
     parser.add_argument("--classes", type=int, nargs="+", choices=(6, 7, 8), default=[6, 7, 8])
     parser.add_argument("--max-parallel", type=int, choices=(1, 2, 4, 8), default=2)
+    parser.add_argument("--allow-experimental-model", action="store_true")
+    parser.add_argument("--generation-model", default="qwen3.5:4b")
+    parser.add_argument("--vision-model", default="qwen2.5vl:3b")
+    parser.add_argument("--max-model-calls", type=int, default=6)
+    parser.add_argument("--checkpoint-every", type=int, choices=(1, 2, 3, 5), default=2)
+    parser.add_argument("--checkpoint-batch-size", choices=("5", "10"), default="10")
     parser.add_argument("--branch", default=DEFAULT_BRANCH)
     parser.add_argument("--reason", default="")
     args = parser.parse_args(argv)
@@ -293,6 +334,10 @@ def main(argv: list[str] | None = None) -> int:
             state = change_state(
                 repo, args.action, stage=args.stage, classes=args.classes,
                 max_parallel=args.max_parallel, reason=args.reason,
+                allow_experimental_model=args.allow_experimental_model,
+                generation_model=args.generation_model, vision_model=args.vision_model,
+                max_model_calls=args.max_model_calls, checkpoint_every=args.checkpoint_every,
+                checkpoint_batch_size=args.checkpoint_batch_size,
             )
         print(json.dumps(state, ensure_ascii=False, sort_keys=True))
         return 0
