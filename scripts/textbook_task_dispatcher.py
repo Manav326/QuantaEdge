@@ -191,7 +191,10 @@ def start_and_dispatch(repo: Path, repository: str, token: str, values: dict[str
     )
     state = change_state(
         repo.resolve(), "start", stage=plan["stage"], classes=plan["classes"],
-        max_parallel=int(values.get("max_parallel", 2)), reason=reason,
+        max_parallel=int(
+            plan["inputs"].get("download_workers", values.get("max_parallel", 2))
+            if plan["stage"] == "cache" else values.get("max_parallel", 2)
+        ), reason=reason,
         allow_experimental_model=bool(values.get("allow_experimental_model")),
         generation_model=str(values.get("generation_model") or "qwen3.5:4b"),
         vision_model=str(values.get("vision_model") or "qwen2.5vl:3b"),
