@@ -177,6 +177,65 @@ class TextbookPairProgressReportTests(unittest.TestCase):
         self.assertIn("Not recorded", markdown)
         self.assertIn("model-seconds, not wall-clock time", markdown)
 
+    def test_running_layer_uses_median_of_two_completed_same_class_samples(self):
+        ids = self.pair["book_ids_csv"].split(",")
+        slugs = self.pair["source_slugs_csv"].split(",")
+        for elapsed, book_id, slug in zip((10, 20), ids, slugs, strict=True):
+            self.mark_book_complete(book_id, slug)
+            extraction = self.root / "data" / "textbook-extractions" / "class-6" / (
+                "english" if "english" in book_id else "hindi"
+            ) / "pages"
+            manifest_path = next(extraction.glob(f"*.manifest.json"))
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["timing"] = {
+                "layer": 0,
+                "status": "COMPLETE",
+                "started_at": "2026-12-04T10:00:00Z",
+                "completed_at": "2026-12-04T10:00:20Z",
+                "total_elapsed_seconds": elapsed,
+                "timing_basis": "measured extraction",
+            }
+            self.write_json(manifest_path, manifest)
+
+        maths_source = next(
+            item for item in BOOKS
+            if item["class_no"] == "6"
+            and item["book_id"] == "ncert-c6-english-fegp1"
+        )
+        running_dir = self.root / "data" / "textbook-extractions" / "class-6" / "english" / "pages"
+        running_sha = "c" * 64
+        self.write_json(running_dir / f"{running_sha}.manifest.json", {
+            "schema_version": 1,
+            "book_id": maths_source["book_id"],
+            "class": 6,
+            "language": "english",
+            "scope": "SUBJECT_BOOK",
+            "content_state": "DRAFT_EXTRACTION_ONLY_REQUIRES_REVIEW",
+            "original_book_sha256": running_sha,
+            "page_count": 2,
+            "completed_pages": 0,
+            "text_jsonl": f"{running_sha}.jsonl",
+            "timing": {
+                "layer": 0,
+                "status": "RUNNING",
+                "started_at": "2026-12-04T10:00:00Z",
+                "timing_basis": "measured extraction in progress",
+            },
+        })
+
+        report = build_report(self.root)
+        maths_pair = next(
+            item for item in report["classes"][0]["pairs"]
+            if item["subject_book_label"] == "Maths"
+        )
+        english = next(item for item in maths_pair["languages"] if item["language"] == "english")
+        extraction_timing = english["layer_timings"][0]
+        self.assertEqual("RUNNING", extraction_timing["status"])
+        self.assertEqual(2, extraction_timing["historical_sample_count"])
+        self.assertEqual(15.0, extraction_timing["estimated_total_seconds"])
+        self.assertEqual(15.0, extraction_timing["estimated_remaining_seconds"])
+        self.assertIn("Median of 2 measured completed runs", extraction_timing["estimate_basis"])
+
     def test_measured_timing_is_reported_for_all_nine_layers(self):
         book_id = self.pair["book_ids_csv"].split(",")[0]
         slug = self.pair["source_slugs_csv"].split(",")[0]

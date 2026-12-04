@@ -540,7 +540,7 @@ def build_report(repo_root: Path) -> dict[str, Any]:
         values.sort()
         if len(values) >= 2:
             mid = len(values) // 2
-            medians[layer] = values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+            medians[(grade, layer)] = values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
     # Layers 6, 7 and 8 can be generated in one shared source-segment run.
     # Reuse the shared-run estimate for Layers 6/8 unless explicit isolated timings exist.
     for grade in ("6", "7", "8"):
