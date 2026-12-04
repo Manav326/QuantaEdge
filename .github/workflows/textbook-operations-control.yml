@@ -12,7 +12,7 @@ on:
       stage:
         description: "all runs extraction → bilingual Layers 1–5 → benchmark + Layers 6–8"
         type: choice
-        options: ["all", "extraction", "layers_1_5", "benchmark", "layers_6_8"]
+        options: ["all", "cache", "extraction", "layers_1_5", "benchmark", "layers_6_8"]
         default: "all"
         required: true
       class_no:
@@ -175,6 +175,20 @@ jobs:
         run: |
           set -euo pipefail
           case "$STAGE" in
+            cache)
+              workflow="textbook-cache.yml"
+              cache_class=0
+              if [[ "$CLASS_SCOPE" != "all" ]]; then cache_class="$CLASS_SCOPE"; fi
+              python - "$cache_class" "$MAX_PARALLEL" > "$RUNNER_TEMP/dispatch-payload.json" <<'PY'
+          import json,sys
+          print(json.dumps({"ref":"main","inputs":{
+              "language":"both","class_no":int(sys.argv[1]),"download_artifacts":False,
+              "book_code":"","max_books":0,"refresh":False,
+              "download_workers":int(sys.argv[2]),"push_batch_size":2,
+              "retry_rounds":3,"repair_queue":False
+          }},separators=(",",":")))
+          PY
+              ;;
             all|extraction)
               workflow="textbook-extraction-pilot.yml"
               python - "$CLASS_SCOPE" > "$RUNNER_TEMP/dispatch-payload.json" <<'PY'
