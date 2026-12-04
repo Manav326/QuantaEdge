@@ -737,6 +737,57 @@ jobs:
         if: always() && (env.ANALYSIS_MODE == 'analyze_all' || env.ANALYSIS_MODE == 'resume_layers_4_5')
         run: docker rm -f quantaedge-ollama >/dev/null 2>&1 || true
 
+      - name: Persist source-bound bilingual pair handoffs
+        if: always() && env.BOOK_PAIR_ID != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from scripts.plan_textbook_layer45_matrix import BOOK_PAIRS
+          from scripts.textbook_pipeline_handoff import (
+              pair_for_id, pair_sources, record_book_checkpoint, record_handoff,
+              validate_layer4_book, validate_pair_completion,
+          )
+          from scripts.quantaedge_textbook_pipeline import git_checkpoint
+
+          root = Path.cwd()
+          pair_id = os.environ["BOOK_PAIR_ID"]
+          pair = pair_for_id(pair_id)
+          expected_slugs = os.environ["SOURCE_SLUGS_CSV"].split(",")
+          registered = {source["book_slug"] for source in pair_sources(pair)}
+          if set(expected_slugs) != registered or len(expected_slugs) != 2:
+              raise SystemExit(f"{pair_id}: workflow matrix source slugs differ from canonical pair registry.")
+
+          paths = []
+          for slug in expected_slugs:
+              paths.extend(record_book_checkpoint(root, slug))
+
+          sources = pair_sources(pair)
+          layer4_ok = all(validate_layer4_book(root, source)[0] for source in sources)
+          layer5_ok, blockers = validate_pair_completion(root, pair)
+          if layer4_ok:
+              result = record_handoff(root, pair, 4, "COMPLETE", reason_code="BILINGUAL_LAYER4_CROSSWALK_VALID")
+          else:
+              result = record_handoff(root, pair, 4, "CHECKPOINTED", reason_code="BILINGUAL_LAYER4_INCOMPLETE",
+                                      message="One or both language editions still need Layer 4 work.")
+          paths.extend([result["current_path"], result["events_path"], result["run_path"]])
+
+          status = "COMPLETE" if layer5_ok else ("CHECKPOINTED" if paths else "BLOCKED")
+          result = record_handoff(root, pair, 5, status,
+                                  reason_code="BILINGUAL_LAYER5_CROSSWALK_VALID" if layer5_ok else "BILINGUAL_LAYER5_INCOMPLETE",
+                                  message="Both language editions passed the full source/hash/asset crosswalk." if layer5_ok
+                                          else "; ".join(blockers[:20]) or "Durable pair checkpoint recorded; resume required.")
+          paths.extend([result["current_path"], result["events_path"], result["run_path"]])
+          unique_paths = sorted(set(path for path in paths if (root / path).is_file()))
+          if unique_paths:
+              git_checkpoint(root, unique_paths, f"checkpoint(content): persist bilingual handoff {pair_id}")
+          print(json.dumps({"book_pair_id": pair_id, "layer4": "COMPLETE" if layer4_ok else "CHECKPOINTED",
+                            "layer5": result["status"], "blockers": blockers[:20],
+                            "committed_handoff_paths": unique_paths, "publication_allowed": False}, indent=2))
+          PY
+
       - name: Summarize integrated eight-layer pipeline
         if: always() && (env.ANALYSIS_MODE == 'analyze_all' || env.ANALYSIS_MODE == 'resume_layers_4_5')
         shell: bash
