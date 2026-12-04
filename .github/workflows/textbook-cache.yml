@@ -158,7 +158,7 @@ jobs:
             echo "Running targeted NCERT repair queue. Each verified whole book is published to its existing class/medium :latest image before moving to the next title."
             failures=0
             operator_yield=false
-          processed=0
+            processed=0
             while IFS=$'\t' read -r grade medium code title; do
               [ -n "$code" ] || continue
               processed=$((processed + 1))
@@ -173,6 +173,7 @@ jobs:
                 echo "CACHE_OPERATOR_YIELDED after class=$grade medium=$medium code=$code; completed GHCR batches are preserved."
                 operator_yield=true
                 echo "operator_yield_requested=true" >> "$GITHUB_OUTPUT"
+                echo "::endgroup::"
                 break
               elif [ "$command_status" -ne 0 ] || ! grep -Fq '"content_incomplete": false' "$output_file"; then
                 echo "REPAIR_NOT_VERIFIED class=$grade medium=$medium code=$code; inspect the report above."
