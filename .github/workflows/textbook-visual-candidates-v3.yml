@@ -11,11 +11,11 @@ on:
         options: ["process", "rebuild_corrections"]
         default: "process"
       class_no:
-        description: "Prepare candidates for this complete bilingual class source set"
+        description: "Prepare one class or the complete Class 6–8 bilingual source set"
         required: true
         type: choice
-        options: ["6", "7", "8"]
-        default: "7"
+        options: ["all", "6", "7", "8"]
+        default: "all"
       analysis_mode:
         description: "Prepare only, run Layers 1–5, resume missing Layer 1–3 book checkpoints, or resume Layer 4–5 analysis without rebuilding candidates"
         required: true
@@ -33,6 +33,12 @@ on:
         type: choice
         options: ["5", "10"]
         default: "10"
+      max_parallel:
+        description: "Maximum simultaneous bilingual pair workers"
+        required: true
+        type: choice
+        options: ["1", "2", "4", "8"]
+        default: "2"
 
   workflow_call:
     inputs:
@@ -52,6 +58,11 @@ on:
         description: "Assets between durable checkpoint savepoints"
         required: true
         type: string
+      max_parallel:
+        description: "Maximum simultaneous bilingual pair workers"
+        required: false
+        type: string
+        default: "2"
 
 permissions:
   contents: write
@@ -153,7 +164,7 @@ jobs:
       yielded: ${{ steps.layer45_run.outputs.yielded || 'false' }}
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -177,6 +188,8 @@ jobs:
           python-version: "3.12"
       - name: Restore isolated textbook state
         run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
+      - name: Require explicit global operator start for this processing stage
+        run: python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage layers_1_5
 
       - name: Validate inputs and run regression tests
         shell: bash
