@@ -189,9 +189,9 @@ jobs:
           set -euo pipefail
           case "$STAGE" in
             cache)
+              [[ "$CLASS_SCOPE" != "all" ]] || { echo "::error::Cache stage requires one class (6, 7 or 8) so the global lock records the exact scope."; exit 2; }
               workflow="textbook-cache.yml"
-              cache_class=0
-              if [[ "$CLASS_SCOPE" != "all" ]]; then cache_class="$CLASS_SCOPE"; fi
+              cache_class="$CLASS_SCOPE"
               python - "$cache_class" "$MAX_PARALLEL" > "$RUNNER_TEMP/dispatch-payload.json" <<'PY'
           import json,sys
           print(json.dumps({"ref":"main","inputs":{
