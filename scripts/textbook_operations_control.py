@@ -159,7 +159,7 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
                  generation_model: str = "qwen3.5:4b", vision_model: str = "qwen2.5vl:3b",
                  max_model_calls: int = 6, checkpoint_every: int = 2,
                  checkpoint_batch_size: str = "10",
-                 max_automatic_resume_rounds: int = 3) -> dict[str, Any]:
+                 max_automatic_resume_rounds: int = 3, task: str = "") -> dict[str, Any]:
     """Apply a guarded operator transition; never kills a worker process."""
     current = local_state(repo)
     status = current["status"]
@@ -202,6 +202,7 @@ def change_state(repo: Path, action: str, *, stage: str = "all",
             "stage": stage,
             "classes": sorted(set(selected)),
             "generation": int(current.get("generation", 0)) + 1,
+            "task": str(task or "").strip(),
             "max_parallel": max_parallel,
             "generation_model": str(generation_model).strip(),
             "vision_model": str(vision_model).strip(),
@@ -355,6 +356,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--checkpoint-every", type=int, choices=(1, 2, 3, 5), default=2)
     parser.add_argument("--checkpoint-batch-size", choices=("5", "10"), default="10")
     parser.add_argument("--max-automatic-resume-rounds", type=int, default=3)
+    parser.add_argument("--task", default="")
     parser.add_argument("--branch", default=DEFAULT_BRANCH)
     parser.add_argument("--reason", default="")
     args = parser.parse_args(argv)
@@ -373,6 +375,7 @@ def main(argv: list[str] | None = None) -> int:
                 max_model_calls=args.max_model_calls, checkpoint_every=args.checkpoint_every,
                 checkpoint_batch_size=args.checkpoint_batch_size,
                 max_automatic_resume_rounds=args.max_automatic_resume_rounds,
+                task=args.task,
             )
         print(json.dumps(state, ensure_ascii=False, sort_keys=True))
         return 0
