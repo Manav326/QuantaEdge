@@ -40,5 +40,19 @@ class PlanTextbookLayers68MatrixTests(unittest.TestCase):
         self.assertTrue(all(isinstance(row["class_no"], str) for row in rows))
 
 
+    def test_exact_source_book_selection_returns_one_edition(self):
+        rows = plan_sources("7", "ncert-c7-hindi-ghgp2")
+        self.assertEqual(1, len(rows))
+        self.assertEqual("ncert-c7-hindi-ghgp2", rows[0]["book_id"])
+        self.assertEqual("class7-hi-maths-part2-5262dc75", rows[0]["book_slug"])
+
+    def test_source_book_must_match_selected_class(self):
+        with self.assertRaisesRegex(ValueError, "not part of the selected class scope"):
+            plan_sources("7", "ncert-c8-english-hecu1")
+
+    def test_all_source_books_remain_default_for_class_scope(self):
+        self.assertEqual(6, len(plan_sources("7", "all")))
+
+
 if __name__ == "__main__":
     unittest.main()
