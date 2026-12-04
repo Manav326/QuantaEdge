@@ -586,15 +586,54 @@ def changed_correction_paths(event_path,root):
 
 def rebuild_corrections(args):
     root=args.repo_root.resolve()
-    for overlay,exists in changed_correction_paths(args.event,root):
+    class_scope=str(getattr(args,"class_no","all") or "all").strip().lower()
+    pair_id=str(getattr(args,"book_pair_id","all") or "all").strip()
+    if class_scope not in {"all","6","7","8"}:
+        raise ValueError("class_no must be all, 6, 7 or 8")
+    from scripts.plan_textbook_layer45_matrix import BOOK_PAIRS
+    selected_pairs=[pair for pair in BOOK_PAIRS if class_scope=="all" or pair["class_no"]==class_scope]
+    if pair_id!="all":
+        pair=next((item for item in selected_pairs if item["book_pair_id"]==pair_id),None)
+        if pair is None:
+            raise ValueError(f"book_pair_id {pair_id!r} is not part of class scope {class_scope!r}")
+        selected_pairs=[pair]
+
+    event_path=getattr(args,"event",None)
+    changed=changed_correction_paths(event_path,root) if event_path else []
+    if changed:
+        selected_slugs={slug for pair in selected_pairs for slug in pair["source_slugs_csv"].split(",")}
+        overlays=[(overlay,exists) for overlay,exists in changed if overlay.parent.name in selected_slugs]
+    else:
+        overlays=[]
+        for pair in selected_pairs:
+            grade=pair["class_no"]
+            for slug in pair["source_slugs_csv"].split(","):
+                overlay=root/"data"/"textbook-content-pipeline"/f"class-{grade}"/"books"/slug/"visual-analysis-corrections.v1.json"
+                if overlay.is_file():
+                    overlays.append((overlay,True))
+
+    rebuilt=[]
+    for overlay,exists in overlays:
         lp=overlay.parent/"coverage-ledger.v1.json"
-        if not lp.is_file():raise ValueError(f"No prior Layer 5 ledger for {overlay}. Run its class pipeline first.")
+        if not lp.is_file():
+            raise ValueError(f"No prior Layer 5 ledger for {overlay}. Run its class pipeline first.")
         paths=read_json(lp).get("source_paths",{})
         keys=("inventory","raw_analysis","manifest","text_jsonl","effective_analysis_output","coverage_ledger_output")
-        if any(not paths.get(k) for k in keys):raise ValueError(f"Ledger source paths missing for {overlay}.")
+        if any(not paths.get(k) for k in keys):
+            raise ValueError(f"Ledger source paths missing for {overlay}.")
         pick=lambda key:root/paths[key]
-        out=build_coverage_ledger(pick("inventory"),pick("raw_analysis"),pick("manifest"),pick("text_jsonl"),pick("effective_analysis_output"),pick("coverage_ledger_output"),corrections_path=overlay if exists else None,repo_root=root)
-        print(json.dumps({"overlay":rel(overlay,root),"ledger_status":out["ledger_status"],"corrections_applied":out["summary"]["corrections_applied"],"raw_layer4_preserved":True}))
+        out=build_coverage_ledger(
+            pick("inventory"),pick("raw_analysis"),pick("manifest"),pick("text_jsonl"),
+            pick("effective_analysis_output"),pick("coverage_ledger_output"),
+            corrections_path=overlay if exists else None,repo_root=root,
+        )
+        item={"overlay":rel(overlay,root),"ledger_status":out["ledger_status"],
+              "corrections_applied":out["summary"]["corrections_applied"],"raw_layer4_preserved":True}
+        rebuilt.append(item)
+        print(json.dumps(item))
+    if not rebuilt:
+        print(json.dumps({"status":"NO_CORRECTION_OVERLAYS","class_scope":class_scope,
+                          "book_pair_id":pair_id,"model_calls":0,"publication_allowed":False}))
     return 0
 
 def main(argv=None):
@@ -603,7 +642,7 @@ def main(argv=None):
     q=sub.add_parser("ledger")
     for k in ("inventory","raw-analysis","manifest","text-jsonl","effective-output","ledger-output"):q.add_argument("--"+k,type=Path,required=True)
     q.add_argument("--corrections",type=Path);q.add_argument("--repo-root",type=Path,default=Path.cwd())
-    q=sub.add_parser("rebuild-corrections");q.add_argument("--event",type=Path,required=True);q.add_argument("--repo-root",type=Path,default=Path.cwd())
+     q=sub.add_parser("rebuild-corrections");q.add_argument("--event",type=Path);q.add_argument("--class-no",choices=("all","6","7","8"),default="all");q.add_argument("--book-pair-id",default="all");q.add_argument("--repo-root",type=Path,default=Path.cwd())
     a=p.parse_args(argv)
     try:
         if a.mode=="run":return run_layers(a)
