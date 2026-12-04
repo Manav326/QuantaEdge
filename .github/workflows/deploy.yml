@@ -107,7 +107,11 @@ jobs:
               raise SystemExit("Evidence does not list the four exact production service images.")
 
           checks=evidence.get("checks") or {}
-          for key in ("api","content","android","api_image","web_image","admin_image","people_image"):
+          for key in (
+              "api", "content", "android",
+              "student_assessment_e2e", "admin_assessment_e2e", "android_assessment",
+              "api_image", "web_image", "admin_image", "people_image",
+          ):
               if checks.get(key) not in {"success","skipped"}:
                   raise SystemExit(f"Required check {key} is not successful or legitimately skipped.")
           if evidence.get("images_built_this_run") is True:
