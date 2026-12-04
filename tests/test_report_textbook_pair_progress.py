@@ -199,7 +199,8 @@ class TextbookPairProgressReportTests(unittest.TestCase):
                      "timing": {"layer": 1, "status": "COMPLETE", "started_at": "2026-12-04T10:00:10Z",
                                 "completed_at": "2026-12-04T10:00:15Z", "attempt_elapsed_seconds": 5,
                                 "total_elapsed_seconds": 5, "timing_basis": "measured inventory"},
-                     "source": inventory.get("source"), "assets": inventory.get("assets", [])}
+                     "source": inventory.get("source"),
+                     "summary": {"pages_scanned": 1}, "assets": inventory.get("assets", [])}
         self.write_json(inventory_path, inventory)
 
         candidate_dir = self.root / "data" / "textbook-visual-candidates-v3" / slug
@@ -213,12 +214,17 @@ class TextbookPairProgressReportTests(unittest.TestCase):
         raw_path = visual / "visual-analysis-qwen2.5vl-3b.v1.json"
         raw = json.loads(raw_path.read_text(encoding="utf-8"))
         raw_results = raw.pop("results")
-        raw.update({"layer_status": "COMPLETE", "started_at": "2026-12-04T10:00:22Z",
-                    "attempt_started_at": "2026-12-04T10:00:22Z", "completed_at": "2026-12-04T10:00:30Z",
-                    "elapsed_seconds_this_attempt": 8})
-        raw["summary"].update({"duration_sample_count": 5, "total_model_seconds_recorded": 7,
-                               "estimated_model_seconds_remaining": 0})
-        raw["results"] = raw_results
+        # Keep root timing metadata before the potentially large results array, matching
+        # the production checkpoint's bounded-prefix reader contract.
+        raw = {
+            **{key: value for key, value in raw.items() if key not in {"results", "summary"}},
+            "layer_status": "COMPLETE", "started_at": "2026-12-04T10:00:22Z",
+            "attempt_started_at": "2026-12-04T10:00:22Z", "completed_at": "2026-12-04T10:00:30Z",
+            "elapsed_seconds_this_attempt": 8,
+            "summary": {**raw["summary"], "duration_sample_count": 5, "total_model_seconds_recorded": 7,
+                        "estimated_model_seconds_remaining": 0},
+            "results": raw_results,
+        }
         self.write_json(raw_path, raw)
 
         ledger_path = self.root / "data" / "textbook-content-pipeline" / f"class-{grade}" / "books" / slug / "coverage-ledger.v1.json"
