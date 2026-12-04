@@ -70,6 +70,7 @@ def plan_matrix(
     *,
     repo_root: Path | None = None,
     skip_completed: bool = False,
+    book_pair_id: str = "",
 ) -> list[dict[str, str]]:
     """Return one runner per bilingual pair; the shared catalog index is finalized once afterward."""
     grades: tuple[str, ...] = ()
@@ -103,6 +104,14 @@ def plan_matrix(
 
     if pair_sharded:
         planned = [dict(pair) for pair in BOOK_PAIRS if pair["class_no"] in grades]
+        requested_pair = str(book_pair_id or "").strip()
+        if requested_pair and requested_pair != "all":
+            selected_pair = next((pair for pair in planned if pair["book_pair_id"] == requested_pair), None)
+            if selected_pair is None:
+                raise ValueError(
+                    f"book_pair_id {requested_pair!r} is not part of the selected class scope {','.join(grades)}."
+                )
+            planned = [selected_pair]
         if skip_completed:
             root = Path(repo_root or Path.cwd())
             planned = [pair for pair in planned if not pair_complete(root, pair)]
@@ -128,6 +137,7 @@ def main() -> int:
     parser.add_argument("--head-message", default=os.environ.get("HEAD_MESSAGE", ""))
     parser.add_argument("--class-no", default=os.environ.get("INPUT_CLASS_NO", ""))
     parser.add_argument("--analysis-mode", default=os.environ.get("INPUT_ANALYSIS_MODE", ""))
+    parser.add_argument("--book-pair-id", default=os.environ.get("INPUT_BOOK_PAIR_ID", ""))
     parser.add_argument("--github-output", type=Path, default=Path(os.environ["GITHUB_OUTPUT"]) if os.environ.get("GITHUB_OUTPUT") else None)
     args = parser.parse_args()
     try:
@@ -137,6 +147,7 @@ def main() -> int:
             args.class_no,
             args.analysis_mode,
             skip_completed=args.analysis_mode == "resume_layers_4_5",
+            book_pair_id=args.book_pair_id,
         )
     except ValueError as exc:
         parser.error(str(exc))
