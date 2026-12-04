@@ -1047,7 +1047,7 @@ jobs:
           contains(github.event.head_commit.message || '', '[resume-visual-layers-4-5-class-7]') ||
           contains(github.event.head_commit.message || '', '[resume-visual-layers-4-5-class-8]')
         )) ||
-        (github.event_name == 'workflow_dispatch' && inputs.analysis_mode == 'resume_layers_4_5') ||
+        (github.event_name == 'workflow_dispatch' && (inputs.analysis_mode == 'resume_layers_4_5' || inputs.analysis_mode == 'analyze_all')) ||
         (github.event_name == 'workflow_call' && inputs.analysis_mode == 'resume_layers_4_5')
       )
     runs-on: ubuntu-latest
