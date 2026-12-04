@@ -187,6 +187,7 @@ jobs:
           python -m unittest discover -s tests -p "test_quantaedge_layers_6_8.py" -v
           python -m unittest discover -s tests -p "test_workflow_resume_entrypoints.py" -v
           python -m unittest discover -s tests -p "test_textbook_task_dispatcher.py" -v
+          python -m unittest discover -s tests -p "test_textbook_registry.py" -v
       - name: Optionally pull and checksum every Class 6–8 cache image
         if: inputs.pull_live_registry == true
         env:
