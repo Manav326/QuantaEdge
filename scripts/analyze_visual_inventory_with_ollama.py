@@ -344,7 +344,7 @@ def analyze_one(
     payload = {
         "model": model,
         "stream": False,
-        "format": "json",
+        "format": ANALYSIS_RESPONSE_SCHEMA,
         "messages": [{
             "role": "user",
             "content": prompt,
@@ -402,6 +402,7 @@ def analyze_one(
         "analysis_status": "DRAFT_REQUIRES_REVIEW",
         "analysis": analysis,
         "vision_input": vision_input,
+        "model_input_preprocessing_version": MODEL_IMAGE_PREPROCESS_VERSION,
         "human_review_required": True,
         "publication_allowed": False,
     }
