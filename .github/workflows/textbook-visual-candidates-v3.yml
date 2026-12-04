@@ -85,7 +85,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Plan one runner per whole book on resume
+      - name: Plan one runner per exact bilingual pair on resume
         id: plan_matrix
         env:
           EVENT_NAME: ${{ github.event_name }}
