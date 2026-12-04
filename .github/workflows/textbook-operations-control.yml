@@ -2,6 +2,84 @@ name: Textbook Operations Control Centre
 
 on:
   workflow_dispatch:
+    inputs:
+        action:
+          description: "Start, resume, request a cooperative pause/stop, or inspect status"
+          type: choice
+          options: ["start", "resume", "pause", "stop_all", "status"]
+          default: "status"
+          required: true
+        stage:
+          description: "all runs extraction → bilingual Layers 1–5 → benchmark + Layers 6–8"
+          type: choice
+          options: ["all", "cache", "extraction", "layers_1_5", "benchmark", "layers_6_8"]
+          default: "all"
+          required: true
+        class_no:
+          description: "One class or all Classes 6–8"
+          type: choice
+          options: ["all", "6", "7", "8"]
+          default: "all"
+          required: true
+        analysis_mode:
+          description: "Initial Layers 1–5 mode; Resume action always uses the source-bound resume mode"
+          type: choice
+          options: ["analyze_all", "prepare_only", "resume_preparation"]
+          default: "analyze_all"
+          required: true
+        vision_model:
+          description: "Local Ollama vision model for Layers 4–5"
+          type: string
+          default: "qwen2.5vl:3b"
+          required: true
+        generation_model:
+          description: "Local Ollama model for review-only structured lesson drafts"
+          type: string
+          default: "qwen3.5:4b"
+          required: true
+        max_model_calls:
+          description: "Maximum model calls per source book"
+          type: number
+          default: 6
+          required: true
+        checkpoint_every:
+          description: "Layers 6–8 durable checkpoint interval"
+          type: choice
+          options: ["1", "2", "3", "5"]
+          default: "2"
+          required: true
+        checkpoint_batch_size:
+          description: "Layer 4–5 visual assets per durable batch"
+          type: choice
+          options: ["5", "10"]
+          default: "10"
+          required: true
+        max_automatic_resume_rounds:
+          description: "Maximum automatic Layers 6–8 resume rounds before pausing for an operator decision (1–10)"
+          type: number
+          default: 3
+          required: true
+        max_parallel:
+          description: "Global pair/book worker budget (1–8)"
+          type: choice
+          options: ["1", "2", "4", "8"]
+          default: "2"
+          required: true
+        confirm_expensive_processing:
+          description: "Required acknowledgement before Start or Resume launches any extraction/model processing"
+          type: boolean
+          default: false
+          required: true
+        allow_experimental_model:
+          description: "Explicit permission for unapproved Layers 6–8 draft generation (still review-only)"
+          type: boolean
+          default: false
+          required: true
+        reason:
+          description: "Optional operator note for the audit trail"
+          type: string
+          required: false
+  
   workflow_run:
     workflows:
       - "QuantaEdge Textbook Cache"
@@ -14,84 +92,6 @@ on:
       - "Mirror verified textbook extraction artifact to main"
     types: [completed]
     branches: [main]
-    inputs:
-      action:
-        description: "Start, resume, request a cooperative pause/stop, or inspect status"
-        type: choice
-        options: ["start", "resume", "pause", "stop_all", "status"]
-        default: "status"
-        required: true
-      stage:
-        description: "all runs extraction → bilingual Layers 1–5 → benchmark + Layers 6–8"
-        type: choice
-        options: ["all", "cache", "extraction", "layers_1_5", "benchmark", "layers_6_8"]
-        default: "all"
-        required: true
-      class_no:
-        description: "One class or all Classes 6–8"
-        type: choice
-        options: ["all", "6", "7", "8"]
-        default: "all"
-        required: true
-      analysis_mode:
-        description: "Initial Layers 1–5 mode; Resume action always uses the source-bound resume mode"
-        type: choice
-        options: ["analyze_all", "prepare_only", "resume_preparation"]
-        default: "analyze_all"
-        required: true
-      vision_model:
-        description: "Local Ollama vision model for Layers 4–5"
-        type: string
-        default: "qwen2.5vl:3b"
-        required: true
-      generation_model:
-        description: "Local Ollama model for review-only structured lesson drafts"
-        type: string
-        default: "qwen3.5:4b"
-        required: true
-      max_model_calls:
-        description: "Maximum model calls per source book"
-        type: number
-        default: 6
-        required: true
-      checkpoint_every:
-        description: "Layers 6–8 durable checkpoint interval"
-        type: choice
-        options: ["1", "2", "3", "5"]
-        default: "2"
-        required: true
-      checkpoint_batch_size:
-        description: "Layer 4–5 visual assets per durable batch"
-        type: choice
-        options: ["5", "10"]
-        default: "10"
-        required: true
-      max_automatic_resume_rounds:
-        description: "Maximum automatic Layers 6–8 resume rounds before pausing for an operator decision (1–10)"
-        type: number
-        default: 3
-        required: true
-      max_parallel:
-        description: "Global pair/book worker budget (1–8)"
-        type: choice
-        options: ["1", "2", "4", "8"]
-        default: "2"
-        required: true
-      confirm_expensive_processing:
-        description: "Required acknowledgement before Start or Resume launches any extraction/model processing"
-        type: boolean
-        default: false
-        required: true
-      allow_experimental_model:
-        description: "Explicit permission for unapproved Layers 6–8 draft generation (still review-only)"
-        type: boolean
-        default: false
-        required: true
-      reason:
-        description: "Optional operator note for the audit trail"
-        type: string
-        required: false
-
 permissions:
   contents: write
   actions: write
