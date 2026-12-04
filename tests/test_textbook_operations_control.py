@@ -106,6 +106,12 @@ class TextbookOperationsControlTests(unittest.TestCase):
             with self.assertRaisesRegex(control.ControlError, "fetch denied"):
                 control.guard(self.repo, "layers_1_5")
 
+    def test_layers_6_to_8_stage_also_allows_the_benchmark_substage(self):
+        state = self.write_state(status="RUNNING", stage="layers_6_8")
+        with patch.object(control, "remote_state", return_value=state):
+            self.assertEqual(state, control.guard(self.repo, "benchmark"))
+            self.assertEqual(state, control.guard(self.repo, "layers_6_8"))
+
     def test_invalid_publication_or_automatic_launch_flags_are_rejected(self):
         for field, value in (("publication_allowed", True), ("automatic_launch_enabled", True)):
             state = control.default_state()
