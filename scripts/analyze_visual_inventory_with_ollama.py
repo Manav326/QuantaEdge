@@ -425,6 +425,7 @@ def run_analysis(
     output_path: Path | None = None,
     resume: bool = False,
     run_id: str | None = None,
+    control_repo: Path | None = None,
 ) -> dict[str, Any]:
     if not 4096 <= num_ctx <= 32768 or not 256 <= num_predict <= 4096:
         raise ValueError("num_ctx must be 4096..32768 and num_predict must be 256..4096.")
@@ -557,6 +558,7 @@ def run_analysis(
     results_by_id = dict(previous)
     processed_this_run = 0
     processed_asset_ids: list[str] = []
+    operator_yield: dict[str, str] | None = None
 
     def checkpoint() -> dict[str, Any]:
         ordered_results = list(results_by_id.values())
@@ -632,6 +634,9 @@ def run_analysis(
             "assets_failed": failed_count,
             "assets_retryable_failures": retryable_failure_count,
             "assets_terminal_failures": terminal_failure_count,
+            "operator_yield_requested": operator_yield is not None,
+            "operator_control_status": (operator_yield or {}).get("status"),
+            "operator_control_reason": (operator_yield or {}).get("reason"),
             "assets_skipped_from_checkpoint": skipped_from_checkpoint,
             "batch_limit": max_assets,
             "publication_allowed": False,
@@ -798,6 +803,31 @@ def run_analysis(
             f"failed_total={result['summary']['assets_failed']}",
             flush=True,
         )
+
+    # Poll only after the bounded analysis batch. Each asset has already been
+    # written to the local atomic checkpoint; the outer pipeline commits this
+    # batch and its Layer 5 ledger before yielding.
+    if control_repo is not None:
+        try:
+            from scripts.textbook_operations_control import poll_control
+            decision = poll_control(control_repo.resolve(), "layers_1_5")
+            if not decision["continue"]:
+                operator_yield = {
+                    "status": str(decision["status"]),
+                    "reason": str(decision.get("reason") or "Operator requested a safe yield."),
+                }
+        except Exception as exc:
+            operator_yield = {
+                "status": "CONTROL_UNAVAILABLE",
+                "reason": f"Global operations lock could not be read; fail-closed yield: {exc}",
+            }
+    result = checkpoint()
+    if operator_yield:
+        print(
+            f"[visual-analysis] OPERATOR_YIELD status={operator_yield['status']} "
+            f"reason={operator_yield['reason']}",
+            flush=True,
+        )
         print(
             f"[progress] {source.get('book_id')}: "
             f"{result['summary']['assets_analyzed']:,}/{total_eligible:,} analyzed "
@@ -836,6 +866,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, help="Optional checkpoint path; use a model-specific path to preserve checkpoints across model comparisons.")
     parser.add_argument("--resume", action="store_true", help="Resume from the existing output checkpoint and retry failed assets.")
     parser.add_argument("--run-id", help="Optional runner-run identifier; failed assets are not retried repeatedly within that run.")
+    parser.add_argument("--control-repo", type=Path, help="Enable global operations-control polling at the end of each bounded batch.")
     parser.add_argument("--overwrite", action="store_true", help="Discard an existing checkpoint and start a fresh analysis.")
     args = parser.parse_args()
     output_path = args.output or (args.inventory.parent / "visual-analysis.v1.json")
@@ -855,6 +886,7 @@ def main(argv: list[str] | None = None) -> int:
             max_assets=args.max_assets, include_page_previews=args.include_page_previews,
             timeout=None if args.timeout == 0 else args.timeout, num_ctx=args.num_ctx, num_predict=args.num_predict,
             output_path=output_path, resume=args.resume, run_id=args.run_id,
+            control_repo=args.control_repo,
         )
     except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
         print(f"Visual analysis stopped safely: {exc}", file=sys.stderr)
