@@ -32,7 +32,7 @@ class TextbookOperationsControlTests(unittest.TestCase):
                 control.guard(self.repo, "layers_1_5")
 
     def test_start_creates_new_generation_and_keeps_publication_disabled(self):
-        with patch.object(control, "save_state", side_effect=lambda _repo, value, _message: value):
+        with patch.object(control, "save_state", side_effect=lambda *args, **kwargs: args[1]):
             state = control.change_state(
                 self.repo, "start", stage="layers_1_5", classes=[6, 7, 8], max_parallel=2
             )
@@ -67,7 +67,7 @@ class TextbookOperationsControlTests(unittest.TestCase):
         with self.assertRaisesRegex(control.ControlError, "current system state is RUNNING"):
             control.change_state(self.repo, "resume")
         self.write_state(status="PAUSED")
-        with patch.object(control, "save_state", side_effect=lambda _repo, value, _message: value):
+        with patch.object(control, "save_state", side_effect=lambda *args, **kwargs: args[1]):
             resumed = control.change_state(self.repo, "resume", stage="layers_6_8", allow_experimental_model=True)
         self.assertEqual("RUNNING", resumed["status"])
         self.assertEqual("layers_6_8", resumed["stage"])
@@ -83,7 +83,7 @@ class TextbookOperationsControlTests(unittest.TestCase):
 
     def test_pause_requests_cooperative_yield_instead_of_cancel(self):
         self.write_state(status="RUNNING", stage="all")
-        with patch.object(control, "save_state", side_effect=lambda _repo, value, _message: value):
+        with patch.object(control, "save_state", side_effect=lambda *args, **kwargs: args[1]):
             state = control.change_state(self.repo, "pause", reason="operator pause")
         self.assertEqual("PAUSE_REQUESTED", state["status"])
         self.assertEqual("pause", state["requested_action"])
@@ -91,7 +91,7 @@ class TextbookOperationsControlTests(unittest.TestCase):
 
     def test_stop_all_escalates_a_pause_request(self):
         self.write_state(status="PAUSE_REQUESTED")
-        with patch.object(control, "save_state", side_effect=lambda _repo, value, _message: value):
+        with patch.object(control, "save_state", side_effect=lambda *args, **kwargs: args[1]):
             state = control.change_state(self.repo, "stop_all")
         self.assertEqual("STOP_REQUESTED", state["status"])
         self.assertIsNotNone(state["stop_requested_at"])
@@ -109,7 +109,7 @@ class TextbookOperationsControlTests(unittest.TestCase):
         self.assertEqual("RUNNING", result["status"])
         for old, expected in (("PAUSE_REQUESTED", "PAUSED"), ("STOP_REQUESTED", "STOPPED")):
             self.write_state(status=old)
-            with patch.object(control, "save_state", side_effect=lambda _repo, value, _message: value):
+            with patch.object(control, "save_state", side_effect=lambda *args, **kwargs: args[1]):
                 result = control.change_state(self.repo, "reconcile")
             self.assertEqual(expected, result["status"])
 
@@ -173,7 +173,7 @@ class TextbookOperationsControlTests(unittest.TestCase):
             control.change_state(self.repo, "start", max_parallel=3)
 
     def test_classes_are_validated_and_deduplicated(self):
-        with patch.object(control, "save_state", side_effect=lambda _repo, value, _message: value):
+        with patch.object(control, "save_state", side_effect=lambda *args, **kwargs: args[1]):
             state = control.change_state(self.repo, "start", stage="layers_6_8", classes=[8, 6, 8], allow_experimental_model=True)
         self.assertEqual([6, 8], state["classes"])
         with self.assertRaises(control.ControlError):
