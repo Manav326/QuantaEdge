@@ -163,9 +163,10 @@ def build_task_plan(values: dict[str, Any]) -> dict[str, Any]:
             "checkpoint_every": checkpoint_every, "max_parallel": str(max_parallel),
             "allow_experimental_model": True,
         }
+        source_scope_classes = sorted({int(row["class_no"]) for row in selected})
         return {
             "task": task, "workflow": LAYERS68_WORKFLOW, "inputs": inputs,
-            "stage": "layers_6_8", "classes": selected_classes,
+            "stage": "layers_6_8", "classes": source_scope_classes,
             "state_task": task,
         }
 
