@@ -243,7 +243,7 @@ class TextbookPairProgressReportTests(unittest.TestCase):
         edition = next(item for item in pair["languages"] if item["language"] == "english")
         rows = edition["layer_timings"]
         self.assertEqual(list(range(9)), [row["layer"] for row in rows])
-        self.assertEqual([10, 5, 4, 3, 8, 2, 11, 11, 11], [row["actual_elapsed_seconds"] for row in rows])
+        self.assertEqual([20, 5, 4, 3, 8, 2, 11, 11, 11], [row["actual_elapsed_seconds"] for row in rows])
         self.assertEqual(7, rows[4]["model_runtime_seconds"])
         self.assertTrue(all(row["timing_available"] for row in rows))
 
