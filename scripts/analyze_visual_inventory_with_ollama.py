@@ -562,6 +562,8 @@ def run_analysis(
         ordered_results = list(results_by_id.values())
         analyzed_count = 0
         failed_count = 0
+        retryable_failure_count = 0
+        terminal_failure_count = 0
         for asset_id, asset_hash in current_asset_hashes.items():
             item = results_by_id.get(asset_id)
             if not isinstance(item, dict):
@@ -575,8 +577,12 @@ def run_analysis(
                 or item.get("prompt_version") != PROMPT_VERSION
             ):
                 continue
-            if item.get("analysis_status") == "ANALYSIS_ERROR":
+            if item.get("analysis_status") in {"ANALYSIS_ERROR", "ANALYSIS_ERROR_TERMINAL"}:
                 failed_count += 1
+                if item.get("analysis_status") == "ANALYSIS_ERROR_TERMINAL":
+                    terminal_failure_count += 1
+                else:
+                    retryable_failure_count += 1
                 continue
             if (
                 item.get("analysis_status") == "DRAFT_REQUIRES_REVIEW"
@@ -598,7 +604,7 @@ def run_analysis(
             float(item["duration_seconds"]) for item in ordered_results
             if isinstance(item, dict) and item.get("model") == model
             and item.get("prompt_version") == PROMPT_VERSION
-            and item.get("analysis_status") in {"DRAFT_REQUIRES_REVIEW", "ANALYSIS_ERROR"}
+            and item.get("analysis_status") in {"DRAFT_REQUIRES_REVIEW", "ANALYSIS_ERROR", "ANALYSIS_ERROR_TERMINAL"}
             and isinstance(item.get("duration_seconds"), (int, float))
             and not isinstance(item.get("duration_seconds"), bool) and item["duration_seconds"] > 0
         ]
@@ -624,6 +630,8 @@ def run_analysis(
             "assets_remaining": remaining_count,
             "assets_completion_percent": round(100 * analyzed_count / len(seen), 1) if seen else 0.0,
             "assets_failed": failed_count,
+            "assets_retryable_failures": retryable_failure_count,
+            "assets_terminal_failures": terminal_failure_count,
             "assets_skipped_from_checkpoint": skipped_from_checkpoint,
             "batch_limit": max_assets,
             "publication_allowed": False,
@@ -645,6 +653,7 @@ def run_analysis(
             "model_provider": "ollama_local",
             "model": model,
             "prompt_version": PROMPT_VERSION,
+            "model_input_preprocessing_version": MODEL_IMAGE_PREPROCESS_VERSION,
             "summary": summary,
             "results": ordered_results,
         }
@@ -759,6 +768,8 @@ def run_analysis(
                 "model_provider": "ollama_local",
                 "model": model,
                 "prompt_version": PROMPT_VERSION,
+                "model_input_preprocessing_version": MODEL_IMAGE_PREPROCESS_VERSION,
+                "attempt_count": int(existing.get("attempt_count", 0) or 0) + 1,
                 "run_id": run_id,
                 "started_at": asset_started_at,
                 "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
@@ -768,9 +779,14 @@ def run_analysis(
                 "human_review_required": True,
                 "publication_allowed": False,
             }
+            attempt_count = int(results_by_id[asset_id].get("attempt_count", 0) or 0)
+            if attempt_count >= MAX_ASSET_ANALYSIS_ATTEMPTS:
+                results_by_id[asset_id]["analysis_status"] = "ANALYSIS_ERROR_TERMINAL"
+            results_by_id[asset_id]["human_review_required"] = True
+            results_by_id[asset_id]["publication_allowed"] = False
             print(
-                f"[visual-analysis] RESULT asset_id={asset_id} status=ANALYSIS_ERROR "
-                f"duration_seconds={results_by_id[asset_id]['duration_seconds']:.1f} error={error_text}",
+                f"[visual-analysis] RESULT asset_id={asset_id} status={results_by_id[asset_id].get('analysis_status')} "
+                f"attempt={attempt_count}/{MAX_ASSET_ANALYSIS_ATTEMPTS} duration_seconds={results_by_id[asset_id]['duration_seconds']:.1f} error={error_text}",
                 flush=True,
             )
         processed_this_run += 1
