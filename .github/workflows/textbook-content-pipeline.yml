@@ -140,7 +140,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: qe-textbook-content-pipeline-\${{ github.repository }}-\${{ github.ref_name }}
+  group: qe-textbook-content-pipeline-${{ github.repository }}-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -190,8 +190,8 @@ jobs:
       - name: Optionally pull and checksum every Class 6–8 cache image
         if: inputs.pull_live_registry == true
         env:
-          GHCR_OWNER: \${{ github.repository_owner }}
-          GH_TOKEN: \${{ github.token }}
+          GHCR_OWNER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -213,8 +213,8 @@ jobs:
     steps:
       - name: Request event-driven report generation
         env:
-          GH_TOKEN: \${{ github.token }}
-          GH_REPOSITORY: \${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
@@ -251,31 +251,31 @@ jobs:
         run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
       - name: Validate task scope, persist operator state and dispatch
         env:
-          GH_TOKEN: \${{ github.token }}
-          GH_REPOSITORY: \${{ github.repository }}
-          TASK: \${{ inputs.task }}
-          CLASS_NO: \${{ inputs.class_no }}
-          BOOK_PAIR_ID: \${{ inputs.book_pair_id }}
-          ANALYSIS_MODE: \${{ inputs.analysis_mode }}
-          GENERATION_MODE: \${{ inputs.generation_mode }}
-          SOURCE_BOOK_ID: \${{ inputs.source_book_id }}
-          VISION_MODEL: \${{ inputs.vision_model }}
-          CHECKPOINT_BATCH_SIZE: \${{ inputs.checkpoint_batch_size }}
-          GENERATION_MODEL: \${{ inputs.generation_model }}
-          MAX_MODEL_CALLS: \${{ inputs.max_model_calls }}
-          CHECKPOINT_EVERY: \${{ inputs.checkpoint_every }}
-          MAX_PARALLEL: \${{ inputs.max_parallel }}
-          CONFIRM_EXPENSIVE: \${{ inputs.confirm_expensive_processing }}
-          ALLOW_EXPERIMENTAL: \${{ inputs.allow_experimental_model }}
-          CACHE_LANGUAGE: \${{ inputs.cache_language }}
-          CACHE_CLASS_NO: \${{ inputs.cache_class_no }}
-          CACHE_DOWNLOAD_ARTIFACTS: \${{ inputs.cache_download_artifacts }}
-          CACHE_BOOK_CODE: \${{ inputs.cache_book_code }}
-          CACHE_MAX_BOOKS: \${{ inputs.cache_max_books }}
-          CACHE_REFRESH: \${{ inputs.cache_refresh }}
-          CACHE_DOWNLOAD_WORKERS: \${{ inputs.cache_download_workers }}
-          CACHE_PUSH_BATCH_SIZE: \${{ inputs.cache_push_batch_size }}
-          CACHE_RETRY_ROUNDS: \${{ inputs.cache_retry_rounds }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          TASK: ${{ inputs.task }}
+          CLASS_NO: ${{ inputs.class_no }}
+          BOOK_PAIR_ID: ${{ inputs.book_pair_id }}
+          ANALYSIS_MODE: ${{ inputs.analysis_mode }}
+          GENERATION_MODE: ${{ inputs.generation_mode }}
+          SOURCE_BOOK_ID: ${{ inputs.source_book_id }}
+          VISION_MODEL: ${{ inputs.vision_model }}
+          CHECKPOINT_BATCH_SIZE: ${{ inputs.checkpoint_batch_size }}
+          GENERATION_MODEL: ${{ inputs.generation_model }}
+          MAX_MODEL_CALLS: ${{ inputs.max_model_calls }}
+          CHECKPOINT_EVERY: ${{ inputs.checkpoint_every }}
+          MAX_PARALLEL: ${{ inputs.max_parallel }}
+          CONFIRM_EXPENSIVE: ${{ inputs.confirm_expensive_processing }}
+          ALLOW_EXPERIMENTAL: ${{ inputs.allow_experimental_model }}
+          CACHE_LANGUAGE: ${{ inputs.cache_language }}
+          CACHE_CLASS_NO: ${{ inputs.cache_class_no }}
+          CACHE_DOWNLOAD_ARTIFACTS: ${{ inputs.cache_download_artifacts }}
+          CACHE_BOOK_CODE: ${{ inputs.cache_book_code }}
+          CACHE_MAX_BOOKS: ${{ inputs.cache_max_books }}
+          CACHE_REFRESH: ${{ inputs.cache_refresh }}
+          CACHE_DOWNLOAD_WORKERS: ${{ inputs.cache_download_workers }}
+          CACHE_PUSH_BATCH_SIZE: ${{ inputs.cache_push_batch_size }}
+          CACHE_RETRY_ROUNDS: ${{ inputs.cache_retry_rounds }}
         shell: bash
         run: |
           set -euo pipefail
