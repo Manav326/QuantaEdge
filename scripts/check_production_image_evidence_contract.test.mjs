@@ -36,6 +36,28 @@ test('main pushes mark the complete four-service image set as rebuilt', () => {
   );
 });
 
+test('deployment selects the tested SHA when this run rebuilt images', () => {
+  const deployWorkflow = readFileSync(
+    fileURLToPath(new URL('../.github/workflows/deploy.yml', import.meta.url)),
+    'utf8'
+  );
+  assert.match(
+    deployWorkflow,
+    /images_built_this_run="\$\(python - "\$evidence" <<'PY'[\s\S]*?value=evidence\.get\("images_built_this_run"\)[\s\S]*?print\("true" if value else "false"\)/,
+    'Deployment must read the recorded image-build decision from the verified evidence.'
+  );
+  assert.match(
+    deployWorkflow,
+    /if \[\[ "\$images_built_this_run" == "true" \]\]; then\s+expected_image_source="\$target_sha"\s+else\s+expected_image_source="\$\(git log/,
+    'A freshly rebuilt image set must be deployed from the exact tested SHA; reuse-only runs must resolve the latest image-input SHA.'
+  );
+  assert.match(
+    deployWorkflow,
+    /image_sha!=expected_image_sha/,
+    'Deployment must still reject stale or mismatched image evidence.'
+  );
+});
+
 test('production image metadata uses the full commit SHA tag for every service', () => {
   assert.ok(releaseJob, 'CI workflow must retain its production release-evidence job.');
   const shaTagDefinitions = workflow.match(/type=sha,format=long,prefix=sha-/g) ?? [];

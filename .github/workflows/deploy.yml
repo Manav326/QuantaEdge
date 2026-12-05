@@ -60,16 +60,34 @@ jobs:
             exit 2
           }
 
-          expected_image_source="$(git log -1 --format=%H "$target_sha" -- \
-            services/api \
-            apps/web \
-            apps/admin \
-            apps/people \
-            data/structured-lessons \
-            scripts/package_published_structured_lessons.py \
-            .dockerignore)"
+          images_built_this_run="$(python - "$evidence" <<'PY'
+          import json, sys
+          from pathlib import Path
+          evidence=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          value=evidence.get("images_built_this_run")
+          if not isinstance(value,bool):
+              raise SystemExit("Release evidence is missing the images_built_this_run decision.")
+          print("true" if value else "false")
+          PY
+          )"
+          if [[ "$images_built_this_run" == "true" ]]; then
+            # CI publishes the complete four-service image set under the exact tested
+            # commit SHA on every main push; deploy that same coherent image set.
+            expected_image_source="$target_sha"
+          else
+            # A release with no new images must continue using the newest commit that
+            # actually changed one of the image inputs.
+            expected_image_source="$(git log -1 --format=%H "$target_sha" -- \
+              services/api \
+              apps/web \
+              apps/admin \
+              apps/people \
+              data/structured-lessons \
+              scripts/package_published_structured_lessons.py \
+              .dockerignore)"
+          fi
           [[ "$expected_image_source" =~ ^[0-9a-f]{40}$ ]] || {
-            echo "::error::Could not identify the latest image-input commit in the requested source history."
+            echo "::error::Could not identify the coherent image source commit for the requested deployment."
             exit 2
           }
 
