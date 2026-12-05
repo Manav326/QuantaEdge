@@ -1,8 +1,12 @@
 # Class 6–8 bilingual textbook pipeline: handoffs and progress
 
-## Existing operator workflows
+## Operator entry points
 
-This integration does not replace the existing Actions workflows or create a second orchestrator. Use the existing **Process Class 6–8 Textbooks in English and Hindi** workflow for Layers 1–5, the **QuantaEdge Layers 6–8 - local Ollama pipeline** workflow for bounded draft generation, and the existing **Resume Class 6–8 Layer 4–5 checkpoints** coordinator for checkpoint recovery. The progress report is read-only and is available through the **Textbook checkpoint progress report** workflow.
+Use **QuantaEdge Textbook Content Pipeline** as the single task launcher. Its default task is the read-only progress report. Select a deliberate task and class/book scope before starting cache refresh, extraction, Layers 1–5 processing, correction rebuilds, or Layers 6–8 generation. Expensive processing requires explicit confirmation; experimental Layers 6–8 generation requires a separate acknowledgement and remains review-only.
+
+Use **Textbook Operations Control Centre** for the global **Start**, **Resume**, **Pause**, **Stop All**, and **Status** controls. A new or missing control state defaults to **PAUSED**. Start and Resume require explicit confirmation; a generation stage also requires experimental-model consent. Pause and Stop All request cooperative checkpoint-and-yield behavior; they do not kill worker processes or discard saved checkpoints. Status reports the saved control state and currently active worker runs.
+
+The continuation workflow advances a stage only after the relevant child workflow succeeds and source-bound evidence passes reconciliation. A failed or cancelled stage is not treated as complete. The progress report uses a separate read-only workflow lane and does not start model inference.
 
 A successful GitHub Actions run is not proof that a book or pair is complete. The saved source-bound artifacts and coverage ledger remain authoritative. No workflow in this integration approves or publishes generated content.
 
@@ -42,7 +46,7 @@ Timing estimates are withheld when reliable measured samples are insufficient. M
 
 ## Storage and CI boundaries
 
-Generated artifacts remain in the existing canonical `data/` paths on `main`. This integration deliberately does not create a second state branch: the current extraction, Admin review catalog, Layer 4–5 resume coordinator and Layers 6–8 generator all consume these exact paths. Splitting state before migrating and pinning every reader to one immutable state-branch commit would create two competing views of the same book. Generated records remain review-only and are committed only under `data/`.
+Application code, workflows and reviewed product changes are merged to `main`. Generated textbook state is persisted separately on `automation/textbook-pipeline-state` under the allow-listed `data/` roots managed by `scripts/persist_textbook_pipeline_state.py`. Workers restore the latest state before processing and commit their checkpoints to that branch; they do not push generated state into the application branch. The helper imports non-conflicting legacy data-only checkpoints when needed, preserves independent book checkpoints, and stops on overlapping writes rather than force-pushing or silently overwriting another worker.
 
 Textbook-only pull requests run the full Python content regression suite. Android APK and emulator jobs run only when Android application or Gradle inputs change; normal pushes to `main` retain the full release build. Changed-path detection uses shallow checkout and fetches only the required base/previous commit, falling back to a conservative full-tree scan if the previous push commit is unavailable.
 
