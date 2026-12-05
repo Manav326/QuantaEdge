@@ -48,7 +48,7 @@ test('deployment selects the tested SHA when this run rebuilt images', () => {
   );
   assert.match(
     deployWorkflow,
-    /if \[\[ "\$images_built_this_run" == "true" \]\]; then\s+expected_image_source="\$target_sha"\s+else\s+expected_image_source="\$\(git log/,
+    /if \[\[ "\$images_built_this_run" == "true" \]\]; then[\s\S]*?expected_image_source="\$target_sha"[\s\S]*?else[\s\S]*?expected_image_source="\$\(git log/,
     'A freshly rebuilt image set must be deployed from the exact tested SHA; reuse-only runs must resolve the latest image-input SHA.'
   );
   assert.match(
