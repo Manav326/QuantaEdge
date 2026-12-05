@@ -6,6 +6,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+# Direct execution sets sys.path[0] to scripts/, not the repository root.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 PROMPT_VERSION = "qe-l6-l8-ollama-v8-explicit-bilingual-object-contract"
 LESSON_CONTRACT_VERSION = "quantaedge.structured-lesson-contextual-questions-runtime-schema.v5"
 HOSTS = {"ncert.nic.in", "ncert.ncert.org.in"}

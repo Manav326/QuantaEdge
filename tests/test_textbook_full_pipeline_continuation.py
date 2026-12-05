@@ -139,6 +139,20 @@ class TextbookFullPipelineContinuationTests(unittest.TestCase):
         self.assertEqual("ncert-c8-hindi-hhgp2", dispatched[0][2]["source_book_id"])
         self.assertEqual("advance_round", action.call_args.args[1])
 
+    def test_skipped_optional_workflow_does_not_fail_a_running_pipeline(self):
+        result, action = self.run_event(
+            continuation.MIRROR_WORKFLOW, conclusion="skipped"
+        )
+        self.assertEqual("NOOP_SKIPPED_SOURCE", result["action"])
+        action.assert_not_called()
+
+    def test_failed_workflow_still_marks_the_pipeline_failed(self):
+        result, action = self.run_event(
+            continuation.MIRROR_WORKFLOW, conclusion="failure"
+        )
+        self.assertEqual("MARKED_FAILED", result["action"])
+        self.assertEqual("fail", action.call_args.args[1])
+
     def test_non_running_global_state_blocks_every_continuation(self):
         for status in ("PAUSE_REQUESTED", "PAUSED", "STOP_REQUESTED", "STOPPED"):
             with self.subTest(status=status):

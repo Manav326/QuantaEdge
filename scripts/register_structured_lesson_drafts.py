@@ -9,11 +9,17 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import tempfile
 from collections import Counter
 from datetime import date
 from pathlib import Path
 from typing import Any
+
+# Direct execution sets sys.path[0] to scripts/, not the repository root.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.validate_structured_lesson_artifacts import (
     QUESTION_CONTRACTS, read_json, validate_artifact, validate_index

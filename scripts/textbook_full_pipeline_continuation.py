@@ -12,6 +12,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+# Direct execution sets sys.path[0] to scripts/, not the repository root.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 from scripts.textbook_operations_control import CONTROL_PATH, validate_state
 
 REPO_API_VERSION = "2022-11-28"
@@ -149,6 +154,13 @@ def process_event(
     known = {MIRROR_WORKFLOW, COORDINATOR_WORKFLOW, GENERATION_WORKFLOW, CACHE_WORKFLOW, V3_INPUTS_WORKFLOW}
     if workflow_name not in known:
         return {"action": "NOOP", "reason": f"Workflow {workflow_name!r} is not a continuation source."}
+    if conclusion == "skipped":
+        # Conditional workflow_run children may skip when their parent produced no
+        # matching artifact. A skip is not evidence that a pipeline stage failed.
+        return {
+            "action": "NOOP_SKIPPED_SOURCE",
+            "reason": f"{workflow_name} was skipped; no stage progress or failure is inferred.",
+        }
     if conclusion != "success":
         updated = run_control_action(
             repo.resolve(), "fail",

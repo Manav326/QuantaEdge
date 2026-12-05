@@ -5,6 +5,11 @@ import argparse, copy, hashlib, json, re, shutil, subprocess, sys, tarfile, time
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Direct execution sets sys.path[0] to scripts/, not the repository root.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 KINDS={"embedded_image","page_preview"}
 PATCH_FIELDS={"visual_summary","visual_type","visible_text","concepts","context_relation","limitations"}
 VISUAL_TYPES={"diagram","chart","graph","table","map","cartoon","photo","illustration","equation","page_with_multiple_visuals","other","uncertain"}

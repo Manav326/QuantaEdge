@@ -8,6 +8,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# Direct execution sets sys.path[0] to scripts/, not the repository root.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 from scripts.plan_textbook_layer45_matrix import BOOK_PAIRS
 from scripts.plan_textbook_layers_6_8_matrix import plan_sources
 from scripts.textbook_operations_control import change_state
