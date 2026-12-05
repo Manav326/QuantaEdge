@@ -24,7 +24,7 @@ class TextbookTaskDispatcherTests(unittest.TestCase):
             "confirm_expensive_processing": True,
             "allow_experimental_model": False,
             "cache_language": "both",
-            "cache_class_no": 0,
+            "cache_class_no": 6,
             "cache_download_artifacts": False,
             "cache_book_code": "",
             "cache_max_books": 0,
@@ -79,8 +79,9 @@ class TextbookTaskDispatcherTests(unittest.TestCase):
             ))
 
     def test_cache_class_and_resource_budgets_are_validated(self):
-        with self.assertRaisesRegex(ValueError, "cache_class_no"):
-            dispatcher.build_task_plan(self.base(task="refresh_source_cache", cache_class_no=5))
+        for invalid_class in (0, 5):
+            with self.subTest(cache_class_no=invalid_class), self.assertRaisesRegex(ValueError, "cache_class_no"):
+                dispatcher.build_task_plan(self.base(task="refresh_source_cache", cache_class_no=invalid_class))
         with self.assertRaisesRegex(ValueError, "download_workers"):
             dispatcher.build_task_plan(self.base(task="refresh_source_cache", cache_download_workers=9))
 
