@@ -74,7 +74,7 @@ def build_task_plan(values: dict[str, Any]) -> dict[str, Any]:
     if task in {"refresh_source_cache", "repair_source_cache_queue"}:
         cache_class = int(values.get("cache_class_no", 6))
         if cache_class not in {6, 7, 8}:
-            raise ValueError("Unified textbook cache work is scoped to one of Classes 6, 7 or 8.")
+            raise ValueError("cache_class_no must be one of Classes 6, 7 or 8.")
         if class_scope != "all" and int(class_scope) != cache_class:
             raise ValueError(f"cache_class_no={cache_class} does not match selected class scope {class_scope}.")
         language = str(values.get("cache_language") or "both")
