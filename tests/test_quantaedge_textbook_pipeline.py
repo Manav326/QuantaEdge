@@ -1,7 +1,7 @@
-import hashlib,json,tempfile,unittest,subprocess
+import argparse,hashlib,json,tempfile,unittest,subprocess
 from pathlib import Path
 from unittest.mock import patch
-from scripts.quantaedge_textbook_pipeline import backfill_legacy_context_hashes,build_coverage_ledger,changed_correction_paths,git_checkpoint,layer1_inventory_bundle_from_marker,previous_inventory_for_resume,push_oci_artifact_with_retry
+from scripts.quantaedge_textbook_pipeline import backfill_legacy_context_hashes,build_coverage_ledger,changed_correction_paths,git_checkpoint,layer1_inventory_bundle_from_marker,previous_inventory_for_resume,push_oci_artifact_with_retry,rebuild_corrections
 def w(p,v):p.write_text(json.dumps(v)+"\n",encoding="utf-8")
 class PipelineTests(unittest.TestCase):
  def test_registry_push_retries_transient_network_errors(self):
@@ -24,47 +24,50 @@ class PipelineTests(unittest.TestCase):
     push_oci_artifact_with_retry(["oras","push"],cwd=self.root,description="test checkpoint",attempts=4,initial_delay_seconds=1)
   run.assert_called_once()
   sleep.assert_not_called()
- def test_git_checkpoint_retries_non_fast_forward_push_after_fetch_and_rebase(self):
-  data_path=self.root/"data"/"book"/"checkpoint.json"
+ def test_git_checkpoint_delegates_to_isolated_state_helper(self):
+  data_path=self.root/"data"/"textbook-content-pipeline"/"class-6"/"books"/"book"/"raw-analysis.json"
   data_path.parent.mkdir(parents=True,exist_ok=True)
   w(data_path,{"checkpoint":1})
-  pushes=[
-   subprocess.CompletedProcess(["git","push","origin","HEAD:main"],1,"","! [rejected] HEAD -> main (fetch first)\\nerror: failed to push some refs"),
-   subprocess.CompletedProcess(["git","push","origin","HEAD:main"],0,"ok",""),
-  ]
-  commands=[]
-  def fake_run(command,**kwargs):
-   commands.append(command)
-   if command[:3]==["git","diff","--cached"]:
-    return subprocess.CompletedProcess(command,1,"","")
-   if command[:2]==["git","push"]:
-    return pushes.pop(0)
-   return subprocess.CompletedProcess(command,0,"","")
-  with patch("scripts.quantaedge_textbook_pipeline.subprocess.run",side_effect=fake_run), patch("scripts.quantaedge_textbook_pipeline.time.sleep") as sleep:
-   git_checkpoint(self.root,["data/book/checkpoint.json"],"checkpoint(content): test")
-  self.assertEqual(2,sum(command[:2]==["git","push"] for command in commands))
-  self.assertEqual(2,sum(command[:3]==["git","fetch","origin"] for command in commands))
-  self.assertEqual(2,sum(command[:2]==["git","rebase"] for command in commands))
-  sleep.assert_called_once_with(1)
+  with patch("scripts.quantaedge_textbook_pipeline.subprocess.run") as run:
+   git_checkpoint(self.root,[data_path],"checkpoint(content): test")
+  command=run.call_args.args[0]
+  self.assertTrue(command[1].endswith("persist_textbook_pipeline_state.py"))
+  self.assertEqual("commit",command[2])
+  self.assertIn("--paths",command)
+  self.assertEqual("data/textbook-content-pipeline/class-6/books/book/raw-analysis.json",command[-1])
+  self.assertTrue(run.call_args.kwargs["check"])
 
- def test_git_checkpoint_does_not_retry_non_retryable_push_failures(self):
-  data_path=self.root/"data"/"book"/"checkpoint.json"
-  data_path.parent.mkdir(parents=True,exist_ok=True)
-  w(data_path,{"checkpoint":1})
-  commands=[]
-  def fake_run(command,**kwargs):
-   commands.append(command)
-   if command[:3]==["git","diff","--cached"]:
-    return subprocess.CompletedProcess(command,1,"","")
-   if command[:2]==["git","push"]:
-    return subprocess.CompletedProcess(command,1,"","remote: Permission denied")
-   return subprocess.CompletedProcess(command,0,"","")
-  with patch("scripts.quantaedge_textbook_pipeline.subprocess.run",side_effect=fake_run), patch("scripts.quantaedge_textbook_pipeline.time.sleep") as sleep:
-   with self.assertRaises(subprocess.CalledProcessError):
-    git_checkpoint(self.root,["data/book/checkpoint.json"],"checkpoint(content): test")
-  self.assertEqual(1,sum(command[:2]==["git","push"] for command in commands))
-  sleep.assert_not_called()
+ def test_git_checkpoint_rejects_application_or_unapproved_paths_before_delegating(self):
+  with patch("scripts.quantaedge_textbook_pipeline.subprocess.run") as run:
+   with self.assertRaisesRegex(ValueError,"under data/"):
+    git_checkpoint(self.root,[self.root/"scripts"/"unsafe.py"],"must reject")
+  run.assert_not_called()
 
+ def test_manual_correction_rebuild_enumerates_only_selected_bilingual_pair(self):
+  from unittest.mock import call
+  selected_pair="class6-science-bilingual"
+  other_pair="class6-maths-bilingual"
+  selected_slugs=("class6-en-science-9c1315ba","class6-hi-science-f538ae2b")
+  other_slugs=("class6-en-maths-bde5606e","class6-hi-maths-0bbba43f")
+  paths=[]
+  for slug in selected_slugs+other_slugs:
+   overlay=self.root/"data"/"textbook-content-pipeline"/"class-6"/"books"/slug/"visual-analysis-corrections.v1.json"
+   overlay.parent.mkdir(parents=True,exist_ok=True)
+   w(overlay,{"schema_version":"quantaedge.visual-analysis-corrections.v1","corrections":[]})
+   ledger=overlay.parent/"coverage-ledger.v1.json"
+   w(ledger,{"source_paths":{"inventory":"i.json","raw_analysis":"r.json","manifest":"m.json","text_jsonl":"p.jsonl","effective_analysis_output":"eff.json","coverage_ledger_output":"ledger.json"}})
+   paths.append(overlay)
+  args=argparse.Namespace(repo_root=self.root,event=None,class_no="6",book_pair_id=selected_pair)
+  with patch("scripts.quantaedge_textbook_pipeline.build_coverage_ledger",return_value={"ledger_status":"COMPLETE","summary":{"corrections_applied":1}}) as build:
+   self.assertEqual(0,rebuild_corrections(args))
+  self.assertEqual(2,build.call_count)
+  self.assertEqual({str(path) for path in paths[:2]},{str(call.kwargs["corrections_path"]) for call in build.call_args_list})
+
+ def test_manual_correction_rebuild_without_overlays_is_a_safe_noop(self):
+  args=argparse.Namespace(repo_root=self.root,event=None,class_no="all",book_pair_id="all")
+  with patch("scripts.quantaedge_textbook_pipeline.build_coverage_ledger") as build:
+   self.assertEqual(0,rebuild_corrections(args))
+  build.assert_not_called()
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name);self.sha="a"*64;self.ash=hashlib.sha256(b"x").hexdigest()
   self.inv=self.root/"i.json";self.raw=self.root/"r.json";self.man=self.root/"m.json";self.txt=self.root/"p.jsonl";self.eff=self.root/"eff.json";self.ledger=self.root/"ledger.json"

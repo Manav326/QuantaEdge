@@ -57,6 +57,10 @@ class AnalyzeVisualInventoryWithOllamaTests(unittest.TestCase):
         self.assertEqual("qwen2.5vl:3b", payload["model"])
         self.assertEqual(8192, payload["options"]["num_ctx"])
         self.assertEqual(1024, payload["options"]["num_predict"])
+        self.assertEqual("object", payload["format"]["type"])
+        self.assertIn("visual_summary", payload["format"]["required"])
+        self.assertIn("visual_type", payload["format"]["properties"])
+        self.assertFalse(payload["format"]["additionalProperties"])
         self.assertEqual("Water cycle", payload["messages"][0]["content"].split("Nearby extracted page text")[1].splitlines()[1])
         sent_bytes = base64.b64decode(payload["messages"][0]["images"][0])
         with Image.open(io.BytesIO(sent_bytes)) as sent_image:
@@ -94,6 +98,106 @@ class AnalyzeVisualInventoryWithOllamaTests(unittest.TestCase):
         self.assertEqual(64, len(vision_input["sha256"]))
         self.assertGreater(vision_input["byte_count"], 0)
         self.assertEqual(original, self.inventory_path.read_bytes())
+
+
+    def test_oversized_figure_is_downscaled_only_for_model_input(self):
+        image = Image.new("RGB", (5000, 2500), (30, 120, 180))
+        image.save(self.asset_path, format="JPEG", quality=95)
+        original_bytes = self.asset_path.read_bytes()
+        original_hash = hashlib.sha256(original_bytes).hexdigest()
+        seen = {}
+
+        def inspect_input(request, timeout=180):
+            payload = json.loads(request.data.decode("utf-8"))
+            model_bytes = base64.b64decode(payload["messages"][0]["images"][0])
+            with Image.open(io.BytesIO(model_bytes)) as model_image:
+                seen["dimensions"] = model_image.size
+                self.assertEqual((960, 480), model_image.size)
+            return FakeResponse({"message": {"content": json.dumps({
+                "visual_summary": "A textbook figure.",
+                "visual_type": "illustration",
+                "visible_text": [],
+                "concepts": ["science"],
+                "context_relation": "Figure for the current source page.",
+                "limitations": [],
+            })}})
+
+        result = analyze_one(
+            self.root,
+            {
+                "asset_id": "large-figure", "kind": "embedded_image",
+                "asset_path": self.asset_path.name, "asset_sha256": original_hash,
+                "media_type": "image/jpeg", "source_book_id": "book-c6-science",
+                "source_pdf_sha256": "a" * 64, "source_pdf_page_number": 12,
+                "page_text_context": "Large textbook figure",
+            },
+            endpoint="http://127.0.0.1:11434", model="qwen2.5vl:3b", opener=inspect_input,
+        )
+        self.assertEqual((960, 480), seen["dimensions"])
+        self.assertEqual("max-edge-960-jpeg-q82-v1", result["vision_input"]["profile"])
+        self.assertEqual([5000, 2500], [result["vision_input"]["source_width"], result["vision_input"]["source_height"]])
+        self.assertEqual(original_bytes, self.asset_path.read_bytes())
+        self.assertEqual(original_hash, hashlib.sha256(self.asset_path.read_bytes()).hexdigest())
+
+    def test_failed_visual_asset_retries_at_most_three_runs_then_becomes_terminal(self):
+        output = self.root / "visual-analysis.v1.json"
+        def failing_opener(request, timeout=180):
+            raise TimeoutError("simulated Ollama request timeout")
+
+        for attempt in range(1, 4):
+            result = run_analysis(
+                self.inventory_path, endpoint="http://127.0.0.1:11434",
+                model="qwen2.5vl:3b", max_assets=1, include_page_previews=True,
+                opener=failing_opener, output_path=output,
+                resume=attempt > 1, run_id=f"run-{attempt}",
+            )
+            row = result["results"][0]
+            self.assertEqual(attempt, row["attempt_count"])
+            self.assertEqual("ANALYSIS_ERROR_TERMINAL" if attempt == 3 else "ANALYSIS_ERROR", row["analysis_status"])
+            self.assertEqual(1, result["summary"]["assets_failed"])
+            self.assertEqual(1 if attempt == 3 else 0, result["summary"]["assets_terminal_failures"])
+            self.assertEqual(0 if attempt == 3 else 1, result["summary"]["assets_retryable_failures"])
+
+        def must_not_retry(*args, **kwargs):
+            raise AssertionError("terminal visual failures must not be retried automatically")
+
+        terminal = run_analysis(
+            self.inventory_path, endpoint="http://127.0.0.1:11434",
+            model="qwen2.5vl:3b", max_assets=1, include_page_previews=True,
+            opener=must_not_retry, output_path=output, resume=True, run_id="run-4",
+        )
+        self.assertEqual(0, terminal["summary"]["assets_processed_this_run"])
+        self.assertEqual(1, terminal["summary"]["assets_terminal_failures"])
+        self.assertEqual("ANALYSIS_ERROR_TERMINAL", terminal["results"][0]["analysis_status"])
+
+    def test_legacy_terminal_failure_gets_fresh_retry_budget_after_preprocessing_upgrade(self):
+        output = self.root / "visual-analysis.v1.json"
+        legacy = {
+            "schema_version": "quantaedge.visual-analysis.v1",
+            "source_book_id": "book-c6-science", "source_pdf_sha256": "a" * 64,
+            "model_provider": "ollama_local", "model": "qwen2.5vl:3b",
+            "prompt_version": "visual-analysis-prompt-v2",
+            "results": [{
+                "asset_id": "asset-1", "asset_sha256": self.asset_hash,
+                "source_book_id": "book-c6-science", "source_pdf_sha256": "a" * 64,
+                "model": "qwen2.5vl:3b", "prompt_version": "visual-analysis-prompt-v2",
+                "analysis_status": "ANALYSIS_ERROR_TERMINAL", "attempt_count": 3,
+                "run_id": "legacy-run", "error": "legacy image size failure",
+                "human_review_required": True, "publication_allowed": False,
+            }],
+        }
+        output.write_text(json.dumps(legacy), encoding="utf-8")
+        original = self.asset_path.read_bytes()
+        result = run_analysis(
+            self.inventory_path, endpoint="http://127.0.0.1:11434",
+            model="qwen2.5vl:3b", max_assets=1, include_page_previews=True,
+            opener=self._opener, output_path=output, resume=True, run_id="new-preprocessing-run",
+        )
+        self.assertEqual(1, result["summary"]["assets_processed_this_run"])
+        self.assertEqual(1, result["summary"]["assets_analyzed"])
+        self.assertEqual("DRAFT_REQUIRES_REVIEW", result["results"][0]["analysis_status"])
+        self.assertEqual("max-edge-960-jpeg-q82-v1", result["results"][0]["model_input_preprocessing_version"])
+        self.assertEqual(original, self.asset_path.read_bytes())
 
 
     def test_unknown_visual_type_is_conservatively_normalized_for_review(self):

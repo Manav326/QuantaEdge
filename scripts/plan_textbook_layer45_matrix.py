@@ -53,34 +53,13 @@ REBUILD_SCOPES = {
 
 
 def pair_complete(repo_root: Path, pair: dict[str, str]) -> bool:
-    """True only if both language editions have source-bound, complete Layer 5 ledgers."""
-    repo_root = Path(repo_root)
-    for book_id, slug in zip(pair["book_ids_csv"].split(","), pair["source_slugs_csv"].split(","), strict=True):
-        grade = pair["class_no"]
-        ledger_path = repo_root / "data" / "textbook-content-pipeline" / f"class-{grade}" / "books" / slug / "coverage-ledger.v1.json"
-        index_path = repo_root / "data" / "textbook-visuals" / slug / "visual-pipeline-index.v1.json"
-        try:
-            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-            index = json.loads(index_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError):
-            return False
-        source = ledger.get("source") or {}
-        summary = ledger.get("summary") or {}
-        source_sha = str(source.get("source_pdf_sha256") or "").lower()
-        index_sha = str(index.get("source_pdf_sha256") or "").lower()
-        if not (
-            ledger.get("schema_version") == "quantaedge.textbook-coverage-ledger.v1"
-            and ledger.get("ledger_status") == "COMPLETE"
-            and summary.get("unresolved_count") == 0
-            and source.get("source_book_id") == book_id
-            and bool(index_sha)
-            and source_sha == index_sha
-            and index.get("source_book_id") == book_id
-            and index.get("layers", {}).get("5") == "COMPLETE"
-            and str(index.get("coverage_ledger_path") or "") == ledger_path.relative_to(repo_root).as_posix()
-        ):
-            return False
-    return True
+    """Use the same strict source/hash/asset crosswalk as the durable handoff."""
+    try:
+        from scripts.textbook_pipeline_handoff import validate_pair_completion
+    except ModuleNotFoundError:
+        from textbook_pipeline_handoff import validate_pair_completion
+    complete, _blockers = validate_pair_completion(Path(repo_root), pair)
+    return complete
 
 
 def plan_matrix(
@@ -91,8 +70,9 @@ def plan_matrix(
     *,
     repo_root: Path | None = None,
     skip_completed: bool = False,
+    book_pair_id: str = "",
 ) -> list[dict[str, str]]:
-    """Return one runner per bilingual pair for resumes; catalog rebuilds remain class-wide."""
+    """Return one runner per bilingual pair; the shared catalog index is finalized once afterward."""
     grades: tuple[str, ...] = ()
     pair_sharded = False
 
@@ -104,19 +84,19 @@ def plan_matrix(
         if not grades:
             for marker, scoped_grades in REBUILD_SCOPES.items():
                 if marker in head_message:
-                    grades = scoped_grades
+                    grades, pair_sharded = scoped_grades, True
                     break
         if not grades:
             return []
     elif event_name in {"workflow_dispatch", "workflow_call"}:
         selected = str(class_no).strip().lower()
         if selected == "all":
-            if analysis_mode != "resume_layers_4_5":
-                raise ValueError("class_no=all is supported only for synchronized Layer 4–5 resume.")
+            if analysis_mode not in {"prepare_only", "analyze_all", "resume_preparation", "resume_layers_4_5"}:
+                raise ValueError(f"class_no=all is not supported for analysis_mode={analysis_mode!r}.")
             grades, pair_sharded = ("6", "7", "8"), True
         elif selected in {"6", "7", "8"}:
             grades = (selected,)
-            pair_sharded = analysis_mode == "resume_layers_4_5"
+            pair_sharded = True
         else:
             return []
     else:
@@ -124,12 +104,20 @@ def plan_matrix(
 
     if pair_sharded:
         planned = [dict(pair) for pair in BOOK_PAIRS if pair["class_no"] in grades]
+        requested_pair = str(book_pair_id or "").strip()
+        if requested_pair and requested_pair != "all":
+            selected_pair = next((pair for pair in planned if pair["book_pair_id"] == requested_pair), None)
+            if selected_pair is None:
+                raise ValueError(
+                    f"book_pair_id {requested_pair!r} is not part of the selected class scope {','.join(grades)}."
+                )
+            planned = [selected_pair]
         if skip_completed:
             root = Path(repo_root or Path.cwd())
             planned = [pair for pair in planned if not pair_complete(root, pair)]
         return planned
 
-    # Candidate catalog rebuilding writes a shared catalog index, so it stays one job per class.
+    # Legacy class-wide fallback. Current supported modes are pair-sharded and return above.
     return [
         {
             "class_no": grade,
@@ -149,6 +137,7 @@ def main() -> int:
     parser.add_argument("--head-message", default=os.environ.get("HEAD_MESSAGE", ""))
     parser.add_argument("--class-no", default=os.environ.get("INPUT_CLASS_NO", ""))
     parser.add_argument("--analysis-mode", default=os.environ.get("INPUT_ANALYSIS_MODE", ""))
+    parser.add_argument("--book-pair-id", default=os.environ.get("INPUT_BOOK_PAIR_ID", ""))
     parser.add_argument("--github-output", type=Path, default=Path(os.environ["GITHUB_OUTPUT"]) if os.environ.get("GITHUB_OUTPUT") else None)
     args = parser.parse_args()
     try:
@@ -158,6 +147,7 @@ def main() -> int:
             args.class_no,
             args.analysis_mode,
             skip_completed=args.analysis_mode == "resume_layers_4_5",
+            book_pair_id=args.book_pair_id,
         )
     except ValueError as exc:
         parser.error(str(exc))

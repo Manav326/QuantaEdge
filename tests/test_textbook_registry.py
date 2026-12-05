@@ -21,9 +21,31 @@ from scripts.textbook_registry import (
     publish_language,
     push_batch,
     class_image_reference,
+    cache_worker_should_continue,
     _entry_class_numbers,
     _seed_class_image_from_legacy,
 )
+
+
+class CacheOperatorControlTests(unittest.TestCase):
+    def test_cache_worker_continues_when_control_is_not_configured_for_legacy_callers(self):
+        self.assertTrue(cache_worker_should_continue(None))
+
+    def test_cache_worker_yields_on_global_pause_or_stop(self):
+        for status in ("PAUSE_REQUESTED", "STOP_REQUESTED", "PAUSED", "STOPPED"):
+            with self.subTest(status=status), patch(
+                "scripts.textbook_operations_control.poll_control",
+                return_value={"continue": False, "status": status, "reason": "operator request"},
+            ):
+                self.assertFalse(cache_worker_should_continue(Path.cwd()))
+
+    def test_cache_worker_fails_closed_when_control_branch_is_unavailable(self):
+        with patch(
+            "scripts.textbook_operations_control.poll_control",
+            side_effect=RuntimeError("cannot read global state"),
+        ):
+            self.assertFalse(cache_worker_should_continue(Path.cwd()))
+
 
 NCERT_FIXTURE = r"""
 <script>

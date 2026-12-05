@@ -6,6 +6,7 @@ analysis sidecar and never edits the source inventory, PDF, page JSONL, or lesso
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import argparse
 import base64
 import hashlib
@@ -24,6 +25,22 @@ from pathlib import Path
 from typing import Any
 
 SUPPORTED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+ANALYSIS_RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "visual_summary": {"type": "string", "minLength": 1},
+        "visual_type": {"type": "string", "enum": ["diagram", "chart", "graph", "table", "map", "cartoon", "photo", "illustration", "equation", "page_with_multiple_visuals", "other", "uncertain"]},
+        "visible_text": {"type": "array", "items": {"type": "string"}, "maxItems": 30},
+        "concepts": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+        "context_relation": {"type": "string"},
+        "limitations": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+    },
+    "required": ["visual_summary", "visual_type", "visible_text", "concepts", "context_relation", "limitations"],
+    "additionalProperties": False,
+}
+MODEL_IMAGE_PREPROCESS_VERSION = "max-edge-960-jpeg-q82-v1"
+MAX_ASSET_ANALYSIS_ATTEMPTS = 3
 
 
 def sha256_file(path: Path) -> str:
@@ -327,7 +344,7 @@ def analyze_one(
     payload = {
         "model": model,
         "stream": False,
-        "format": "json",
+        "format": ANALYSIS_RESPONSE_SCHEMA,
         "messages": [{
             "role": "user",
             "content": prompt,
@@ -385,6 +402,7 @@ def analyze_one(
         "analysis_status": "DRAFT_REQUIRES_REVIEW",
         "analysis": analysis,
         "vision_input": vision_input,
+        "model_input_preprocessing_version": MODEL_IMAGE_PREPROCESS_VERSION,
         "human_review_required": True,
         "publication_allowed": False,
     }
@@ -407,6 +425,7 @@ def run_analysis(
     output_path: Path | None = None,
     resume: bool = False,
     run_id: str | None = None,
+    control_repo: Path | None = None,
 ) -> dict[str, Any]:
     if not 4096 <= num_ctx <= 32768 or not 256 <= num_predict <= 4096:
         raise ValueError("num_ctx must be 4096..32768 and num_predict must be 256..4096.")
@@ -442,6 +461,9 @@ def run_analysis(
         current_asset_hashes[asset_id] = asset_hash
         current_asset_context_hashes[asset_id] = hashlib.sha256(str(asset.get("page_text_context") or "")[:1600].encode("utf-8")).hexdigest()
 
+    saved: dict[str, Any] | None = None
+    layer_started_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    layer_started_clock = time.monotonic()
     previous: dict[str, dict[str, Any]] = {}
     if resume and output_path and output_path.is_file():
         saved = json.loads(output_path.read_text(encoding="utf-8"))
@@ -488,6 +510,34 @@ def run_analysis(
         seen.add(asset_id)
         existing = previous.get(str(asset_id), {})
         if (
+            existing.get("analysis_status") in {"ANALYSIS_ERROR", "ANALYSIS_ERROR_TERMINAL"}
+            and existing.get("model_input_preprocessing_version") != MODEL_IMAGE_PREPROCESS_VERSION
+        ):
+            # A safer preprocessing profile grants failed legacy assets one fresh
+            # bounded retry budget; successful old analyses remain reusable.
+            existing = dict(existing)
+            existing["attempt_count"] = 0
+            existing["analysis_status"] = "ANALYSIS_ERROR"
+            existing["run_id"] = None
+            existing["model_input_preprocessing_version"] = MODEL_IMAGE_PREPROCESS_VERSION
+            existing["error"] = ("Retrying after a vision preprocessing upgrade. " + str(existing.get("error") or ""))[:1200]
+            previous[str(asset_id)] = existing
+        if (
+            existing.get("analysis_status") == "ANALYSIS_ERROR_TERMINAL"
+            and existing.get("model_input_preprocessing_version") == MODEL_IMAGE_PREPROCESS_VERSION
+        ):
+            continue
+        if (
+            existing.get("analysis_status") == "ANALYSIS_ERROR"
+            and int(existing.get("attempt_count", 0) or 0) >= MAX_ASSET_ANALYSIS_ATTEMPTS
+        ):
+            existing = dict(existing)
+            existing["analysis_status"] = "ANALYSIS_ERROR_TERMINAL"
+            existing["human_review_required"] = True
+            existing["publication_allowed"] = False
+            previous[str(asset_id)] = existing
+            continue
+        if (
             existing.get("analysis_status") == "DRAFT_REQUIRES_REVIEW"
             and _saved_analysis_is_valid(existing.get("analysis"))
             and existing.get("asset_sha256") == asset.get("asset_sha256")
@@ -508,11 +558,14 @@ def run_analysis(
     results_by_id = dict(previous)
     processed_this_run = 0
     processed_asset_ids: list[str] = []
+    operator_yield: dict[str, str] | None = None
 
     def checkpoint() -> dict[str, Any]:
         ordered_results = list(results_by_id.values())
         analyzed_count = 0
         failed_count = 0
+        retryable_failure_count = 0
+        terminal_failure_count = 0
         for asset_id, asset_hash in current_asset_hashes.items():
             item = results_by_id.get(asset_id)
             if not isinstance(item, dict):
@@ -526,8 +579,12 @@ def run_analysis(
                 or item.get("prompt_version") != PROMPT_VERSION
             ):
                 continue
-            if item.get("analysis_status") == "ANALYSIS_ERROR":
+            if item.get("analysis_status") in {"ANALYSIS_ERROR", "ANALYSIS_ERROR_TERMINAL"}:
                 failed_count += 1
+                if item.get("analysis_status") == "ANALYSIS_ERROR_TERMINAL":
+                    terminal_failure_count += 1
+                else:
+                    retryable_failure_count += 1
                 continue
             if (
                 item.get("analysis_status") == "DRAFT_REQUIRES_REVIEW"
@@ -535,21 +592,65 @@ def run_analysis(
                 and _saved_analysis_is_valid(item.get("analysis"))
             ):
                 analyzed_count += 1
+        remaining_count = max(0, len(seen) - analyzed_count)
+        duration_samples = [
+            float(item["duration_seconds"]) for item in ordered_results
+            if isinstance(item, dict) and item.get("model") == model
+            and item.get("prompt_version") == PROMPT_VERSION
+            and item.get("analysis_status") == "DRAFT_REQUIRES_REVIEW"
+            and _saved_analysis_is_valid(item.get("analysis"))
+            and isinstance(item.get("duration_seconds"), (int, float))
+            and not isinstance(item.get("duration_seconds"), bool) and item["duration_seconds"] > 0
+        ]
+        model_runtime_samples = [
+            float(item["duration_seconds"]) for item in ordered_results
+            if isinstance(item, dict) and item.get("model") == model
+            and item.get("prompt_version") == PROMPT_VERSION
+            and item.get("analysis_status") in {"DRAFT_REQUIRES_REVIEW", "ANALYSIS_ERROR", "ANALYSIS_ERROR_TERMINAL"}
+            and isinstance(item.get("duration_seconds"), (int, float))
+            and not isinstance(item.get("duration_seconds"), bool) and item["duration_seconds"] > 0
+        ]
+        sorted_durations = sorted(duration_samples)
+        middle = len(sorted_durations) // 2
+        median_duration = (
+            sorted_durations[middle] if len(sorted_durations) % 2
+            else (sorted_durations[middle - 1] + sorted_durations[middle]) / 2
+        ) if sorted_durations else None
+        now_utc = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        results_changed = saved is None or saved.get("results") != ordered_results
         summary = {
+            "duration_sample_count": len(duration_samples),
+            "total_model_seconds_recorded": round(sum(model_runtime_samples), 1),
+            "median_asset_duration_seconds": round(median_duration, 1) if median_duration is not None else None,
+            "estimated_model_seconds_remaining": round(remaining_count * median_duration, 1) if median_duration is not None and len(duration_samples) >= 5 else None,
+            "elapsed_seconds_this_attempt": round(time.monotonic() - layer_started_clock, 1),
             "assets_selected": len(selected) + skipped_from_checkpoint,
             "assets_processed_this_run": processed_this_run,
             "assets_processed_ids": list(processed_asset_ids),
             "assets_eligible": len(seen),
             "assets_analyzed": analyzed_count,
-            "assets_remaining": max(0, len(seen) - analyzed_count),
-            "assets_completion_percent": round(100 * analyzed_count / len(seen), 1) if seen else 100.0,
+            "assets_remaining": remaining_count,
+            "assets_completion_percent": round(100 * analyzed_count / len(seen), 1) if seen else 0.0,
             "assets_failed": failed_count,
+            "assets_retryable_failures": retryable_failure_count,
+            "assets_terminal_failures": terminal_failure_count,
+            "operator_yield_requested": operator_yield is not None,
+            "operator_control_status": (operator_yield or {}).get("status"),
+            "operator_control_reason": (operator_yield or {}).get("reason"),
             "assets_skipped_from_checkpoint": skipped_from_checkpoint,
             "batch_limit": max_assets,
             "publication_allowed": False,
         }
         result = {
             "schema_version": "quantaedge.visual-analysis.v1",
+            "created_at": (saved or {}).get("created_at") or layer_started_at,
+            "started_at": (saved or {}).get("started_at") or layer_started_at,
+            "attempt_started_at": layer_started_at,
+            "updated_at": now_utc,
+            "last_progress_at": now_utc if results_changed else ((saved or {}).get("last_progress_at") or (saved or {}).get("created_at") or layer_started_at),
+            "completed_at": ((saved or {}).get("completed_at") or now_utc) if seen and remaining_count == 0 and failed_count == 0 else None,
+            "layer_status": "COMPLETE" if seen and remaining_count == 0 and failed_count == 0 else ("CHECKPOINTED" if processed_this_run or skipped_from_checkpoint else "IN_PROGRESS"),
+            "estimated_model_seconds_remaining": summary["estimated_model_seconds_remaining"],
             "analysis_status": "DRAFT_VISION_ANALYSIS_ONLY",
             "source_inventory": inventory_path.name,
             "source_book_id": source.get("book_id"),
@@ -557,6 +658,7 @@ def run_analysis(
             "model_provider": "ollama_local",
             "model": model,
             "prompt_version": PROMPT_VERSION,
+            "model_input_preprocessing_version": MODEL_IMAGE_PREPROCESS_VERSION,
             "summary": summary,
             "results": ordered_results,
         }
@@ -604,7 +706,8 @@ def run_analysis(
     for asset_index, asset in enumerate(selected, start=1):
         asset_id = str(asset["asset_id"])
         existing = results_by_id.get(asset_id, {})
-        started_at = time.monotonic()
+        asset_started_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        asset_started_clock = time.monotonic()
         print(
             f"[visual-analysis] START {asset_index}/{len(selected)} asset_id={asset_id} "
             f"page={asset.get('source_pdf_page_number')} kind={asset.get('kind')} "
@@ -647,11 +750,14 @@ def run_analysis(
             item["page_text_context_sha256"] = current_asset_context_hashes[asset_id]
             if run_id:
                 item["run_id"] = run_id
-            item["checkpointed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            item["started_at"] = asset_started_at
+            item["completed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+            item["duration_seconds"] = round(time.monotonic() - asset_started_clock, 3)
+            item["checkpointed_at"] = item["completed_at"]
             results_by_id[asset_id] = item
             print(
                 f"[visual-analysis] RESULT asset_id={asset_id} status={item.get('analysis_status')} "
-                f"duration_seconds={time.monotonic() - started_at:.1f}",
+                f"duration_seconds={item['duration_seconds']:.1f}",
                 flush=True,
             )
         except Exception as exc:
@@ -667,15 +773,25 @@ def run_analysis(
                 "model_provider": "ollama_local",
                 "model": model,
                 "prompt_version": PROMPT_VERSION,
+                "model_input_preprocessing_version": MODEL_IMAGE_PREPROCESS_VERSION,
+                "attempt_count": int(existing.get("attempt_count", 0) or 0) + 1,
                 "run_id": run_id,
+                "started_at": asset_started_at,
+                "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "duration_seconds": round(time.monotonic() - asset_started_clock, 3),
                 "analysis_status": "ANALYSIS_ERROR",
                 "error": str(exc)[:500],
                 "human_review_required": True,
                 "publication_allowed": False,
             }
+            attempt_count = int(results_by_id[asset_id].get("attempt_count", 0) or 0)
+            if attempt_count >= MAX_ASSET_ANALYSIS_ATTEMPTS:
+                results_by_id[asset_id]["analysis_status"] = "ANALYSIS_ERROR_TERMINAL"
+            results_by_id[asset_id]["human_review_required"] = True
+            results_by_id[asset_id]["publication_allowed"] = False
             print(
-                f"[visual-analysis] RESULT asset_id={asset_id} status=ANALYSIS_ERROR "
-                f"duration_seconds={time.monotonic() - started_at:.1f} error={error_text}",
+                f"[visual-analysis] RESULT asset_id={asset_id} status={results_by_id[asset_id].get('analysis_status')} "
+                f"attempt={attempt_count}/{MAX_ASSET_ANALYSIS_ATTEMPTS} duration_seconds={results_by_id[asset_id]['duration_seconds']:.1f} error={error_text}",
                 flush=True,
             )
         processed_this_run += 1
@@ -685,6 +801,44 @@ def run_analysis(
             f"[visual-analysis] CHECKPOINT saved processed_this_batch={processed_this_run}/{len(selected)} "
             f"analyzed_total={result['summary']['assets_analyzed']} "
             f"failed_total={result['summary']['assets_failed']}",
+            flush=True,
+        )
+
+    # Poll only after the bounded analysis batch. Each asset has already been
+    # written to the local atomic checkpoint; the outer pipeline commits this
+    # batch and its Layer 5 ledger before yielding.
+    if control_repo is not None:
+        try:
+            from scripts.textbook_operations_control import poll_control
+            decision = poll_control(control_repo.resolve(), "layers_1_5")
+            if not decision["continue"]:
+                operator_yield = {
+                    "status": str(decision["status"]),
+                    "reason": str(decision.get("reason") or "Operator requested a safe yield."),
+                }
+        except Exception as exc:
+            operator_yield = {
+                "status": "CONTROL_UNAVAILABLE",
+                "reason": f"Global operations lock could not be read; fail-closed yield: {exc}",
+            }
+    result = checkpoint()
+    print(
+        f"[progress] {source.get('book_id')}: "
+        f"{result['summary']['assets_analyzed']:,}/{total_eligible:,} analyzed "
+        f"({result['summary']['assets_completion_percent']:.1f}%) | "
+        f"remaining: {result['summary']['assets_remaining']:,} | "
+        f"failures recorded: {result['summary']['assets_failed']:,} | "
+        f"this pass: {processed_this_run}/{len(selected)}"
+        + (
+            f" | estimated passes remaining: {math.ceil(result['summary']['assets_remaining'] / max_assets):,} "
+            f"at {max_assets} visuals/pass" if max_assets else ""
+        ),
+        flush=True,
+    )
+    if operator_yield:
+        print(
+            f"[visual-analysis] OPERATOR_YIELD status={operator_yield['status']} "
+            f"reason={operator_yield['reason']}",
             flush=True,
         )
         print(
@@ -725,6 +879,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, help="Optional checkpoint path; use a model-specific path to preserve checkpoints across model comparisons.")
     parser.add_argument("--resume", action="store_true", help="Resume from the existing output checkpoint and retry failed assets.")
     parser.add_argument("--run-id", help="Optional runner-run identifier; failed assets are not retried repeatedly within that run.")
+    parser.add_argument("--control-repo", type=Path, help="Enable global operations-control polling at the end of each bounded batch.")
     parser.add_argument("--overwrite", action="store_true", help="Discard an existing checkpoint and start a fresh analysis.")
     args = parser.parse_args()
     output_path = args.output or (args.inventory.parent / "visual-analysis.v1.json")
@@ -744,6 +899,7 @@ def main(argv: list[str] | None = None) -> int:
             max_assets=args.max_assets, include_page_previews=args.include_page_previews,
             timeout=None if args.timeout == 0 else args.timeout, num_ctx=args.num_ctx, num_predict=args.num_predict,
             output_path=output_path, resume=args.resume, run_id=args.run_id,
+            control_repo=args.control_repo,
         )
     except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as exc:
         print(f"Visual analysis stopped safely: {exc}", file=sys.stderr)

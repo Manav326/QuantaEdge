@@ -2,6 +2,7 @@
 """Bounded and resumable Layers 6–8 for QuantaEdge, using native local Ollama."""
 from __future__ import annotations
 import argparse, hashlib, json, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -1169,7 +1170,7 @@ _RETRYABLE_CHECKPOINT_PUSH_RACES = (
 
 
 def checkpoint_git(repo:Path,paths:list[Path],message:str)->None:
-    """Safely save generated L6-L8 data despite simultaneous book-worker commits."""
+    """Persist generated Layers 6–8 checkpoints on the isolated state branch."""
     repo=repo.resolve()
     items=[]
     for raw_path in paths:
@@ -1179,57 +1180,23 @@ def checkpoint_git(repo:Path,paths:list[Path],message:str)->None:
             raise ValueError(f"Checkpoint outside repository: {raw_path}") from exc
     if not items:
         return
-    outside_data=[item for item in items if item!="data" and not item.startswith("data/")]
-    if outside_data:
-        raise ValueError(f"Generated Layers 6-8 checkpoints may only be committed under data/: {outside_data}")
-
-    subprocess.run(["git","add","--",*items],cwd=repo,check=True)
-    rc=subprocess.run(["git","diff","--cached","--quiet","--",*items],cwd=repo).returncode
-    if rc==0:
-        return
-    if rc!=1:
-        raise RuntimeError("Cannot inspect staged checkpoint.")
-    subprocess.run(["git","config","user.name","github-actions[bot]"],cwd=repo,check=True)
-    subprocess.run(["git","config","user.email","41898282+github-actions[bot]@users.noreply.github.com"],cwd=repo,check=True)
-    subprocess.run(["git","commit","-m",message,"--",*items],cwd=repo,check=True)
-
-    push=["git","push","origin","HEAD:main"]
-    max_attempts=8
-    for attempt in range(1,max_attempts+1):
-        fetch=subprocess.run(["git","fetch","origin","main"],cwd=repo,text=True,capture_output=True)
-        if fetch.returncode!=0:
-            detail=(fetch.stderr or fetch.stdout or f"exit code {fetch.returncode}").strip()
-            retryable=any(token in detail.lower() for token in _RETRYABLE_CHECKPOINT_NETWORK_ERRORS)
-            if not retryable or attempt==max_attempts:
-                raise subprocess.CalledProcessError(fetch.returncode,["git","fetch","origin","main"],output=fetch.stdout,stderr=fetch.stderr)
-            delay=min(2**(attempt-1),8)
-            print(f"[layers-6-8] CHECKPOINT_FETCH_RETRY attempt={attempt}/{max_attempts} delay_seconds={delay} error={detail}",file=sys.stderr,flush=True)
-            time.sleep(delay)
-            continue
-
+    data_root=(repo/"data").resolve()
+    for item in items:
         try:
-            subprocess.run(["git","rebase","origin/main"],cwd=repo,check=True)
-        except subprocess.CalledProcessError:
-            subprocess.run(["git","rebase","--abort"],cwd=repo,check=False)
-            raise
+            (repo/item).resolve().relative_to(data_root)
+        except ValueError as exc:
+            raise ValueError(f"Generated Layers 6–8 checkpoints may only be committed under data/: {item}") from exc
 
-        pushed=subprocess.run(push,cwd=repo,text=True,capture_output=True)
-        if pushed.returncode==0:
-            print(f"[layers-6-8] CHECKPOINT_PUSHED attempt={attempt}/{max_attempts} message={message}",flush=True)
-            return
 
-        detail=(pushed.stderr or pushed.stdout or f"exit code {pushed.returncode}").strip()
-        retryable=any(token in detail.lower() for token in (
-            *_RETRYABLE_CHECKPOINT_NETWORK_ERRORS,*_RETRYABLE_CHECKPOINT_PUSH_RACES,
-        ))
-        if not retryable or attempt==max_attempts:
-            print(f"[layers-6-8] CHECKPOINT_PUSH_FAILED attempt={attempt}/{max_attempts} message={message} error={detail}",file=sys.stderr,flush=True)
-            raise subprocess.CalledProcessError(pushed.returncode,push,output=pushed.stdout,stderr=pushed.stderr)
-        delay=min(2**(attempt-1),8)
-        print(f"[layers-6-8] CHECKPOINT_PUSH_RETRY attempt={attempt}/{max_attempts} delay_seconds={delay} error={detail}",file=sys.stderr,flush=True)
-        time.sleep(delay)
-
-    raise RuntimeError(f"Checkpoint push exhausted {max_attempts} attempts: {message}")
+    command=[
+        sys.executable,
+        str(repo / "scripts" / "persist_textbook_pipeline_state.py"),
+        "commit",
+        "--repo-root", str(repo),
+        "--message", message,
+        "--paths", *items,
+    ]
+    subprocess.run(command,cwd=repo,check=True)
 
 def benchmark_report(repo:Path,path:Path|None,model:str)->dict[str,Any]:
     path=path or repo/"data"/"textbook-content-pipeline"/"model-benchmarks"/"class-6-ncert-curiosity.v1.json"
@@ -1266,7 +1233,13 @@ def benchmark_report(repo:Path,path:Path|None,model:str)->dict[str,Any]:
     return report
 
 def run(args:argparse.Namespace,opener:Any=None)->dict[str,Any]:
+    run_started_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+    run_started_clock=time.monotonic()
     repo=args.repo_root.resolve(); source=load_source(repo,args.class_no,args.source_book_id)
+    control_repo=getattr(args,"control_repo",None)
+    if control_repo is not None:
+        from scripts.textbook_operations_control import guard
+        guard(repo,"layers_6_8")
     ledger_path,ledger,layer5_by_page=load_layer5_evidence(repo,source)
     layer5_sha=sha_file(ledger_path)
     source["layer5_ledger_path"]=ledger_path.relative_to(repo).as_posix()
@@ -1285,7 +1258,37 @@ def run(args:argparse.Namespace,opener:Any=None)->dict[str,Any]:
     source["pipeline_input_fingerprint"]=fingerprint
     slug=re.sub(r"[^A-Za-z0-9._-]","-",args.model)
     outdir=ledger_path.parent/"layers-6-8"/f"{slug}-sha{source['source_pdf_sha256'][:8]}-v5"
+    prior_manifest_path=outdir/"layers-6-8-run-manifest.v1.json"
+    try: prior_manifest_timing=(read_json(prior_manifest_path).get("timing") or {}) if prior_manifest_path.is_file() else {}
+    except ValueError: prior_manifest_timing={}
     cpfile=outdir/"generation-checkpoints.v1.json"; rag=ledger_path.parent/"layer-8-rag-corpus.v1.jsonl"
+
+    def stamp_layer_timings(report:dict[str,Any], *, final:bool=False)->dict[str,Any]:
+        finished=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+        elapsed=round(time.monotonic()-run_started_clock,3)
+        cumulative=round(float(prior_manifest_timing.get("cumulative_elapsed_seconds",0) or 0)+elapsed,3)
+        segment_values=checkpoints.values() if isinstance(checkpoints,dict) else []
+        model_seconds=round(sum(float(item.get("duration_seconds",item.get("elapsed_seconds",0)) or 0) for item in segment_values
+                                if isinstance(item,dict) and isinstance(item.get("duration_seconds",item.get("elapsed_seconds",0)),(int,float))),3)
+        timings={}
+        for layer in (6,7,8):
+            raw_status=str((report.get("layers") or {}).get(str(layer)) or report.get("overall_status") or "IN_PROGRESS")
+            if raw_status in {"DRAFT_MAPPED_REQUIRES_REVIEW","DRAFT_REQUIRES_HUMAN_REVIEW"}: status="NEEDS_REVIEW"
+            elif raw_status=="IN_PROGRESS": status="CHECKPOINTED" if final else "RUNNING"
+            elif raw_status=="INCOMPLETE": status="CHECKPOINTED"
+            else: status=raw_status
+            timings[str(layer)]={"layer":layer,"status":status,"started_at":run_started_at,
+                "completed_at":finished if status in {"COMPLETE","NEEDS_REVIEW"} else None,"last_progress_at":finished,
+                "attempt_elapsed_seconds":elapsed,"cumulative_elapsed_seconds":cumulative,
+                "model_runtime_seconds":model_seconds,"shared_runtime_across_layers_6_8":True,
+                "timing_basis":"Shared source-segment generation invocation; same wall time is shown for each output and must not be summed three times"}
+        report["timing"]={"started_at":prior_manifest_timing.get("started_at") or run_started_at,
+            "attempt_started_at":run_started_at,"completed_at":finished if final else None,
+            "last_progress_at":finished,"attempt_elapsed_seconds":elapsed,"cumulative_elapsed_seconds":cumulative,
+            "model_runtime_seconds":model_seconds,"timing_basis":"Monotonic wall-clock duration for the explicitly requested source-book/model invocation"}
+        report["layer_timings"]=timings
+        write_json(outdir/"layers-6-8-run-manifest.v1.json",report)
+        return report
     if getattr(args, "preflight_only", False):
         if cpfile.exists():
             prior_doc=read_json(cpfile)
@@ -1337,13 +1340,21 @@ def run(args:argparse.Namespace,opener:Any=None)->dict[str,Any]:
             if prior.get("segment_sha256")!=seg["segment_sha256"]:
                 raise ValueError(f"Output-only resume segment hash mismatch {seg['segment_id']}.")
         current=write_outputs(source,segments,checkpoints,outdir,rag,args.model,sha(json.dumps(report,sort_keys=True)),layer5_by_page)
+        stamp_layer_timings(current, final=False)
         if args.commit_checkpoints:
             checkpoint_git(repo,[outdir,rag],f"reconcile(content): L6-8 outputs {source['book_id']}")
         return {"status":"OUTPUTS_REBUILT_WITHOUT_MODEL_CALLS","source_book_id":source["book_id"],
             "overall_status":current.get("overall_status"),"segments_completed":current.get("segments_completed"),
             "segments_total":current.get("segment_count"),"checkpoint_path":cpfile.relative_to(repo).as_posix()}
     calls=0
+    operator_yield_reason=None
     for seg in segments:
+        if control_repo is not None:
+            from scripts.textbook_operations_control import poll_control
+            decision=poll_control(repo,"layers_6_8")
+            if not decision["continue"]:
+                operator_yield_reason=str(decision.get("status")) + ": " + str(decision.get("reason") or "operator request")
+                break
         prior=checkpoints.get(seg["segment_id"])
         if isinstance(prior,dict) and prior.get("status") in {"COMPLETE","UNRESOLVED_SOURCE_TEXT"}:
             if prior.get("status")=="COMPLETE" and prior.get("segment_sha256")!=seg["segment_sha256"]:
@@ -1359,13 +1370,16 @@ def run(args:argparse.Namespace,opener:Any=None)->dict[str,Any]:
         calls+=1
         segment_layer5=layer5_evidence_for_segment(layer5_by_page,seg)
         segment_layer5_ids=[row["asset_id"] for row in segment_layer5]
+        segment_started_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+        segment_started_clock=time.monotonic()
         try:
             value,elapsed=ollama_chat(args.endpoint,args.model,prompt_for(source,seg,visuals_by_segment.get(seg["segment_id"],[]),segment_layer5),args.request_timeout,opener)
+            segment_completed_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
             errors=validate_output(value,set(seg["source_pages"]),visuals_by_segment.get(seg["segment_id"],[]))
             if errors:
                 checkpoints[seg["segment_id"]]={"status":"ERROR","segment_sha256":seg["segment_sha256"],
                   "attempts":int((prior or {}).get("attempts",0))+1,"layer5_ledger_sha256":layer5_sha,
-                  "layer5_visual_evidence_asset_ids":segment_layer5_ids,"error":"; ".join(errors[:12]),"elapsed_seconds":round(elapsed,2)}
+                  "layer5_visual_evidence_asset_ids":segment_layer5_ids,"error":"; ".join(errors[:12]),"elapsed_seconds":round(elapsed,2),"started_at":segment_started_at,"completed_at":segment_completed_at,"duration_seconds":round(elapsed,3)}
             else:
                 lesson=lesson_from(source,seg,value,visuals_by_segment.get(seg["segment_id"],[]),segment_layer5)
                 if lesson:
@@ -1375,22 +1389,38 @@ def run(args:argparse.Namespace,opener:Any=None)->dict[str,Any]:
                 records=sft_records(source,seg,value,args.model,segment_layer5)
                 checkpoints[seg["segment_id"]]={"status":"COMPLETE","segment_sha256":seg["segment_sha256"],
                   "generated":value,"lesson":lesson,"sft_rows":records,"layer5_ledger_sha256":layer5_sha,
-                  "layer5_visual_evidence_asset_ids":segment_layer5_ids,"elapsed_seconds":round(elapsed,2),
+                  "layer5_visual_evidence_asset_ids":segment_layer5_ids,"elapsed_seconds":round(elapsed,2),"started_at":segment_started_at,"completed_at":segment_completed_at,"duration_seconds":round(elapsed,3),
                   "mapping_status":"MAPPED" if value.get("chapter_number") is not None else "UNRESOLVED_CHAPTER"}
         except (OSError,ValueError,RuntimeError,urllib.error.URLError) as exc:
+            segment_completed_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
             checkpoints[seg["segment_id"]]={"status":"ERROR","segment_sha256":seg["segment_sha256"],
               "attempts":int((prior or {}).get("attempts",0))+1,"layer5_ledger_sha256":layer5_sha,
-              "layer5_visual_evidence_asset_ids":segment_layer5_ids,"error":str(exc)[:1200]}
+              "layer5_visual_evidence_asset_ids":segment_layer5_ids,"started_at":segment_started_at,
+              "completed_at":segment_completed_at,"duration_seconds":round(time.monotonic()-segment_started_clock,3),
+              "error":str(exc)[:1200]}
         doc["segments"]=checkpoints; write_json(cpfile,doc)
-        if calls%args.checkpoint_every==0 or calls==args.max_model_calls:
+        if control_repo is not None:
+            try:
+                from scripts.textbook_operations_control import poll_control
+                decision=poll_control(repo,"layers_6_8")
+                if not decision["continue"]:
+                    operator_yield_reason=str(decision.get("status")) + ": " + str(decision.get("reason") or "operator request")
+            except Exception as exc:
+                operator_yield_reason="CONTROL_UNAVAILABLE: fail-closed yield: " + str(exc)
+        if calls%args.checkpoint_every==0 or calls==args.max_model_calls or operator_yield_reason:
             current=write_outputs(source,segments,checkpoints,outdir,rag,args.model,sha(json.dumps(report,sort_keys=True)),layer5_by_page)
+            stamp_layer_timings(current)
             if args.commit_checkpoints: checkpoint_git(repo,[outdir,rag],f"checkpoint(content): L6-8 {source['book_id']} ({calls} calls)")
             print(json.dumps({"book_id":source["book_id"],"model":args.model,"calls_this_run":calls,
               "segments_completed":current["segments_completed"],"segments_total":current["segments_total"],"status":current["overall_status"]}))
+        if operator_yield_reason:
+            break
     doc["segments"]=checkpoints; write_json(cpfile,doc)
     result=write_outputs(source,segments,checkpoints,outdir,rag,args.model,sha(json.dumps(report,sort_keys=True)),layer5_by_page)
     result["model_calls_this_run"]=calls; result["model_calls_budgeted_per_invocation"]=args.max_model_calls
-    write_json(outdir/"layers-6-8-run-manifest.v1.json",result)
+    result["operator_yield_requested"]=operator_yield_reason is not None
+    result["operator_control_reason"]=operator_yield_reason
+    stamp_layer_timings(result, final=True)
     if args.commit_checkpoints: checkpoint_git(repo,[outdir,rag],f"status(content): L6-8 {source['book_id']} ({result['overall_status']})")
     return result
 
@@ -1598,7 +1628,7 @@ def main(argv:list[str]|None=None)->int:
     r.add_argument("--source-book-id",required=True); r.add_argument("--endpoint",default="http://127.0.0.1:11434"); r.add_argument("--model",default="qwen2.5:1.5b")
     r.add_argument("--max-model-calls",type=int,default=6); r.add_argument("--max-pages-per-segment",type=int,default=2); r.add_argument("--max-context-chars",type=int,default=5000)
     r.add_argument("--request-timeout",type=int,default=300); r.add_argument("--checkpoint-every",type=int,default=2); r.add_argument("--benchmark-report",type=Path); r.add_argument("--preflight-only",action="store_true",help="Validate source/evidence/fingerprint/checkpoint without starting model inference."); r.add_argument("--require-existing-checkpoint",action="store_true",help="With preflight-only, fail if no matching checkpoint exists; never start a new run by accident.")
-    r.add_argument("--allow-experimental-model",action="store_true"); r.add_argument("--commit-checkpoints",action="store_true"); r.add_argument("--rebuild-outputs-only",action="store_true",help="Rebuild aggregated review outputs from a complete checkpoint without starting or calling a model.")
+    r.add_argument("--allow-experimental-model",action="store_true"); r.add_argument("--commit-checkpoints",action="store_true"); r.add_argument("--rebuild-outputs-only",action="store_true",help="Rebuild aggregated review outputs from a complete checkpoint without starting or calling a model."); r.add_argument("--control-repo",type=Path,help="Enable global operations-control polling after each generated segment.")
     b=sub.add_parser("benchmark"); b.add_argument("--repo-root",type=Path,default=Path.cwd()); b.add_argument("--source-book-id",default="ncert-c6-english-fecu1")
     b.add_argument("--endpoint",default="http://127.0.0.1:11434"); b.add_argument("--models",default="qwen2.5:1.5b,qwen2.5:3b")
     b.add_argument("--sample-segments",type=int,default=2); b.add_argument("--request-timeout",type=int,default=300)

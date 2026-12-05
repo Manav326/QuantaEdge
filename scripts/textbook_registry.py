@@ -1306,12 +1306,29 @@ def _seed_class_image_from_legacy(
     return report
 
 
+def cache_worker_should_continue(control_repo: Path | None) -> bool:
+    """Fail closed at a complete-book/cache-batch boundary when globally paused."""
+    if control_repo is None:
+        return True
+    try:
+        from scripts.textbook_operations_control import poll_control
+        decision = poll_control(control_repo.resolve(), "cache")
+        if decision.get("continue"):
+            return True
+        log("CACHE_OPERATOR_YIELD status=" + str(decision.get("status")) + " reason=" + str(decision.get("reason") or "operator pause/stop"))
+        return False
+    except Exception as exc:
+        log("CACHE_OPERATOR_YIELD status=CONTROL_UNAVAILABLE reason=" + str(exc))
+        return False
+
+
 def publish_classwise(
     language: str, image_prefix: str, class_no: int | None = None, book_code: str | None = None,
     refresh: bool = False, max_books: int = 0,
     download_workers: int = DEFAULT_DOWNLOAD_WORKERS,
     push_batch_size: int = DEFAULT_PUSH_BATCH_SIZE,
     retry_rounds: int = MAX_RETRY_ROUNDS,
+    control_repo: Path | None = None,
 ) -> dict[str, Any]:
     """Publish to stable class/medium images and report the full coverage of each image."""
     if language not in {"hindi", "english", "both"}:
@@ -1320,6 +1337,12 @@ def publish_classwise(
         raise ValueError("Class filter must be from 6 through 12.")
     image_prefix = image_prefix.rstrip("-").lower()
     languages = ["hindi", "english"] if language == "both" else [language]
+    if not cache_worker_should_continue(control_repo):
+        return {
+            "layout": "class-and-medium", "image_count": 0, "images": [],
+            "operator_yield_requested": True, "exit_code": 0,
+        }
+    operator_yield_requested = False
     classes = [class_no] if class_no is not None else list(range(6, 13))
     reports: list[dict[str, Any]] = []
     seed_reports: dict[str, dict[str, Any]] = {}
@@ -1333,6 +1356,21 @@ def publish_classwise(
         work_root = Path(temporary)
 
         legacy_lock = threading.Lock()
+
+        def seed_one_class_image(medium: str, grade: int) -> dict[str, Any]:
+            if not cache_worker_should_continue(control_repo):
+                return {
+                    "image": class_image_reference(image_prefix, grade, medium),
+                    "class": grade, "medium": medium,
+                    "operator_yield_requested": True,
+                    "migration_skipped": True,
+                }
+            report = _seed_class_image_from_legacy(
+                image_prefix, grade, medium, legacy_loader, work_root,
+            )
+            if not cache_worker_should_continue(control_repo):
+                report["operator_yield_requested"] = True
+            return report
 
         def legacy_loader(medium: str) -> tuple[dict[str, Any], Path]:
             with legacy_lock:
@@ -1381,14 +1419,22 @@ def publish_classwise(
             else:
                 scert_catalog, ncert_catalog = [scoped_book], []
             for grade in classes:
+                if not cache_worker_should_continue(control_repo):
+                    operator_yield_requested = True
+                    break
                 image = class_image_reference(image_prefix, grade, languages[0])
                 seed_reports[image] = _seed_class_image_from_legacy(
                     image_prefix, grade, languages[0], legacy_loader, work_root)
-                reports.append(publish_language(
+                report = publish_language(
                     languages[0], image, book_code, refresh, max_books, False,
                     catalog=[scoped_book], download_workers=download_workers,
                     push_batch_size=push_batch_size, retry_rounds=retry_rounds, class_no=grade,
-                ))
+                    control_repo=control_repo,
+                )
+                reports.append(report)
+                if report.get("operator_yield_requested"):
+                    operator_yield_requested = True
+                    break
         else:
             # Seed each of the fourteen stable images from the legacy image indexes in
             # parallel. The legacy loader itself is locked so each old medium image is
@@ -1401,8 +1447,7 @@ def publish_classwise(
             with ThreadPoolExecutor(max_workers=seed_workers) as executor:
                 future_to_seed = {
                     executor.submit(
-                        _seed_class_image_from_legacy,
-                        image_prefix, grade, medium, legacy_loader, work_root,
+                        seed_one_class_image, medium, grade,
                     ): (medium, grade, image)
                     for medium, grade, image in seed_tasks
                 }
@@ -1410,6 +1455,8 @@ def publish_classwise(
                     medium, grade, image = future_to_seed[future]
                     try:
                         seed_reports[image] = future.result()
+                        if seed_reports[image].get("operator_yield_requested"):
+                            operator_yield_requested = True
                     except Exception as exc:
                         message = str(exc) or exc.__class__.__name__
                         seed_reports[image] = {
@@ -1420,6 +1467,10 @@ def publish_classwise(
                         summary("- MIGRATION FAILED: " + image + " — " + message.replace("\n", " "))
 
             def run_class_phase(catalog: list[dict[str, Any]], ncert_only: bool, phase: str) -> None:
+                nonlocal operator_yield_requested
+                if operator_yield_requested or not cache_worker_should_continue(control_repo):
+                    operator_yield_requested = True
+                    return
                 tasks = [
                     (medium, grade, class_image_reference(image_prefix, grade, medium))
                     for medium in languages for grade in classes
@@ -1439,14 +1490,17 @@ def publish_classwise(
                             medium, image, None, refresh, max_books, ncert_only,
                             catalog=catalog, download_workers=download_workers,
                             push_batch_size=push_batch_size, retry_rounds=retry_rounds,
-                            class_no=grade,
+                            class_no=grade, control_repo=control_repo,
                         ): (medium, grade, image)
                         for medium, grade, image in tasks
                     }
                     for future in as_completed(future_to_task):
                         medium, grade, image = future_to_task[future]
                         try:
-                            reports.append(future.result())
+                            phase_report = future.result()
+                            reports.append(phase_report)
+                            if phase_report.get("operator_yield_requested"):
+                                operator_yield_requested = True
                         except Exception as exc:
                             message = str(exc) or exc.__class__.__name__
                             failure_report = {
@@ -1486,7 +1540,10 @@ def publish_classwise(
                 catalogue_errors.append({"source": "SCERT Bihar", "error": str(exc)})
                 log("SCERT_CATALOG_DISCOVERY_FAILED: " + str(exc))
                 summary("\n- SCERT Bihar catalogue unavailable; existing images preserved. Error: " + str(exc).replace("\n", " "))
-            run_class_phase(scert_catalog, False, "SCERT Bihar")
+            if not operator_yield_requested and cache_worker_should_continue(control_repo):
+                run_class_phase(scert_catalog, False, "SCERT Bihar")
+            elif control_repo is not None:
+                operator_yield_requested = True
 
         reports_by_image: dict[str, list[dict[str, Any]]] = {}
         for report in reports:
@@ -1582,6 +1639,7 @@ def publish_classwise(
                 final_rows.append(row)
         final_report = {"layout": "class-and-medium", "image_count": len(final_rows),
                         "images": final_rows, "catalogue_errors": locals().get("catalogue_errors", []),
+                        "operator_yield_requested": operator_yield_requested,
                         "updated_at": now()}
         log("CLASSWISE_GHCR_FINAL_REPORT " + json.dumps(final_report, ensure_ascii=False))
         summary("\n## Final per-GHCR coverage summary\n\n"
@@ -1615,7 +1673,8 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
                      download_workers: int = DEFAULT_DOWNLOAD_WORKERS,
                      push_batch_size: int = DEFAULT_PUSH_BATCH_SIZE,
                      retry_rounds: int = MAX_RETRY_ROUNDS,
-                     class_no: int | None = None) -> dict[str, Any]:
+                     class_no: int | None = None,
+                     control_repo: Path | None = None) -> dict[str, Any]:
     if language not in LANGUAGES:
         raise ValueError("Language must be hindi or english.")
     if not 1 <= download_workers <= 32:
@@ -1624,6 +1683,16 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
         raise ValueError("push-batch-size must be between 1 and 32.")
     if not 1 <= retry_rounds <= MAX_RETRY_ROUNDS:
         raise ValueError("retry-rounds must be between 1 and 5.")
+
+    if not cache_worker_should_continue(control_repo):
+        return {
+            "image": image, "language": language, "class_no": class_no,
+            "operator_yield_requested": True, "cached_book_ids": [],
+            "books_in_registry": 0, "already_cached": [],
+            "downloaded_successfully": [], "downloaded_and_pushed": [],
+            "failed_after_retries": [], "push_failures": [], "partial_books": [],
+            "unavailable_books": [], "content_incomplete": True,
+        }
 
     # Always pull the exact existing language image before attempting any source download.
     base_exists, index = pull_index(image)
@@ -1701,6 +1770,7 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
 
     downloaded: list[str] = []
     downloaded_successfully_ids: set[str] = set()
+    operator_yield_requested = False
     unchanged: list[str] = []
     failed_downloads: dict[str, dict[str, Any]] = {}
     push_failures: dict[str, str] = {}
@@ -1924,6 +1994,9 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
             for offset in range(0, len(successful_ids), push_batch_size):
                 push_ready(successful_ids[offset:offset + push_batch_size])
         for round_no in range(1, retry_rounds + 1):
+            if not cache_worker_should_continue(control_repo):
+                operator_yield_requested = True
+                break
             log("RETRY_ROUND " + str(round_no) + "/" + str(retry_rounds) + " language=" + language)
             pending_push_ids = list(ready_for_push)
             for offset in range(0, len(pending_push_ids), push_batch_size):
@@ -1951,9 +2024,18 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
                 continue
             chunks = [pending[offset:offset + push_batch_size] for offset in range(0, len(pending), push_batch_size)]
             for batch in chunks:
+                if not cache_worker_should_continue(control_repo):
+                    operator_yield_requested = True
+                    break
                 download_batch(batch, round_no)
+                # Honour pause/stop only after this complete-book batch has been pushed.
+                if not cache_worker_should_continue(control_repo):
+                    operator_yield_requested = True
+                    break
             if status_revision > persisted_status_revision:
                 persist_index_only()
+            if operator_yield_requested:
+                break
 
         while ready_for_push:
             batch_ids = list(ready_for_push)[:push_batch_size]
@@ -2015,6 +2097,7 @@ def publish_language(language: str, image: str, book_code: str | None = None, re
         "books_in_registry": len(index.get("books", [])),
         "cached_book_ids": sorted(str(book_id) for book_id in existing.keys()),
         "retry_rounds": retry_rounds,
+        "operator_yield_requested": operator_yield_requested,
         "download_workers": download_workers,
         "push_batch_size": push_batch_size,
         "updated_at": now(),
@@ -2331,6 +2414,7 @@ def main(argv: list[str] | None = None) -> int:
     publish.add_argument("--download-workers", type=int, default=DEFAULT_DOWNLOAD_WORKERS)
     publish.add_argument("--push-batch-size", type=int, default=DEFAULT_PUSH_BATCH_SIZE)
     publish.add_argument("--retry-rounds", type=int, default=MAX_RETRY_ROUNDS)
+    publish.add_argument("--control-repo", type=Path, help="Poll global pause/stop state between complete book batches.")
     publish.add_argument("--class-wise", action="store_true",
                          help="Publish into separate class/medium GHCR images.")
     publish.add_argument("--class-no", type=int, choices=range(6, 13),
@@ -2358,7 +2442,7 @@ def main(argv: list[str] | None = None) -> int:
             final_report = publish_classwise(
                 args.language, args.image_prefix, args.class_no, args.book_code,
                 args.refresh, args.max_books, args.download_workers,
-                args.push_batch_size, args.retry_rounds,
+                args.push_batch_size, args.retry_rounds, control_repo=args.control_repo,
             )
             print(json.dumps(final_report, ensure_ascii=False, indent=2))
             return int(final_report.get("exit_code", 1))
@@ -2378,7 +2462,7 @@ def main(argv: list[str] | None = None) -> int:
                         language, prefix + "-" + language + ":latest", args.book_code,
                         args.refresh, args.max_books, False, catalog=matched,
                         download_workers=args.download_workers, push_batch_size=args.push_batch_size,
-                        retry_rounds=args.retry_rounds,
+                         retry_rounds=args.retry_rounds, control_repo=args.control_repo,
                     ))
             else:
                 # Bootstrap NCERT immediately. Do not wait for the larger SCERT
@@ -2397,7 +2481,7 @@ def main(argv: list[str] | None = None) -> int:
                         language, prefix + "-" + language + ":latest", args.book_code,
                         args.refresh, args.max_books, True, catalog=ncert_catalog,
                         download_workers=args.download_workers, push_batch_size=args.push_batch_size,
-                        retry_rounds=args.retry_rounds,
+                         retry_rounds=args.retry_rounds, control_repo=args.control_repo,
                     ))
 
                 # Once all selected NCERT books have been pushed, discover SCERT.
@@ -2409,7 +2493,7 @@ def main(argv: list[str] | None = None) -> int:
                             language, prefix + "-" + language + ":latest", None,
                             args.refresh, args.max_books, False, catalog=scert_catalog,
                             download_workers=args.download_workers, push_batch_size=args.push_batch_size,
-                            retry_rounds=args.retry_rounds,
+                         retry_rounds=args.retry_rounds, control_repo=args.control_repo,
                         ))
             print(json.dumps({"results": reports}, ensure_ascii=False, indent=2))
             # Source gaps are included in reports; missing books are retried on later runs.

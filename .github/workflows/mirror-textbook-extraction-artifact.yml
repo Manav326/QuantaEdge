@@ -9,7 +9,7 @@ on:
       class_no:
         description: "Class whose verified extraction artifact should be committed"
         type: choice
-        options: ["7", "8"]
+        options: ["6", "7", "8"]
         default: "7"
         required: true
       source_run_id:
@@ -31,12 +31,22 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main
+      - name: Checkout application code from main
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: true
+
+      - name: Set up Python for state-branch persistence
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore isolated textbook pipeline state
+        env:
+          QUANTAEDGE_TEXTBOOK_STATE_BRANCH: automation/textbook-pipeline-state
+        run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
 
       - name: Confirm source run, resolve matching class artifacts, and download
         env:
@@ -52,8 +62,8 @@ jobs:
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             SOURCE_RUN_ID="$SOURCE_RUN_ID_INPUT"
             case "$CLASS_NO_INPUT" in
-              7|8) ;;
-              *) echo "::error::Only Class 7 or Class 8 is supported."; exit 2 ;;
+              6|7|8) ;;
+              *) echo "::error::Only Class 6, Class 7 or Class 8 is supported."; exit 2 ;;
             esac
             requested_classes=("$CLASS_NO_INPUT")
           else
@@ -88,13 +98,13 @@ jobs:
           if [[ "$EVENT_NAME" == "workflow_run" ]]; then
             mapfile -t requested_classes < <(
               printf '%s\n' "$available_artifacts" |
-                sed -nE "s/^quantaedge-textbook-extraction-pilot-class-([78])-${SOURCE_RUN_ID}$/\1/p" |
+                sed -nE "s/^quantaedge-textbook-extraction-pilot-class-([678])-${SOURCE_RUN_ID}$/\1/p" |
                 sort -nu
             )
           fi
 
           if [[ "${#requested_classes[@]}" -eq 0 ]]; then
-            echo "::error::No unexpired Class 7/8 extraction artifact was found in source run $SOURCE_RUN_ID."
+            echo "::error::No unexpired Class 6–8 extraction artifact was found in source run $SOURCE_RUN_ID."
             printf 'Available artifacts:\n%s\n' "$available_artifacts"
             exit 1
           fi
@@ -170,24 +180,18 @@ jobs:
           cat > data/textbook-extractions/README.md <<'EOF'
           # Textbook extraction artifacts
 
-          Verified class-wise whole-book extracted page text, manifests and reports are committed here so a normal git pull updates the local checkout. Original source PDFs remain in GHCR. These are draft extraction artifacts only, not approved or published lessons/questions. Source-bound chapter mapping and human review are required before generation/import/publication.
+          Verified class-wise whole-book extracted page text, manifests and reports are persisted on automation/textbook-pipeline-state. Application main remains code and workflow definitions. Original source PDFs remain in GHCR. These are draft extraction artifacts only, not approved or published lessons/questions. Source-bound chapter mapping and human review are required before generation/import/publication.
           EOF
 
-      - name: Commit extracted text to main
+      - name: Persist verified extraction text to the isolated state branch
         env:
           SOURCE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.source_run_id || github.event.workflow_run.id }}
         shell: bash
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/textbook-extractions
-          if git diff --cached --quiet; then
-            echo "Extraction artifacts already match main; no commit required."
-            exit 0
-          fi
           classes_for_message="$(printf '%s' "$MIRROR_CLASSES" | tr ' ' '-')"
-          git commit -m "Mirror verified textbook extraction artifacts for classes ${classes_for_message}"
-          git pull --rebase origin main
-          git push origin HEAD:main
-          echo "Committed extraction artifacts for classes $MIRROR_CLASSES from run $SOURCE_RUN_ID."
+          python scripts/persist_textbook_pipeline_state.py commit \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --message "Mirror verified textbook extraction artifacts for classes ${classes_for_message}" \
+            --paths data/textbook-extractions
+          echo "Persisted extraction artifacts for classes $MIRROR_CLASSES from run $SOURCE_RUN_ID to automation/textbook-pipeline-state."

@@ -14,11 +14,12 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
         workflow = read("textbook-visual-candidates-v3.yml")
         self.assertIn("group: textbook-visual-candidates-v3-${{ inputs.class_no", workflow)
         self.assertIn("controller must be able to queue Classes 6 and 8 while Class 7 is running", workflow)
-        self.assertIn("group: textbook-layer45-pair-${{ matrix.book_slug }}", workflow)
+        self.assertIn("group: textbook-layer45-pair-${{ matrix.book_pair_id || matrix.book_slug }}", workflow)
         self.assertIn("group: textbook-layer45-shared-visual-catalog-index", workflow)
         self.assertIn("group: textbook-layer45-completion-markers", workflow)
         self.assertIn("cancel-in-progress: false", workflow)
-        self.assertIn("max-parallel: 16", workflow)
+        self.assertIn("max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}", workflow)
+        self.assertIn('options: ["1", "2", "4", "8"]', workflow)
 
     def test_layer45_pair_workers_do_not_write_the_shared_visual_catalog_index(self):
         workflow = read("textbook-visual-candidates-v3.yml")
@@ -115,7 +116,8 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
             self.assertIn(marker, workflow)
             self.assertIn(marker, planner)
         self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}", workflow)
-        self.assertIn("max-parallel: 16", workflow)
+        self.assertIn("max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}", workflow)
+        self.assertIn('options: ["1", "2", "4", "8"]', workflow)
         self.assertIn("inputs.analysis_mode || (github.event_name == 'push'", workflow)
         self.assertIn("VISION_MODEL: ${{ inputs.vision_model || 'qwen2.5vl:3b' }}", workflow)
         self.assertIn("CHECKPOINT_BATCH_SIZE: ${{ inputs.checkpoint_batch_size || '10' }}", workflow)
@@ -133,7 +135,8 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
             self.assertIn(marker, workflow)
             self.assertIn(marker, planner)
         self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}", workflow)
-        self.assertIn("max-parallel: 16", workflow)
+        self.assertIn("max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}", workflow)
+        self.assertIn('options: ["1", "2", "4", "8"]', workflow)
 
     def test_cancelled_class6_to8_run_requires_manual_coordinator_wakeup(self):
         workflow = read("textbook-visual-candidates-v3.yml")
@@ -143,7 +146,8 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
         self.assertIn("[resume-visual-layers-4-5-classes-6-8]", workflow)
         self.assertIn("[resume-visual-layers-4-5-classes-6-8]", planner)
         self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}", workflow)
-        self.assertIn("max-parallel: 16", workflow)
+        self.assertIn("max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}", workflow)
+        self.assertIn('options: ["1", "2", "4", "8"]', workflow)
         self.assertIn("Wake checkpoint coordinator after each book-worker round", workflow)
         coordinator = read("resume-textbook-layers-4-5-automatically.yml")
         self.assertNotIn("push:", coordinator)
@@ -169,7 +173,8 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
         self.assertIn("--request-timeout 300", workflow)
         self.assertIn('q.add_argument("--request-timeout",type=int,default=300', pipeline)
         self.assertIn('"--timeout",str(args.request_timeout)', pipeline)
-        self.assertIn("max-parallel: 16", workflow)
+        self.assertIn("max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}", workflow)
+        self.assertIn('options: ["1", "2", "4", "8"]', workflow)
         self.assertIn("BOOK_ID: ${{ matrix.book_id || '' }}", workflow)
         coordinator = read("resume-textbook-layers-4-5-automatically.yml")
         self.assertIn("age >= 1800", coordinator)
@@ -313,7 +318,9 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
         self.assertIn("--max-batches-per-run", pipeline)
         self.assertIn("RUN_BUDGET_REACHED", pipeline)
         self.assertIn("YIELDED_FOR_RESUME", pipeline)
-        self.assertIn("if processed > 0: total_batches += 1", pipeline)
+        self.assertIn("if processed > 0:", pipeline)
+        self.assertIn("book_batches += 1", pipeline)
+        self.assertIn("per_book_batch_limit=book_batch_limit(args.max_batches_per_run,len(sources))", pipeline)
         self.assertIn("id: layer45_run", workflow)
         self.assertIn("MAX_BATCHES_PER_RUN: 12", workflow)
         self.assertIn('--max-batches-per-run "$MAX_BATCHES_PER_RUN"', workflow)
@@ -336,6 +343,17 @@ class WorkflowResumeEntrypointTests(unittest.TestCase):
         self.assertIn("github.event.head_commit.message || '', '[resume-visual-layers-4-5-class-7]'", workflow)
         self.assertIn("github.event.head_commit.message || '', '[resume-visual-layers-4-5-class-8]'", workflow)
         self.assertIn("Plan source-bound Layer 4–5 workers", workflow)
+
+    def test_global_pause_and_stop_reconcile_automatically_after_worker_completion(self):
+        workflow = read("textbook-operations-control.yml")
+        self.assertIn("workflow_run:", workflow)
+        self.assertIn("types: [completed]", workflow)
+        self.assertIn("github.event_name == 'workflow_run'", workflow)
+        self.assertIn("if: github.event_name == 'workflow_dispatch'", workflow)
+        self.assertIn('python scripts/textbook_operations_control.py reconcile', workflow)
+        self.assertIn("QuantaEdge Textbook Cache", workflow)
+        self.assertIn("Run or resume Class 6–8 bilingual Layers 6–8 matrix", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

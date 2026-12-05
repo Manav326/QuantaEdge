@@ -1,0 +1,77 @@
+name: Continue Class 6–8 textbook pipeline after durable checkpoints
+
+on:
+  workflow_run:
+    workflows:
+      - "QuantaEdge Textbook Cache"
+      - "Mirror verified textbook extraction artifact to main"
+      - "Process Class 6–8 Textbooks in English and Hindi"
+      - "Resume Class 6–8 Layer 4–5 checkpoints"
+      - "Run or resume Class 6–8 bilingual Layers 6–8 matrix"
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: write
+  packages: read
+
+concurrency:
+  group: qe-textbook-full-pipeline-continuation
+  cancel-in-progress: false
+
+jobs:
+  reconcile-and-continue:
+    name: Inspect source-bound stage evidence and advance one safe stage
+    if: github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout current workflow and reconciliation code
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore the isolated textbook state branch
+        env:
+          QUANTAEDGE_TEXTBOOK_STATE_BRANCH: automation/textbook-pipeline-state
+        run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
+
+      - name: Validate continuation source and run current contract tests
+        env:
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$WORKFLOW_NAME" == "QuantaEdge Textbook Cache" ||              "$WORKFLOW_NAME" == "Mirror verified textbook extraction artifact to main" ||              "$WORKFLOW_NAME" == "Process Class 6–8 Textbooks in English and Hindi" ||              "$WORKFLOW_NAME" == "Resume Class 6–8 Layer 4–5 checkpoints" ||              "$WORKFLOW_NAME" == "Run or resume Class 6–8 bilingual Layers 6–8 matrix" ]] || {
+            echo "::error::Unexpected continuation source workflow."
+            exit 2
+          }
+          python -m py_compile scripts/textbook_operations_control.py scripts/textbook_full_pipeline_continuation.py scripts/reconcile_textbook_layers_6_8_matrix.py scripts/plan_textbook_layers_6_8_matrix.py
+          python -m unittest discover -s tests -p "test_textbook_operations_control.py" -v
+          python -m unittest discover -s tests -p "test_reconcile_textbook_layers_6_8_matrix.py" -v
+          python -m unittest discover -s tests -p "test_plan_textbook_layers_6_8_matrix.py" -v
+
+      - name: Reconcile the latest operation state and decide whether to dispatch one next stage
+        id: continuation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/textbook_full_pipeline_continuation.py             --repo-root "$GITHUB_WORKSPACE"             --repository "$GITHUB_REPOSITORY"             --workflow-name "$WORKFLOW_NAME"             --conclusion "$WORKFLOW_CONCLUSION"             --token "$GH_TOKEN" | tee "$RUNNER_TEMP/textbook-continuation-result.json"
+          {
+            echo "## Textbook Pipeline Continuation"
+            cat "$RUNNER_TEMP/textbook-continuation-result.json"
+          } >> "$GITHUB_STEP_SUMMARY"

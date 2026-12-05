@@ -18,8 +18,8 @@ on:
       class_no:
         description: "Class to extract (both English and Hindi, Science + Maths Parts 1 and 2)"
         type: choice
-        options: ["7", "8"]
-        default: "7"
+        options: ["all", "6", "7", "8"]
+        default: "all"
         required: true
 
 permissions:
@@ -32,10 +32,15 @@ concurrency:
 
 jobs:
   extract:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message || '', '[reextract-textbook-class-6]') ||
+      contains(github.event.head_commit.message || '', '[reextract-textbook-class-7]') ||
+      contains(github.event.head_commit.message || '', '[reextract-textbook-class-8]')
     strategy:
       fail-fast: false
       matrix:
-        class_no: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('[{0}]', inputs.class_no)) || (github.event_name == 'push' && contains(github.event.head_commit.message || '', '[reextract-textbook-class-7]') && fromJSON('[7]')) || (github.event_name == 'push' && contains(github.event.head_commit.message || '', '[reextract-textbook-class-8]') && fromJSON('[8]')) || fromJSON('[7,8]') }}
+        class_no: ${{ github.event_name == 'workflow_dispatch' && inputs.class_no == 'all' && fromJSON('[6,7,8]') || (github.event_name == 'workflow_dispatch' && fromJSON(format('[{0}]', inputs.class_no))) || (github.event_name == 'push' && contains(github.event.head_commit.message || '', '[reextract-textbook-class-6]') && fromJSON('[6]')) || (github.event_name == 'push' && contains(github.event.head_commit.message || '', '[reextract-textbook-class-7]') && fromJSON('[7]')) || (github.event_name == 'push' && contains(github.event.head_commit.message || '', '[reextract-textbook-class-8]') && fromJSON('[8]')) || fromJSON('[]') }}
     name: Extract selected Class ${{ matrix.class_no }} in English and Hindi
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -47,6 +52,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Require explicit global operator start for extraction
+        run: python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage extraction
 
       - name: Install PDF parser
         run: python -m pip install --disable-pip-version-check "PyMuPDF>=1.24,<2"
@@ -116,6 +124,10 @@ jobs:
 
             cp "$prepared_dir/prepare-report.json" "pilot-output/reports/class-$CLASS_NO-$medium-prepare-report.json"
             cp "$extracted_dir/extraction-report.json" "pilot-output/reports/class-$CLASS_NO-$medium-extraction-report.json"
+            if ! python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage extraction; then
+              echo "::notice::Operator pause/stop requested. Completed language checkpoints are preserved; yielding before the next language."
+              break
+            fi
           done
 
       # Artifact names include the class number and source run ID; the mirror workflow

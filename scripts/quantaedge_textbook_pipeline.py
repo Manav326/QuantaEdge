@@ -2,6 +2,7 @@
 """QuantaEdge resumable visual pipeline orchestration and Layer 5 evidence ledger."""
 from __future__ import annotations
 import argparse, copy, hashlib, json, re, shutil, subprocess, sys, tarfile, time
+from datetime import datetime, timezone
 from pathlib import Path
 
 KINDS={"embedded_image","page_preview"}
@@ -66,6 +67,13 @@ def page_no(row):
     return None
 
 def build_coverage_ledger(inventory_path,raw_path,manifest_path,text_path,effective_path,ledger_path,*,corrections_path=None,repo_root=None):
+    layer_started_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+    layer_started_clock=time.monotonic()
+    prior_timing={}
+    prior_ledger=Path(ledger_path)
+    if prior_ledger.is_file():
+        try:prior_timing=(read_json(prior_ledger).get("timing") or {})
+        except (OSError,ValueError,json.JSONDecodeError,AttributeError):prior_timing={}
     root=Path(repo_root or Path.cwd()).resolve()
     inv,raw,man=read_json(inventory_path),read_json(raw_path),read_json(manifest_path)
     if inv.get("schema_version")!="quantaedge.visual-inventory.v1" or raw.get("schema_version")!="quantaedge.visual-analysis.v1":
@@ -179,7 +187,16 @@ def build_coverage_ledger(inventory_path,raw_path,manifest_path,text_path,effect
     visual_bad+=len(orphans);unresolved=page_bad+visual_bad
     paths={"inventory":rel(inventory_path,root),"raw_analysis":rel(raw_path,root),"manifest":rel(manifest_path,root),"text_jsonl":rel(text_path,root),"corrections":rel(corrections_path,root) if corrections_path else None,"effective_analysis_output":rel(effective_path,root),"coverage_ledger_output":rel(ledger_path,root)}
     write_json(effective_path,{"schema_version":"quantaedge.visual-analysis-effective.v1","source_book_id":bid,"source_pdf_sha256":sha,"raw_analysis_path":paths["raw_analysis"],"raw_analysis_sha256":hashlib.sha256(Path(raw_path).read_bytes()).hexdigest(),"model":raw.get("model"),"prompt_version":raw.get("prompt_version"),"corrections_path":paths["corrections"],"corrections_applied_count":len(accepted),"results":eff,"human_review_required":True,"publication_allowed":False})
-    out={"schema_version":"quantaedge.textbook-coverage-ledger.v1","architecture_version":"8-layer-resumable-v1","layer":5,"ledger_status":"COMPLETE" if unresolved==0 else "INCOMPLETE","source":{"class":src.get("class"),"language":src.get("language"),"subject":src.get("subject"),"source_book_id":bid,"source_pdf_sha256":sha,"edition":src.get("edition"),"pdf_page_count":count},"source_paths":paths,"summary":{"source_pdf_page_count":count,"inventory_page_records":len(pages),"page_text_records":sum(map(len,texts.values())),"pages_with_unresolved_text":page_bad,"inventory_asset_rows":len(assets),"eligible_visual_asset_rows":eligible,"raw_analysis_result_rows":len(results),"successful_visual_analyses":sum(x["analysis_status"]=="ANALYZED_REQUIRES_HUMAN_REVIEW" for x in visual_rows),"missing_visual_analyses":sum(x["analysis_status"]=="ANALYSIS_MISSING" for x in visual_rows),"failed_visual_analyses":sum(x["analysis_status"] in {"ANALYSIS_ERROR","ASSET_HASH_MISMATCH","ANALYSIS_STATUS_UNKNOWN","ANALYSIS_STALE_CONTEXT","ANALYSIS_STALE_CHECKPOINT"} for x in visual_rows),"orphan_analysis_results":len(orphans),"corrections_applied":len(accepted),"unresolved_count":unresolved,"mapping_status":"NOT_STARTED","analysis_model":raw.get("model"),"analysis_prompt_version":raw.get("prompt_version"),"publication_allowed":False},"pages":page_rows,"visuals":visual_rows,"orphan_analysis_asset_ids":orphans,"human_review_required":True,"publication_allowed":False}
+    layer_completed_at=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+    layer_elapsed=round(time.monotonic()-layer_started_clock,3)
+    out={"schema_version":"quantaedge.textbook-coverage-ledger.v1","architecture_version":"8-layer-resumable-v1","layer":5,
+         "timing":{"layer":5,"status":"COMPLETE" if unresolved==0 else "INCOMPLETE",
+                   "created_at":prior_timing.get("created_at") or layer_started_at,
+                   "started_at":layer_started_at,"completed_at":layer_completed_at,
+                   "last_progress_at":layer_completed_at,"attempt_elapsed_seconds":layer_elapsed,
+                   "total_elapsed_seconds":round(float(prior_timing.get("total_elapsed_seconds",0) or 0)+layer_elapsed,3),
+                   "timing_basis":"Monotonic time around effective-analysis correction overlay and complete source-page/visual coverage reconciliation"},
+         "ledger_status":"COMPLETE" if unresolved==0 else "INCOMPLETE","source":{"class":src.get("class"),"language":src.get("language"),"subject":src.get("subject"),"source_book_id":bid,"source_pdf_sha256":sha,"edition":src.get("edition"),"pdf_page_count":count},"source_paths":paths,"summary":{"source_pdf_page_count":count,"inventory_page_records":len(pages),"page_text_records":sum(map(len,texts.values())),"pages_with_unresolved_text":page_bad,"inventory_asset_rows":len(assets),"eligible_visual_asset_rows":eligible,"raw_analysis_result_rows":len(results),"successful_visual_analyses":sum(x["analysis_status"]=="ANALYZED_REQUIRES_HUMAN_REVIEW" for x in visual_rows),"missing_visual_analyses":sum(x["analysis_status"]=="ANALYSIS_MISSING" for x in visual_rows),"failed_visual_analyses":sum(x["analysis_status"] in {"ANALYSIS_ERROR","ASSET_HASH_MISMATCH","ANALYSIS_STATUS_UNKNOWN","ANALYSIS_STALE_CONTEXT","ANALYSIS_STALE_CHECKPOINT"} for x in visual_rows),"orphan_analysis_results":len(orphans),"corrections_applied":len(accepted),"unresolved_count":unresolved,"mapping_status":"NOT_STARTED","analysis_model":raw.get("model"),"analysis_prompt_version":raw.get("prompt_version"),"publication_allowed":False},"pages":page_rows,"visuals":visual_rows,"orphan_analysis_asset_ids":orphans,"human_review_required":True,"publication_allowed":False}
     write_json(ledger_path,out);return out
 
 _RETRYABLE_GIT_NETWORK_ERRORS = (
@@ -196,13 +213,11 @@ _RETRYABLE_GIT_PUSH_RACES = (
 
 
 def git_checkpoint(repo, paths, message):
-    """Commit data checkpoints and safely retry concurrent main-branch updates.
+    """Persist generated textbook checkpoints on the isolated state branch.
 
-    Each bilingual pair owns disjoint per-book paths. Several pair workers may
-    nevertheless push at nearly the same time, so a single pull/push retry is
-    insufficient. Fetch and rebase the local checkpoint on the latest main
-    before every push attempt. Never force-push or resolve same-path conflicts
-    automatically: those remain explicit failures.
+    The shared state helper validates every path, rejects stale same-path
+    writes, imports non-conflicting legacy main checkpoints, and commits via
+    a bounded fast-forward/rebase loop. Application main is never modified.
     """
     repo_root = Path(repo).resolve()
     data_root = (repo_root / "data").resolve()
@@ -219,89 +234,17 @@ def git_checkpoint(repo, paths, message):
             ) from exc
         staged_paths.append((Path("data") / relative).as_posix())
 
-    subprocess.run(["git", "add", "--", *staged_paths], cwd=repo_root, check=True)
-    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=repo_root).returncode == 0:
+    if not staged_paths:
         return
-
-    subprocess.run(
-        ["git", "config", "user.name", "github-actions[bot]"],
-        cwd=repo_root, check=True,
-    )
-    subprocess.run(
-        ["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"],
-        cwd=repo_root, check=True,
-    )
-    subprocess.run(["git", "commit", "-m", message], cwd=repo_root, check=True)
-
-    push_command = ["git", "push", "origin", "HEAD:main"]
-    max_attempts = 8
-    for attempt in range(1, max_attempts + 1):
-        fetch = subprocess.run(
-            ["git", "fetch", "origin", "main"],
-            cwd=repo_root, text=True, capture_output=True,
-        )
-        if fetch.returncode != 0:
-            detail = (fetch.stderr or fetch.stdout or f"exit code {fetch.returncode}").strip()
-            retryable = any(token in detail.lower() for token in _RETRYABLE_GIT_NETWORK_ERRORS)
-            if not retryable or attempt == max_attempts:
-                raise subprocess.CalledProcessError(
-                    fetch.returncode, ["git", "fetch", "origin", "main"],
-                    output=fetch.stdout, stderr=fetch.stderr,
-                )
-            delay = min(2 ** (attempt - 1), 8)
-            print(
-                f"[pipeline] CHECKPOINT_FETCH_RETRY attempt={attempt}/{max_attempts} "
-                f"delay_seconds={delay} error={detail}",
-                file=sys.stderr, flush=True,
-            )
-            time.sleep(delay)
-            continue
-
-        try:
-            subprocess.run(["git", "rebase", "origin/main"], cwd=repo_root, check=True)
-        except subprocess.CalledProcessError:
-            # Leave the local checkpoint commit intact, but do not leave Git in
-            # a half-rebased state if the worker is inspected before teardown.
-            subprocess.run(["git", "rebase", "--abort"], cwd=repo_root, check=False)
-            raise
-
-        pushed = subprocess.run(
-            push_command, cwd=repo_root, text=True, capture_output=True,
-        )
-        if pushed.returncode == 0:
-            if pushed.stdout:
-                print(pushed.stdout, end="" if pushed.stdout.endswith("\n") else "\n", flush=True)
-            print(
-                f"[pipeline] CHECKPOINT_PUSHED attempt={attempt}/{max_attempts} "
-                f"message={message}",
-                flush=True,
-            )
-            return
-
-        detail = (pushed.stderr or pushed.stdout or f"exit code {pushed.returncode}").strip()
-        retryable = any(token in detail.lower() for token in (
-            *_RETRYABLE_GIT_NETWORK_ERRORS, *_RETRYABLE_GIT_PUSH_RACES,
-        ))
-        if not retryable or attempt == max_attempts:
-            print(
-                f"[pipeline] CHECKPOINT_PUSH_FAILED attempt={attempt}/{max_attempts} "
-                f"message={message} error={detail}",
-                file=sys.stderr, flush=True,
-            )
-            raise subprocess.CalledProcessError(
-                pushed.returncode, push_command, output=pushed.stdout, stderr=pushed.stderr,
-            )
-
-        delay = min(2 ** (attempt - 1), 8)
-        print(
-            f"[pipeline] CHECKPOINT_PUSH_RETRY attempt={attempt}/{max_attempts} "
-            f"delay_seconds={delay} error={detail}",
-            file=sys.stderr, flush=True,
-        )
-        time.sleep(delay)
-
-    raise RuntimeError(f"Checkpoint push exhausted {max_attempts} attempts: {message}")
-
+    command = [
+        sys.executable,
+        str(repo_root / "scripts" / "persist_textbook_pipeline_state.py"),
+        "commit",
+        "--repo-root", str(repo_root),
+        "--message", message,
+        "--paths", *staged_paths,
+    ]
+    subprocess.run(command, cwd=repo_root, check=True)
 def backfill_legacy_context_hashes(previous_inventory, raw_path, *, book_id, source_sha, model):
     """Recover legacy per-asset text-context fingerprints from the exact committed prior inventory.
 
@@ -437,15 +380,43 @@ def layer1_inventory_bundle_from_marker(marker_path, inventory_path, source, pac
     return {"package": package, "tag": tag, "tar_sha256": archive_sha}
 
 
+def book_batch_limit(max_batches_per_run: int, source_count: int) -> int:
+    """Share a bounded run budget fairly across selected whole-book sources."""
+    if max_batches_per_run < 1:
+        raise ValueError("max-batches-per-run must be positive.")
+    if source_count < 1:
+        raise ValueError("At least one selected whole-book source is required.")
+    return max(1, (max_batches_per_run + source_count - 1) // source_count)
+
+
 def run_layers(args):
     repo=args.repo_root.resolve();sroot=args.source_root.resolve();selection=read_json(args.selection);model=re.sub(r"[^A-Za-z0-9._-]","-",args.model);bad=[];registry_writes_enabled=True;total_batches=0
     if args.batch_size<1:raise ValueError("batch-size must be positive; it is not a total cap.")
     if args.max_batches_per_run < 1:raise ValueError("max-batches-per-run must be positive.")
     if not 10 <= args.request_timeout <= 900:raise ValueError("request-timeout must be between 10 and 900 seconds so a stalled model request cannot hang a runner indefinitely.")
-    for s in selection["sources"]:
+    sources=selection.get("sources")
+    if not isinstance(sources,list) or not sources:
+        raise ValueError("Source selection must contain at least one whole-book source.")
+    per_book_batch_limit=book_batch_limit(args.max_batches_per_run,len(sources))
+    yielded_books=[]
+    budget_exhausted=False
+    operator_yield_reason=None
+    control_repo=getattr(args,"control_repo",None)
+    if control_repo is not None:
+        from scripts.textbook_operations_control import guard
+        guard(repo,"layers_1_5")
+    print(f"[pipeline] SOURCE_SCHEDULE class={selection['class']} books={len(sources)} max_batches_per_run={args.max_batches_per_run} per_book_batch_limit={per_book_batch_limit}",flush=True)
+    for s in sources:
+        if control_repo is not None:
+            from scripts.textbook_operations_control import poll_control
+            decision=poll_control(repo,"layers_1_5")
+            if not decision["continue"]:
+                operator_yield_reason=f"{decision['status']}: {decision.get('reason') or 'operator request'}"
+                break
         if total_batches >= args.max_batches_per_run:
-            print(f"[pipeline] RUN_BUDGET_REACHED class={selection['class']} max_batches={args.max_batches_per_run} completed_batches={total_batches}; all current-book outputs remain checkpointed.",flush=True)
-            return 10
+            budget_exhausted=True
+            print(f"[pipeline] RUN_BUDGET_REACHED class={selection['class']} max_batches={args.max_batches_per_run} completed_batches={total_batches}; remaining books retain their durable checkpoints.",flush=True)
+            break
         slug=s["book_slug"];work=sroot/slug;invdir=work/"inventory";inv=invdir/"visual-inventory.v1.json"
         if not inv.is_file():raise ValueError(f"{slug}: inventory missing; refusing omission.")
         inventory=read_json(inv)
@@ -510,16 +481,31 @@ def run_layers(args):
         write_json(index,{"schema_version":"quantaedge.textbook-content-pipeline-index.v1","architecture_version":"8-layer-resumable-v1","class":selection["class"],"book_slug":slug,"source_book_id":s["book_id"],"source_pdf_sha256":s["sha256"],"layers":layers,"inventory_bundle":inventory_bundle,"analysis_path":rel(raw,repo),"effective_analysis_path":rel(eff,repo),"coverage_ledger_path":rel(ledger,repo),"publication_allowed":False,"human_review_required":True})
         checkpoint=f"layer4-class{selection['class']}-{slug}-{model}-checkpoint"
         batch_number=0
+        book_batches=0
         book_yielded=False
         print(f"[pipeline] BOOK_START class={selection['class']} book={slug} eligible_inventory_assets={len(inventory.get('assets',[]))} batch_size={args.batch_size} checkpoint_tag={checkpoint}",flush=True)
         while True:
+            if control_repo is not None:
+                from scripts.textbook_operations_control import poll_control
+                decision=poll_control(repo,"layers_1_5")
+                if not decision["continue"]:
+                    operator_yield_reason=f"{decision['status']}: {decision.get('reason') or 'operator request'}"
+                    book_yielded=True
+                    break
             if total_batches >= args.max_batches_per_run:
+                budget_exhausted=True
                 book_yielded=True
                 print(f"[pipeline] RUN_BUDGET_REACHED class={selection['class']} max_batches={args.max_batches_per_run} completed_batches={total_batches}; yielding after durable checkpoint.",flush=True)
+                break
+            if book_batches >= per_book_batch_limit:
+                book_yielded=True
+                print(f"[pipeline] BOOK_BATCH_BUDGET_REACHED class={selection['class']} book={slug} completed_book_batches={book_batches} per_book_batch_limit={per_book_batch_limit}; continuing to the next selected book before resume.",flush=True)
                 break
             batch_number+=1
             print(f"[pipeline] BATCH_START class={selection['class']} book={slug} batch={batch_number} batch_limit={args.batch_size} run_id={args.run_id}",flush=True)
             cmd=[sys.executable,"scripts/analyze_visual_inventory_with_ollama.py","--inventory",str(inv),"--model",args.model,"--max-assets",str(args.batch_size),"--include-page-previews","--run-id",args.run_id,"--timeout",str(args.request_timeout),"--output",str(raw)]
+            if control_repo is not None:
+                cmd.extend(["--control-repo",str(repo)])
             if raw.is_file():cmd.append("--resume")
             else:
                 pull=vis/".checkpoint-recovery";pull.mkdir(exist_ok=True)
@@ -536,7 +522,9 @@ def run_layers(args):
             subprocess.run(cmd,cwd=repo,check=True)
             subprocess.run([sys.executable,"scripts/quantaedge_textbook_pipeline.py","ledger","--inventory",str(invrepo),"--raw-analysis",str(raw),"--manifest",s["extraction_manifest_repo_path"],"--text-jsonl",str(s["text_jsonl_repo_path"]),"--effective-output",str(eff),"--ledger-output",str(ledger),"--corrections",str(cor),"--repo-root",str(repo)],cwd=repo,check=True)
             data=read_json(raw);summary=data.get("summary",{});processed=int(summary.get("assets_processed_this_run",0))
-            if processed > 0: total_batches += 1
+            if processed > 0:
+                total_batches += 1
+                book_batches += 1
             after_results=data.get("results",[]) if isinstance(data,dict) else []
             processed_ids=summary.get("assets_processed_ids",[])
             overwrote_successes=bool(processed_ids) and all(
@@ -552,6 +540,12 @@ def run_layers(args):
                     f"{slug}: Layer 4–5 repeated prior successful asset IDs without increasing analyzed/failed counts: {processed_ids}. "
                     "Stopping instead of burning the runner on an infinite repeat; the last durable checkpoint is preserved."
                 )
+            if summary.get("operator_yield_requested"):
+                operator_yield_reason=(
+                    f"{summary.get('operator_control_status') or 'PAUSE_REQUESTED'}: "
+                    f"{summary.get('operator_control_reason') or 'operator request'}"
+                )
+                book_yielded=True
             # Git is committed first: even if GHCR times out after analysis, this batch
             # survives runner teardown and the next resume can continue from the repo.
             git_checkpoint(repo,[rel(p,repo) for p in (invrepo,vis/"source.manifest.json",raw,eff,ledger,index)],f"checkpoint(content): Layer 4-5 {slug}")
@@ -566,10 +560,18 @@ def run_layers(args):
             if processed==0:break
         result=read_json(ledger);idx=read_json(index);idx["layers"]["4"]="CHECKPOINTED";idx["layers"]["5"]=result["ledger_status"];write_json(index,idx);git_checkpoint(repo,[rel(index,repo)],f"status(content): Layer 5 {slug}")
         print(json.dumps({"book":slug,"ledger_status":result["ledger_status"],"unresolved_count":result["summary"]["unresolved_count"]}))
-        if book_yielded:
-            print(json.dumps({"pipeline_run_status":"YIELDED_FOR_RESUME","class":selection["class"],"book":slug,"completed_batches":total_batches,"max_batches_per_run":args.max_batches_per_run,"ledger_status":result["ledger_status"],"unresolved_count":result["summary"]["unresolved_count"],"publication_allowed":False}),flush=True)
-            return 10
+        if book_yielded and result["ledger_status"] != "COMPLETE":
+            yielded_books.append(slug)
+            print(json.dumps({"pipeline_run_status":"BOOK_YIELDED_FOR_RESUME","class":selection["class"],"book":slug,"completed_batches":total_batches,"max_batches_per_run":args.max_batches_per_run,"per_book_batch_limit":per_book_batch_limit,"ledger_status":result["ledger_status"],"unresolved_count":result["summary"]["unresolved_count"],"publication_allowed":False}),flush=True)
         if result["ledger_status"]!="COMPLETE":bad.append({"book":slug,"ledger_status":result["ledger_status"],"unresolved_count":result["summary"]["unresolved_count"]})
+        if operator_yield_reason:
+            break
+    if operator_yield_reason:
+        print(json.dumps({"pipeline_run_status":"OPERATOR_YIELDED","class":selection["class"],"reason":operator_yield_reason,"completed_batches":total_batches,"yielded_books":yielded_books,"publication_allowed":False},indent=2),flush=True)
+        return 10
+    if yielded_books or budget_exhausted:
+        print(json.dumps({"pipeline_run_status":"YIELDED_FOR_RESUME","class":selection["class"],"completed_batches":total_batches,"max_batches_per_run":args.max_batches_per_run,"per_book_batch_limit":per_book_batch_limit,"yielded_books":yielded_books,"budget_exhausted":budget_exhausted,"publication_allowed":False},indent=2),flush=True)
+        return 10
     print(json.dumps({"class":selection["class"],"incomplete_books":bad,"layers_6_to_8":"NOT_STARTED","publication_allowed":False},indent=2))
     return 3 if bad else 0
 
@@ -584,24 +586,63 @@ def changed_correction_paths(event_path,root):
 
 def rebuild_corrections(args):
     root=args.repo_root.resolve()
-    for overlay,exists in changed_correction_paths(args.event,root):
+    class_scope=str(getattr(args,"class_no","all") or "all").strip().lower()
+    pair_id=str(getattr(args,"book_pair_id","all") or "all").strip()
+    if class_scope not in {"all","6","7","8"}:
+        raise ValueError("class_no must be all, 6, 7 or 8")
+    from scripts.plan_textbook_layer45_matrix import BOOK_PAIRS
+    selected_pairs=[pair for pair in BOOK_PAIRS if class_scope=="all" or pair["class_no"]==class_scope]
+    if pair_id!="all":
+        pair=next((item for item in selected_pairs if item["book_pair_id"]==pair_id),None)
+        if pair is None:
+            raise ValueError(f"book_pair_id {pair_id!r} is not part of class scope {class_scope!r}")
+        selected_pairs=[pair]
+
+    event_path=getattr(args,"event",None)
+    changed=changed_correction_paths(event_path,root) if event_path else []
+    if changed:
+        selected_slugs={slug for pair in selected_pairs for slug in pair["source_slugs_csv"].split(",")}
+        overlays=[(overlay,exists) for overlay,exists in changed if overlay.parent.name in selected_slugs]
+    else:
+        overlays=[]
+        for pair in selected_pairs:
+            grade=pair["class_no"]
+            for slug in pair["source_slugs_csv"].split(","):
+                overlay=root/"data"/"textbook-content-pipeline"/f"class-{grade}"/"books"/slug/"visual-analysis-corrections.v1.json"
+                if overlay.is_file():
+                    overlays.append((overlay,True))
+
+    rebuilt=[]
+    for overlay,exists in overlays:
         lp=overlay.parent/"coverage-ledger.v1.json"
-        if not lp.is_file():raise ValueError(f"No prior Layer 5 ledger for {overlay}. Run its class pipeline first.")
+        if not lp.is_file():
+            raise ValueError(f"No prior Layer 5 ledger for {overlay}. Run its class pipeline first.")
         paths=read_json(lp).get("source_paths",{})
         keys=("inventory","raw_analysis","manifest","text_jsonl","effective_analysis_output","coverage_ledger_output")
-        if any(not paths.get(k) for k in keys):raise ValueError(f"Ledger source paths missing for {overlay}.")
+        if any(not paths.get(k) for k in keys):
+            raise ValueError(f"Ledger source paths missing for {overlay}.")
         pick=lambda key:root/paths[key]
-        out=build_coverage_ledger(pick("inventory"),pick("raw_analysis"),pick("manifest"),pick("text_jsonl"),pick("effective_analysis_output"),pick("coverage_ledger_output"),corrections_path=overlay if exists else None,repo_root=root)
-        print(json.dumps({"overlay":rel(overlay,root),"ledger_status":out["ledger_status"],"corrections_applied":out["summary"]["corrections_applied"],"raw_layer4_preserved":True}))
+        out=build_coverage_ledger(
+            pick("inventory"),pick("raw_analysis"),pick("manifest"),pick("text_jsonl"),
+            pick("effective_analysis_output"),pick("coverage_ledger_output"),
+            corrections_path=overlay if exists else None,repo_root=root,
+        )
+        item={"overlay":rel(overlay,root),"ledger_status":out["ledger_status"],
+              "corrections_applied":out["summary"]["corrections_applied"],"raw_layer4_preserved":True}
+        rebuilt.append(item)
+        print(json.dumps(item))
+    if not rebuilt:
+        print(json.dumps({"status":"NO_CORRECTION_OVERLAYS","class_scope":class_scope,
+                          "book_pair_id":pair_id,"model_calls":0,"publication_allowed":False}))
     return 0
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest="mode",required=True)
-    q=sub.add_parser("run");q.add_argument("--selection",type=Path,required=True);q.add_argument("--source-root",type=Path,required=True);q.add_argument("--repo-root",type=Path,default=Path.cwd());q.add_argument("--package",required=True);q.add_argument("--run-id",required=True);q.add_argument("--model",required=True);q.add_argument("--batch-size",type=int,default=5,help="Assets per durable Layer 4–5 checkpoint; smaller batches make progress visible and reduce uncheckpointed work.");q.add_argument("--max-batches-per-run",type=int,default=8,help="Maximum durable analysis invocations per workflow run. Yield after a bounded run so GitHub's hard timeout cannot discard a long-running pass.");q.add_argument("--request-timeout",type=int,default=300,help="Maximum seconds for each Ollama HTTP request; prevents a stuck model call from hanging a GitHub runner indefinitely.")
+    q=sub.add_parser("run");q.add_argument("--selection",type=Path,required=True);q.add_argument("--source-root",type=Path,required=True);q.add_argument("--repo-root",type=Path,default=Path.cwd());q.add_argument("--package",required=True);q.add_argument("--run-id",required=True);q.add_argument("--model",required=True);q.add_argument("--batch-size",type=int,default=5,help="Assets per durable Layer 4–5 checkpoint; smaller batches make progress visible and reduce uncheckpointed work.");q.add_argument("--max-batches-per-run",type=int,default=8,help="Maximum durable analysis invocations per workflow run. Yield after a bounded run so GitHub's hard timeout cannot discard a long-running pass.");q.add_argument("--request-timeout",type=int,default=300,help="Maximum seconds for each Ollama HTTP request; prevents a stuck model call from hanging a GitHub runner indefinitely.");q.add_argument("--control-repo",type=Path,help="Enable global operations-control checks at each book and batch boundary.")
     q=sub.add_parser("ledger")
     for k in ("inventory","raw-analysis","manifest","text-jsonl","effective-output","ledger-output"):q.add_argument("--"+k,type=Path,required=True)
     q.add_argument("--corrections",type=Path);q.add_argument("--repo-root",type=Path,default=Path.cwd())
-    q=sub.add_parser("rebuild-corrections");q.add_argument("--event",type=Path,required=True);q.add_argument("--repo-root",type=Path,default=Path.cwd())
+    q=sub.add_parser("rebuild-corrections");q.add_argument("--event",type=Path);q.add_argument("--class-no",choices=("all","6","7","8"),default="all");q.add_argument("--book-pair-id",default="all");q.add_argument("--repo-root",type=Path,default=Path.cwd())
     a=p.parse_args(argv)
     try:
         if a.mode=="run":return run_layers(a)

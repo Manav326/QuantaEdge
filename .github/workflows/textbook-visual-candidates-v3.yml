@@ -4,18 +4,30 @@ on:
   # Deliberate dispatch only: ordinary commits must never start costly textbook processing.
   workflow_dispatch:
     inputs:
-      class_no:
-        description: "Prepare candidates for this complete bilingual class source set"
+      operation:
+        description: "Prepare bilingual candidates or rebuild coverage from accepted correction overlays without model inference"
         required: true
         type: choice
-        options: ["6", "7", "8"]
-        default: "7"
+        options: ["process", "rebuild_corrections"]
+        default: "process"
+      class_no:
+        description: "Prepare one class or the complete Class 6–8 bilingual source set"
+        required: true
+        type: choice
+        options: ["all", "6", "7", "8"]
+        default: "all"
       analysis_mode:
         description: "Prepare only, run Layers 1–5, resume missing Layer 1–3 book checkpoints, or resume Layer 4–5 analysis without rebuilding candidates"
         required: true
         type: choice
         options: ["prepare_only", "analyze_all", "resume_preparation", "resume_layers_4_5"]
         default: "analyze_all"
+      book_pair_id:
+        description: "Optional exact bilingual pair; all schedules every pair in the class scope"
+        required: true
+        type: choice
+        options: ["all", "class6-science-bilingual", "class6-maths-bilingual", "class7-science-bilingual", "class7-maths-part1-bilingual", "class7-maths-part2-bilingual", "class8-science-bilingual", "class8-maths-part1-bilingual", "class8-maths-part2-bilingual"]
+        default: "all"
       vision_model:
         description: "Ollama vision model used in Layer 4"
         required: true
@@ -27,6 +39,12 @@ on:
         type: choice
         options: ["5", "10"]
         default: "10"
+      max_parallel:
+        description: "Maximum simultaneous bilingual pair workers"
+        required: true
+        type: choice
+        options: ["1", "2", "4", "8"]
+        default: "2"
 
   workflow_call:
     inputs:
@@ -38,6 +56,11 @@ on:
         description: "Shared internal execution mode chosen by the dedicated entrypoint"
         required: true
         type: string
+      book_pair_id:
+        description: "Optional exact bilingual pair; all schedules every pair in the class scope"
+        required: false
+        type: string
+        default: "all"
       vision_model:
         description: "Exact vision model used for Layer 4 analysis"
         required: true
@@ -46,6 +69,11 @@ on:
         description: "Assets between durable checkpoint savepoints"
         required: true
         type: string
+      max_parallel:
+        description: "Maximum simultaneous bilingual pair workers"
+        required: false
+        type: string
+        default: "2"
 
 permissions:
   contents: write
@@ -60,7 +88,7 @@ concurrency:
 jobs:
   plan:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && inputs.operation != 'rebuild_corrections') ||
       github.event_name == 'workflow_call' ||
       (github.event_name == 'push' &&
         !contains(github.event.head_commit.message || '', '[cancel-layer45-matrix]') &&
@@ -78,20 +106,25 @@ jobs:
     outputs:
       matrix: ${{ steps.plan_matrix.outputs.matrix }}
     steps:
-      - name: Checkout main
+      - name: Checkout application code from main
         uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
+          persist-credentials: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Plan one runner per whole book on resume
+      - name: Restore isolated textbook state
+        run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
+      - name: Plan one runner per exact bilingual pair on resume
         id: plan_matrix
         env:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_MESSAGE: ${{ github.event.head_commit.message || '' }}
           INPUT_CLASS_NO: ${{ inputs.class_no || '' }}
           INPUT_ANALYSIS_MODE: ${{ inputs.analysis_mode || '' }}
+          INPUT_BOOK_PAIR_ID: ${{ inputs.book_pair_id || 'all' }}
         run: python scripts/plan_textbook_layer45_matrix.py --github-output "$GITHUB_OUTPUT"
 
   validate:
@@ -110,10 +143,13 @@ jobs:
       - name: Install extraction dependency
         run: python -m pip install --disable-pip-version-check "PyMuPDF>=1.24,<2" "Pillow>=10,<13"
       - name: Compile preparation and validation scripts
-        run: python -m py_compile scripts/extract_visual_asset_inventory.py scripts/prepare_visual_candidates_v3.py scripts/prepare_visual_candidate_batch.py scripts/select_textbook_visual_sources.py scripts/validate_textbook_extraction_artifacts.py scripts/build_visual_lesson_attachment_manifest.py scripts/update_visual_catalog_index.py scripts/plan_textbook_layer45_matrix.py
+        run: python -m py_compile scripts/extract_visual_asset_inventory.py scripts/prepare_visual_candidates_v3.py scripts/prepare_visual_candidate_batch.py scripts/select_textbook_visual_sources.py scripts/validate_textbook_extraction_artifacts.py scripts/build_visual_lesson_attachment_manifest.py scripts/update_visual_catalog_index.py scripts/plan_textbook_layer45_matrix.py scripts/select_textbook_source_pair.py scripts/textbook_pipeline_handoff.py scripts/report_textbook_pair_progress.py
       - name: Test source selection, extraction integrity and candidate preparation
         run: |
           python -m unittest discover -s tests -p "test_plan_textbook_layer45_matrix.py" -v
+          python -m unittest discover -s tests -p "test_select_textbook_source_pair.py" -v
+          python -m unittest discover -s tests -p "test_textbook_pipeline_handoff.py" -v
+          python -m unittest discover -s tests -p "test_report_textbook_pair_progress.py" -v
           python -m unittest discover -s tests -p "test_select_textbook_visual_sources.py" -v
           python -m unittest discover -s tests -p "test_validate_textbook_extraction_artifacts.py" -v
           python -m unittest discover -s tests -p "test_extract_visual_asset_inventory.py" -v
@@ -134,13 +170,13 @@ jobs:
     concurrency:
       # A second guard prevents the same bilingual pair from running twice
       # across older workflow invocations with different workflow-level locks.
-      group: textbook-layer45-pair-${{ matrix.book_slug }}
+      group: textbook-layer45-pair-${{ matrix.book_pair_id || matrix.book_slug }}
       cancel-in-progress: false
     outputs:
       yielded: ${{ steps.layer45_run.outputs.yielded || 'false' }}
     strategy:
       fail-fast: false
-      max-parallel: 16
+      max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -162,6 +198,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Restore isolated textbook state
+        run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
+      - name: Require explicit global operator start for this processing stage
+        run: python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage layers_1_5
 
       - name: Validate inputs and run regression tests
         shell: bash
@@ -172,7 +212,12 @@ jobs:
           [[ -n "$VISION_MODEL" ]] || { echo "vision_model must be non-empty"; exit 2; }
           [[ "$CHECKPOINT_BATCH_SIZE" == "5" || "$CHECKPOINT_BATCH_SIZE" == "10" ]] || { echo "Invalid checkpoint_batch_size"; exit 2; }
           python -m pip install --disable-pip-version-check "PyMuPDF>=1.24,<2" "Pillow>=10,<13"
-          python -m py_compile scripts/extract_visual_asset_inventory.py scripts/prepare_visual_candidates_v3.py scripts/prepare_visual_candidate_batch.py scripts/select_textbook_visual_sources.py scripts/validate_textbook_extraction_artifacts.py scripts/build_visual_lesson_attachment_manifest.py scripts/update_visual_catalog_index.py scripts/analyze_visual_inventory_with_ollama.py scripts/quantaedge_textbook_pipeline.py
+          python -m py_compile scripts/extract_textbook_text.py scripts/extract_visual_asset_inventory.py scripts/prepare_visual_candidates_v3.py scripts/prepare_visual_candidate_batch.py scripts/select_textbook_visual_sources.py scripts/select_textbook_source_pair.py scripts/validate_textbook_extraction_artifacts.py scripts/build_visual_lesson_attachment_manifest.py scripts/update_visual_catalog_index.py scripts/analyze_visual_inventory_with_ollama.py scripts/quantaedge_textbook_pipeline.py scripts/textbook_pipeline_handoff.py scripts/report_textbook_pair_progress.py scripts/quantaedge_layers_6_8.py
+          python -m unittest discover -s tests -p "test_plan_textbook_layer45_matrix.py" -v
+          python -m unittest discover -s tests -p "test_select_textbook_source_pair.py" -v
+          python -m unittest discover -s tests -p "test_textbook_pipeline_handoff.py" -v
+          python -m unittest discover -s tests -p "test_report_textbook_pair_progress.py" -v
+          python -m unittest discover -s tests -p "test_textbook_pair_workflow_integration.py" -v
           python -m unittest discover -s tests -p "test_select_textbook_visual_sources.py" -v
           python -m unittest discover -s tests -p "test_validate_textbook_extraction_artifacts.py" -v
           python -m unittest discover -s tests -p "test_extract_visual_asset_inventory.py" -v
@@ -195,6 +240,10 @@ jobs:
         env:
           GHCR_OWNER: ${{ github.repository_owner }}
           BOOK_ID: ${{ matrix.book_id || '' }}
+          BOOK_IDS_CSV: ${{ matrix.book_ids_csv || '' }}
+          SOURCE_SLUGS_CSV: ${{ matrix.source_slugs_csv || '' }}
+          BOOK_PAIR_ID: ${{ matrix.book_pair_id || '' }}
+          BOOK_LABEL: ${{ matrix.book_label || '' }}
         run: |
           set -euo pipefail
           owner="$(printf '%s' "$GHCR_OWNER" | tr '[:upper:]' '[:lower:]')"
@@ -225,11 +274,14 @@ jobs:
           root = Path(root_arg)
           repo = Path(repo_arg)
           target_book_id = os.environ.get("BOOK_ID", "").strip()
+          target_book_ids = {item.strip() for item in os.environ.get("BOOK_IDS_CSV", "").split(",") if item.strip()}
           manifest_dir = repo / "data" / "textbook-extractions" / f"class-{class_no}" / language / "pages"
           if not manifest_dir.is_dir():
               raise SystemExit(f"Committed extracted pages are missing: {manifest_dir}. Run the extraction pilot and mirror its verified artifact first.")
           for source in selection.get("sources", []):
               book_id = source["book_id"]
+              if target_book_ids and book_id not in target_book_ids:
+                  continue
               if target_book_id and book_id != target_book_id:
                   continue
               book_dir = root / source["book_slug"]
@@ -293,18 +345,38 @@ jobs:
           expected_total = expected_per_language * 2
           if len(all_sources) != expected_total or len({x["book_slug"] for x in all_sources}) != expected_total:
               raise SystemExit(f"Expected {expected_total} unique Class {grade} source books across English and Hindi; found {len(all_sources)}.")
-          full_selection = {"class": grade, "sources": all_sources, "publication_allowed": False, "review_required": True}
-          (root / "selected-sources-all.json").write_text(json.dumps(full_selection, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          target_book_id = __import__("os").environ.get("BOOK_ID", "").strip()
-          if target_book_id:
-              selected_sources = [source for source in all_sources if source.get("book_id") == target_book_id]
-              if len(selected_sources) != 1:
-                  raise SystemExit(f"Worker must select exactly one book_id={target_book_id}; found {len(selected_sources)}.")
+          import os
+          from scripts.select_textbook_source_pair import build_selection
+          english_payload = json.loads((root / "selected-english.json").read_text(encoding="utf-8"))
+          hindi_payload = json.loads((root / "selected-hindi.json").read_text(encoding="utf-8"))
+          pair_ids = os.environ.get("BOOK_IDS_CSV", "").strip()
+          pair_slugs = os.environ.get("SOURCE_SLUGS_CSV", "").strip()
+          pair_id = os.environ.get("BOOK_PAIR_ID", "").strip()
+          pair_label = os.environ.get("BOOK_LABEL", "").strip()
+          target_book_id = os.environ.get("BOOK_ID", "").strip()
+          if pair_ids or pair_slugs or pair_id or pair_label:
+              full_selection, worker_selection, scope = build_selection(
+                  english_payload, hindi_payload, grade=grade,
+                  book_ids_csv=pair_ids, source_slugs_csv=pair_slugs,
+                  book_pair_id=pair_id, book_label=pair_label,
+              )
+              if {x["book_id"] for x in full_selection["sources"]} != {x["book_id"] for x in all_sources}:
+                  raise SystemExit("Pair selector full-class source set differs from the validated extraction set.")
+              if len(worker_selection["sources"]) != 2:
+                  raise SystemExit("A bilingual pair worker must contain exactly two source editions.")
           else:
-              selected_sources = all_sources
-          worker_selection = dict(full_selection, sources=selected_sources)
+              full_selection = {"class": grade, "sources": all_sources, "publication_allowed": False, "review_required": True}
+              if target_book_id:
+                  selected_sources = [source for source in all_sources if source.get("book_id") == target_book_id]
+                  if len(selected_sources) != 1:
+                      raise SystemExit(f"Worker must select exactly one book_id={target_book_id}; found {len(selected_sources)}.")
+              else:
+                  selected_sources = all_sources
+              worker_selection = dict(full_selection, sources=selected_sources)
+              scope = {"mode": "legacy_book_or_class", "book_pair_id": None}
+          (root / "selected-sources-all.json").write_text(json.dumps(full_selection, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           (root / "selected-sources.json").write_text(json.dumps(worker_selection, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          print(json.dumps({"class": grade, "full_class_source_count": len(all_sources), "selected_worker_source_count": len(selected_sources), "target_book_id": target_book_id or None, "maths_books_per_language": 1 if grade == 6 else 2, "science_books_per_language": 1, "languages": ["english", "hindi"], "publication_allowed": False}, indent=2))
+          print(json.dumps({"class": grade, "full_class_source_count": len(full_selection["sources"]), "selected_worker_source_count": len(worker_selection["sources"]), "selection_scope": scope, "target_book_id": target_book_id or None, "languages": ["english", "hindi"], "publication_allowed": False}, indent=2))
           PY
           echo "VISUAL_SOURCE_ROOT=$source_root" >> "$GITHUB_ENV"
 
@@ -710,6 +782,57 @@ jobs:
         if: always() && (env.ANALYSIS_MODE == 'analyze_all' || env.ANALYSIS_MODE == 'resume_layers_4_5')
         run: docker rm -f quantaedge-ollama >/dev/null 2>&1 || true
 
+      - name: Persist source-bound bilingual pair handoffs
+        if: always() && env.BOOK_PAIR_ID != '' && (env.ANALYSIS_MODE == 'analyze_all' || env.ANALYSIS_MODE == 'resume_layers_4_5')
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from scripts.plan_textbook_layer45_matrix import BOOK_PAIRS
+          from scripts.textbook_pipeline_handoff import (
+              pair_for_id, pair_sources, record_book_checkpoint, record_handoff,
+              validate_layer4_book, validate_pair_completion,
+          )
+          from scripts.quantaedge_textbook_pipeline import git_checkpoint
+
+          root = Path.cwd()
+          pair_id = os.environ["BOOK_PAIR_ID"]
+          pair = pair_for_id(pair_id)
+          expected_slugs = os.environ["SOURCE_SLUGS_CSV"].split(",")
+          registered = {source["book_slug"] for source in pair_sources(pair)}
+          if set(expected_slugs) != registered or len(expected_slugs) != 2:
+              raise SystemExit(f"{pair_id}: workflow matrix source slugs differ from canonical pair registry.")
+
+          paths = []
+          for slug in expected_slugs:
+              paths.extend(record_book_checkpoint(root, slug))
+
+          sources = pair_sources(pair)
+          layer4_ok = all(validate_layer4_book(root, source)[0] for source in sources)
+          layer5_ok, blockers = validate_pair_completion(root, pair)
+          if layer4_ok:
+              result = record_handoff(root, pair, 4, "COMPLETE", reason_code="BILINGUAL_LAYER4_CROSSWALK_VALID")
+          else:
+              result = record_handoff(root, pair, 4, "CHECKPOINTED", reason_code="BILINGUAL_LAYER4_INCOMPLETE",
+                                      message="One or both language editions still need Layer 4 work.")
+          paths.extend([result["current_path"], result["events_path"], result["run_path"]])
+
+          status = "COMPLETE" if layer5_ok else ("CHECKPOINTED" if paths else "BLOCKED")
+          result = record_handoff(root, pair, 5, status,
+                                  reason_code="BILINGUAL_LAYER5_CROSSWALK_VALID" if layer5_ok else "BILINGUAL_LAYER5_INCOMPLETE",
+                                  message="Both language editions passed the full source/hash/asset crosswalk." if layer5_ok
+                                          else "; ".join(blockers[:20]) or "Durable pair checkpoint recorded; resume required.")
+          paths.extend([result["current_path"], result["events_path"], result["run_path"]])
+          unique_paths = sorted(set(path for path in paths if (root / path).is_file()))
+          if unique_paths:
+              git_checkpoint(root, unique_paths, f"checkpoint(content): persist bilingual handoff {pair_id}")
+          print(json.dumps({"book_pair_id": pair_id, "layer4": "COMPLETE" if layer4_ok else "CHECKPOINTED",
+                            "layer5": result["status"], "blockers": blockers[:20],
+                            "committed_handoff_paths": unique_paths, "publication_allowed": False}, indent=2))
+          PY
+
       - name: Summarize integrated eight-layer pipeline
         if: always() && (env.ANALYSIS_MODE == 'analyze_all' || env.ANALYSIS_MODE == 'resume_layers_4_5')
         shell: bash
@@ -755,6 +878,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Restore isolated textbook state
+        run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
       - name: Rebuild and validate the one shared visual catalog index
         shell: bash
         run: |
@@ -799,19 +924,25 @@ jobs:
           contains(github.event.head_commit.message || '', '[resume-visual-layers-4-5-class-7]') ||
           contains(github.event.head_commit.message || '', '[resume-visual-layers-4-5-class-8]')
         )) ||
-        (github.event_name == 'workflow_dispatch' && inputs.analysis_mode == 'resume_layers_4_5') ||
-        (github.event_name == 'workflow_call' && inputs.analysis_mode == 'resume_layers_4_5')
+        (github.event_name == 'workflow_dispatch' && (inputs.analysis_mode == 'resume_layers_4_5' || inputs.analysis_mode == 'analyze_all')) ||
+        (github.event_name == 'workflow_call' && (inputs.analysis_mode == 'resume_layers_4_5' || inputs.analysis_mode == 'analyze_all'))
       )
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Checkout main after all book workers settle
+      - name: Checkout application code from main after book workers settle
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: true
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore isolated textbook state
+        run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
       - name: Verify current ledgers and write only complete class markers
         shell: bash
         run: |
@@ -908,16 +1039,10 @@ jobs:
               state["status"] = "IN_PROGRESS"
           control_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A data/textbook-content-pipeline/resume-control.v1.json data/textbook-content-pipeline/resume-control/completed
-          if git diff --cached --quiet; then
-            echo "No class completion evidence changed."
-            exit 0
-          fi
-          git commit -m "status(content): reconcile whole-book Layer 5 completion evidence"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          python scripts/persist_textbook_pipeline_state.py commit \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --message "status(content): reconcile whole-book Layer 5 completion evidence" \
+            --paths data/textbook-content-pipeline/resume-control.v1.json data/textbook-content-pipeline/resume-control/completed
 
   wake-resume-coordinator:
     name: Wake checkpoint coordinator after each book-worker round
@@ -934,7 +1059,7 @@ jobs:
           contains(github.event.head_commit.message || '', '[resume-visual-layers-4-5-class-7]') ||
           contains(github.event.head_commit.message || '', '[resume-visual-layers-4-5-class-8]')
         )) ||
-        (github.event_name == 'workflow_dispatch' && inputs.analysis_mode == 'resume_layers_4_5') ||
+        (github.event_name == 'workflow_dispatch' && (inputs.analysis_mode == 'resume_layers_4_5' || inputs.analysis_mode == 'analyze_all')) ||
         (github.event_name == 'workflow_call' && inputs.analysis_mode == 'resume_layers_4_5')
       )
     runs-on: ubuntu-latest
@@ -963,13 +1088,15 @@ jobs:
           echo "Checkpoint coordinator explicitly queued after the worker round."
 
   rebuild-correction-coverage:
-    if: github.event_name == 'push' && contains(toJson(github.event.commits), 'visual-analysis-corrections.v1.json')
+    if: >-
+      (github.event_name == 'push' && contains(toJson(github.event.commits), 'visual-analysis-corrections.v1.json')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.operation == 'rebuild_corrections')
     name: Rebuild Layer 5 after correction overlay changes
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Checkout main
+      - name: Checkout application code from main
         uses: actions/checkout@v4
         with:
           ref: main
@@ -979,18 +1106,18 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Restore isolated textbook state
+        run: python scripts/persist_textbook_pipeline_state.py restore --repo-root "$GITHUB_WORKSPACE"
+      - name: Require global operator start for correction rebuild
+        run: python scripts/textbook_operations_control.py guard --repo-root "$GITHUB_WORKSPACE" --stage layers_1_5
       - name: Rebuild affected ledgers without rerunning Layer 4
         shell: bash
         run: |
           set -euo pipefail
           python -m py_compile scripts/quantaedge_textbook_pipeline.py
           python -m unittest discover -s tests -p "test_quantaedge_textbook_pipeline.py" -v
-          python scripts/quantaedge_textbook_pipeline.py rebuild-corrections --event "$GITHUB_EVENT_PATH" --repo-root "$GITHUB_WORKSPACE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/textbook-content-pipeline
-          if ! git diff --cached --quiet; then
-            git commit -m "rebuild(content): propagate accepted visual corrections"
-            git pull --rebase origin main
-            git push origin HEAD:main
-          fi
+          python scripts/quantaedge_textbook_pipeline.py rebuild-corrections --event "$GITHUB_EVENT_PATH" --class-no "${{ inputs.class_no || 'all' }}" --book-pair-id "${{ inputs.book_pair_id || 'all' }}" --repo-root "$GITHUB_WORKSPACE"
+          python scripts/persist_textbook_pipeline_state.py commit \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --message "rebuild(content): propagate accepted visual corrections" \
+            --paths data/textbook-content-pipeline data/textbook-visuals
