@@ -218,7 +218,7 @@ assert.ok(
   parentMarketplacePage.includes("isFree ? void addFreeCourse(course.course_id, 'SELF') : void requestPaidCheckout(course.course_id, 'SELF')") &&
   parentMarketplacePage.includes("isFree ? void addFreeCourse(course.course_id, 'CHILD', selectedChild) : void requestPaidCheckout(course.course_id, 'CHILD', selectedChild)") &&
   studentMarketplaceCss.includes('position: sticky;') &&
-  globalStyles.includes('.parent-courses-page__alert {\\n  position: sticky;'),
+  /\.parent-courses-page__alert\s*\{\s*position:\s*sticky;/.test(globalStyles),
   'Paid checkout must use the server-provided institution name, wait for billing-address readiness without blocking free enrollment, and keep feedback visible while scrolling.'
 );
 
