@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Razorpa
         val callback = pendingCourseResult
         pendingCourseOrderId = null
         pendingCourseResult = null
-        callback?.invoke(CourseCheckoutResult(userMessage = "Payment was not completed. You can try again."))
+        callback?.invoke(CourseCheckoutResult(userMessage = "The payment window closed or payment failed. Checking the saved order before another payment."))
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

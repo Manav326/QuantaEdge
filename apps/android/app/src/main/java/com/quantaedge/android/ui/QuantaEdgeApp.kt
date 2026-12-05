@@ -1848,9 +1848,9 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                         setPendingCoursePayment(normalizedWorkspace, null)
                         if (normalizedWorkspace == "PARENT") loadParentMarketplaceData()
                         else marketplaceOffers = ApiClient.getArray("/api/v1/marketplace/courses").objectItems()
-                        status = result.optString("message").takeIf { it.isNotBlank() }
-                            ?: if (language == "hi") "पिछला भुगतान पूरा नहीं हुआ। अब नया checkout शुरू कर सकते हैं।"
-                            else "The previous payment did not complete. You can now start a new checkout."
+                        status = if (language == "hi")
+                            "इस order के लिए कोई भुगतान नहीं मिला। अब checkout फिर से शुरू कर सकते हैं।"
+                        else "No payment was found for this order. It is safe to start checkout again."
                     }
                     else -> {
                         status = result.optString("message").takeIf { it.isNotBlank() }
@@ -1962,14 +1962,14 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                     if (!checkoutResult.userMessage.isNullOrBlank()) {
                         parentMarketplaceBusyCourseId = 0L
                         status = checkoutResult.userMessage.orEmpty()
-                        // Keep the exact order for provider-side reconciliation, even if the
-                        // checkout was dismissed or its callback did not reach the API.
+                        retryPendingCoursePayment("PARENT")
                     } else if (paymentId.isBlank() || returnedOrderId != providerOrderId ||
                         signature.isBlank()) {
                         parentMarketplaceBusyCourseId = 0L
                         status = if (language == "hi")
-                            "भुगतान की पुष्टि अधूरी है। Retry verification दबाकर इसी order की जाँच करें; दोबारा भुगतान न करें।"
-                        else "The payment confirmation is incomplete. Retry verification for this same order; do not pay again."
+                            "भुगतान की पुष्टि अधूरी है। इसी order की स्थिति जाँची जा रही है; दोबारा भुगतान न करें।"
+                        else "The payment confirmation is incomplete. Checking this saved order; do not pay again."
+                        retryPendingCoursePayment("PARENT")
                     } else {
                         val callbackDraft = JSONObject(recoverableDraft.toString())
                             .put("paymentId", paymentId).put("signature", signature)
@@ -2100,13 +2100,14 @@ fun QuantaEdgeApp(launchIntent: Intent? = null) {
                     if (!checkoutResult.userMessage.isNullOrBlank()) {
                         marketplaceBusyCourseId = 0L
                         status = checkoutResult.userMessage.orEmpty()
-                        // Keep the order details so payment state can be checked with Razorpay.
+                        retryPendingCoursePayment("STUDENT")
                     } else if (paymentId.isBlank() || returnedOrderId != providerOrderId ||
                         signature.isBlank()) {
                         marketplaceBusyCourseId = 0L
                         status = if (language == "hi")
-                            "भुगतान की पुष्टि अधूरी है। Retry verification दबाकर इसी order की जाँच करें; दोबारा भुगतान न करें।"
-                        else "The payment confirmation is incomplete. Retry verification for this same order; do not pay again."
+                            "भुगतान की पुष्टि अधूरी है। इसी order की स्थिति जाँची जा रही है; दोबारा भुगतान न करें।"
+                        else "The payment confirmation is incomplete. Checking this saved order; do not pay again."
+                        retryPendingCoursePayment("STUDENT")
                     } else {
                         val callbackDraft = JSONObject(recoverableDraft.toString())
                             .put("paymentId", paymentId).put("signature", signature)

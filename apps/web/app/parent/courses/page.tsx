@@ -12,6 +12,7 @@ import InvoiceDownloads from '../../components/InvoiceDownloads';
 import MarketplaceCourseCard from '../../components/MarketplaceCourseCard';
 import { localizeMarketplaceError } from '../../components/marketplaceI18n';
 import { formatUserTimestamp } from '../../components/formatUserTimestamp';
+import { ensureRazorpayCheckout } from '../../components/razorpayCheckout';
 
 type Child = { id: number; display_name: string; class_code?: string; board?: string };
 type Course = {
@@ -65,39 +66,10 @@ function parsePendingVerifyDrafts(raw: string | null): VerifyDraft[] {
   }
 }
 
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
-  }
-}
-
 async function readJson(response: Response): Promise<any> {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || body.detail || body.error || 'The request could not be completed.');
   return body;
-}
-
-async function ensureRazorpayCheckout(): Promise<void> {
-  if (window.Razorpay) return;
-  const existing = document.querySelector<HTMLScriptElement>('script[data-qe-razorpay="true"]');
-  if (existing) {
-    await new Promise<void>((resolve, reject) => {
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Payment checkout could not be loaded.')), { once: true });
-    });
-    if (window.Razorpay) return;
-    throw new Error('Payment checkout could not be loaded. Please retry.');
-  }
-  await new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.dataset.qeRazorpay = 'true';
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Payment checkout could not be loaded. Please retry.'));
-    document.head.appendChild(script);
-  });
-  if (!window.Razorpay) throw new Error('Payment checkout could not be loaded. Please retry.');
 }
 
 export default function ParentCoursesPage() {
@@ -276,8 +248,14 @@ export default function ParentCoursesPage() {
       }
       if (result.canRetryCheckout === true) {
         clearPendingVerify(draft.localOrderId);
+        setNotice(english
+          ? 'No payment was found for this order. It is safe to start checkout again.'
+          : 'इस order के लिए कोई भुगतान नहीं मिला। अब checkout फिर से शुरू कर सकते हैं।');
+      } else {
+        setError(localizeMarketplaceError(result.message, language,
+          'Payment status is still being reconciled. Do not pay again while verification is pending.',
+          'भुगतान की जाँच जारी है। पुष्टि पूरी होने तक दोबारा भुगतान न करें।'));
       }
-      setError(localizeMarketplaceError(result.message, language, 'Payment status is still being reconciled. Do not pay again while verification is pending.', 'भुगतान की जाँच जारी है। पुष्टि पूरी होने तक दोबारा भुगतान न करें।'));
       await load();
     } catch (e) {
       savePendingVerify(draft);
@@ -317,6 +295,7 @@ export default function ParentCoursesPage() {
     }
     setBusy('checkout-' + courseId + '-' + recipientType + '-' + (recipientType === 'CHILD' ? String(studentId) : 'self'));
     setError(''); setNotice('');
+    let recoverableDraft: VerifyDraft | null = null;
     try {
       const body = await readJson(await apiFetch('/api/v1/marketplace/family/courses/' + courseId + '/orders', {
         method: 'POST', credentials: 'same-origin',
@@ -368,15 +347,19 @@ export default function ParentCoursesPage() {
           ? 'Offer code '+String(body.discountCode || discountCode.trim())+' applied. You save '+saved+'. The displayed payment amount includes this server-calculated discount.'
           : 'Offer code '+String(body.discountCode || discountCode.trim())+' लागू हुआ। आपकी बचत '+saved+' है। भुगतान राशि में server-calculated discount शामिल है।');
       }
-      const recoverableDraft: VerifyDraft = {
+      recoverableDraft = {
         courseId,
         localOrderId: Number(body.localOrderId),
         paymentId: '',
         orderId: String(body.orderId),
         signature: '',
       };
-      savePendingVerify(recoverableDraft);
-      await ensureRazorpayCheckout();
+      const savedOrderDraft = recoverableDraft;
+      savePendingVerify(savedOrderDraft);
+      await ensureRazorpayCheckout(english
+        ? 'Payment checkout could not be loaded. Please retry.'
+        : 'भुगतान checkout लोड नहीं हो सका। फिर प्रयास करें।');
+      let callbackReceived = false;
       const RazorpayCtor = window.Razorpay;
       if (!RazorpayCtor) throw new Error(english ? 'Payment checkout is not available. Please retry.' : 'भुगतान checkout उपलब्ध नहीं है। फिर प्रयास करें।');
       const checkout = new RazorpayCtor({
@@ -388,6 +371,7 @@ export default function ParentCoursesPage() {
         order_id: body.orderId,
         theme: { color: tenantPrimaryColor(brand) },
         handler: (response: any) => {
+          callbackReceived = true;
           const draft: VerifyDraft = {
             courseId,
             localOrderId: Number(body.localOrderId),
@@ -397,16 +381,24 @@ export default function ParentCoursesPage() {
           };
           if (!draft.paymentId || !draft.orderId || !draft.signature || draft.orderId !== body.orderId) {
             setError(english ? 'The payment confirmation did not match this order. Reconcile this order before starting another checkout.' : 'भुगतान की पुष्टि इस order से मेल नहीं खाती। नया checkout शुरू करने से पहले इसी order की जाँच करें।');
-            savePendingVerify(recoverableDraft);
-            setBusy('');
+            savePendingVerify(savedOrderDraft);
+            void reconcilePayment(savedOrderDraft);
             return;
           }
           void verifyPayment(draft);
         },
-        modal: { ondismiss: () => setBusy('') },
+        modal: {
+          ondismiss: () => {
+            if (!callbackReceived) void reconcilePayment(savedOrderDraft);
+          },
+        },
       });
       checkout.open();
     } catch (e) {
+      if (recoverableDraft) {
+        await reconcilePayment(recoverableDraft);
+        return;
+      }
       setError(localizeMarketplaceError(e, language, 'Checkout could not be started.', 'Checkout शुरू नहीं हो सका।'));
       setBusy('');
     }
@@ -534,12 +526,25 @@ export default function ParentCoursesPage() {
             }}
           />
         )}
-        {pendingVerifies.map(draft => <section className="parent-courses-page__verify" key={draft.localOrderId}>
-          <div><strong><LocaleText hinglish={`भुगतान पुष्टि बाकी है — कोर्स #${draft.courseId}`} english={`Payment verification pending — course #${draft.courseId}`} /></strong>
-            <p><LocaleText hinglish="इस order की अलग से जाँच हो सकती है। अन्य कोर्स खरीदने के लिए उपलब्ध हैं।" english="This saved order can be reconciled independently. Other courses remain available to purchase." /></p></div>
-          <button className="button button-dark button-small" type="button" disabled={busy !== ''}
-            onClick={() => void reconcilePayment(draft)}><LocaleText hinglish="फिर से सत्यापित करें" english="Retry verification" /></button>
-        </section>)}
+        {pendingVerifies.map(draft => {
+          const hasPaymentCallback = Boolean(draft.paymentId && draft.signature);
+          const course = courses.find(item => Number(item.course_id) === draft.courseId);
+          const courseLabel = course?.title || course?.course_name || (english ? 'course #' + draft.courseId : 'कोर्स #' + draft.courseId);
+          return <section className="parent-courses-page__verify" key={draft.localOrderId}>
+            <div><strong>{hasPaymentCallback
+              ? (english ? 'Payment confirmation needs verification — ' : 'भुगतान की पुष्टि जाँचना बाकी — ') + courseLabel
+              : (english ? 'Checkout interrupted — check payment status for ' : 'रुका हुआ checkout — भुगतान की स्थिति जाँचें: ') + courseLabel}</strong>
+              <p>{hasPaymentCallback
+                ? <LocaleText hinglish="भुगतान का विवरण मिला है, लेकिन कोर्स की पहुँच की पुष्टि बाकी है। इसी सुरक्षित order की जाँच करें; दोबारा भुगतान न करें।" english="We received payment details but have not confirmed course access yet. Check this saved order; do not pay again." />
+                : <LocaleText hinglish="Checkout पूरा होने से पहले यह order सुरक्षित हुआ था। नया भुगतान शुरू करने से पहले provider से इसकी स्थिति जाँची जाएगी।" english="This order was saved before checkout finished. We will check the provider before allowing another payment." />}</p></div>
+            <button className="button button-dark button-small" type="button" disabled={busy !== ''}
+              onClick={() => void reconcilePayment(draft)}>{busy === 'verify'
+                ? <LocaleText hinglish="जाँच हो रही है…" english="Checking…" />
+                : hasPaymentCallback
+                  ? <LocaleText hinglish="भुगतान सत्यापित करें" english="Verify payment" />
+                  : <LocaleText hinglish="भुगतान की स्थिति जाँचें" english="Check payment status" />}</button>
+          </section>;
+        })}
 
         <section className="parent-courses-page__section">
           <div className="parent-courses-page__section-heading">

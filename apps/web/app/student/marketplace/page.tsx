@@ -15,6 +15,7 @@ import StudentEmptyState from '../components/StudentEmptyState';
 import BillingProfileEditor, { BillingAddressSelection, type BillingAddressRecord } from '../../components/BillingProfileEditor';
 import InvoiceDownloads from '../../components/InvoiceDownloads';
 import MarketplaceCourseCard from '../../components/MarketplaceCourseCard';
+import { ensureRazorpayCheckout } from '../../components/razorpayCheckout';
 
 type Subject = { subject_code?: string; subject_name?: string; chapters?: number; lessons?: number };
 type Offer = {
@@ -82,39 +83,10 @@ function parsePendingVerifyDrafts(raw: string | null): VerifyDraft[] {
 }
 type CheckoutResponse = { orderId: string; localOrderId: number; amount: number; currency: string; keyId: string; description?: string; listedPricePaise?: number; discountPaise?: number; discountCode?: string | null; status?: string; entitled?: boolean; courseId?: number; providerOrderId?: string; message?: string; financeReconciliationRequired?: boolean; canRetryCheckout?: boolean; automaticReconciliationAttempted?: boolean; errorCategory?: string };
 
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
-  }
-}
-
 async function readJson(response: Response, fallbackMessage = 'The request could not be completed.'): Promise<any> {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.message || body.detail || body.error || fallbackMessage);
   return body;
-}
-
-async function ensureRazorpayCheckout(english: boolean): Promise<void> {
-  if (window.Razorpay) return;
-  const existing = document.querySelector<HTMLScriptElement>('script[data-qe-razorpay="true"]');
-  if (existing) {
-    await new Promise<void>((resolve, reject) => {
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error(english ? 'Payment checkout could not be loaded.' : 'भुगतान checkout लोड नहीं हो सका।')), { once: true });
-    });
-    if (window.Razorpay) return;
-    throw new Error(english ? 'Payment checkout could not be loaded. Please retry.' : 'भुगतान checkout लोड नहीं हो सका। फिर प्रयास करें।');
-  }
-  await new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.dataset.qeRazorpay = 'true';
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error(english ? 'Payment checkout could not be loaded. Please retry.' : 'भुगतान checkout लोड नहीं हो सका। फिर प्रयास करें।'));
-    document.head.appendChild(script);
-  });
-  if (!window.Razorpay) throw new Error(english ? 'Payment checkout could not be loaded. Please retry.' : 'भुगतान checkout लोड नहीं हो सका। फिर प्रयास करें।');
 }
 
 export default function StudentMarketplacePage() {
@@ -289,8 +261,13 @@ export default function StudentMarketplacePage() {
       }
       if (result.canRetryCheckout === true) {
         clearPendingVerify(draft.localOrderId);
+        setStatus(tx('No payment was found for this order. It is safe to start checkout again.',
+          'इस order के लिए कोई भुगतान नहीं मिला। अब checkout फिर से शुरू कर सकते हैं।'));
+      } else {
+        setStatus(localizeMarketplaceError(result.message, language,
+          'Payment status is still being reconciled. Do not pay again while verification is pending.',
+          'भुगतान की जाँच अभी जारी है। पुष्टि पूरी होने तक दोबारा भुगतान न करें।'));
       }
-      setStatus(localizeMarketplaceError(result.message, language, 'Payment status is still being reconciled. Do not pay again while verification is pending.', 'भुगतान की जाँच अभी जारी है। पुष्टि पूरी होने तक दोबारा भुगतान न करें।'));
       await loadOffers();
     } catch (error: any) {
       savePendingVerify(draft);
@@ -331,6 +308,7 @@ export default function StudentMarketplacePage() {
     }
     setBusyCourseId(courseId);
     setStatus('');
+    let recoverableDraft: VerifyDraft | null = null;
     try {
       const order = await readJson(await apiFetch('/api/v1/marketplace/courses/' + courseId + '/orders', {
         method: 'POST',
@@ -384,15 +362,18 @@ export default function StudentMarketplacePage() {
       if (Number(order.discountPaise || 0) > 0) {
         setStatus(tx('Offer code {code} applied. You save {amount}. The displayed Razorpay amount includes this server-calculated discount.', 'Offer code {code} लागू हुआ। आपकी बचत {amount} है। Razorpay में दिखाई गई राशि में server-calculated discount शामिल है.', {code:String(order.discountCode || discountCode.trim()),amount:money(Number(order.discountPaise))}));
       }
-      const recoverableDraft: VerifyDraft = {
+      recoverableDraft = {
         courseId,
         localOrderId: Number(order.localOrderId),
         paymentId: '',
         orderId: String(order.orderId),
         signature: '',
       };
-      savePendingVerify(recoverableDraft);
-      await ensureRazorpayCheckout(english);
+      const savedOrderDraft = recoverableDraft;
+      savePendingVerify(savedOrderDraft);
+      await ensureRazorpayCheckout(tx('Payment checkout could not be loaded. Please retry.',
+        'भुगतान checkout लोड नहीं हो सका। फिर प्रयास करें।'));
+      let callbackReceived = false;
       const RazorpayCtor = window.Razorpay;
       if (!RazorpayCtor) throw new Error(tx('Payment checkout is not available. Please retry.', 'भुगतान checkout उपलब्ध नहीं है। फिर प्रयास करें।'));
       const checkout = new RazorpayCtor({
@@ -404,6 +385,7 @@ export default function StudentMarketplacePage() {
         order_id: order.orderId,
         theme: { color: tenantPrimaryColor(brand) },
         handler: (response: any) => {
+          callbackReceived = true;
           const draft: VerifyDraft = {
             courseId,
             localOrderId: Number(order.localOrderId),
@@ -413,16 +395,24 @@ export default function StudentMarketplacePage() {
           };
           if (!draft.paymentId || !draft.orderId || !draft.signature || draft.orderId !== order.orderId) {
             setStatus(tx('The payment confirmation did not match this order. Reconcile this order before starting another checkout.', 'भुगतान की पुष्टि इस order से मेल नहीं खाती। नया checkout शुरू करने से पहले इसी order की जाँच करें।'));
-            savePendingVerify(recoverableDraft);
-            setBusyCourseId(null);
+            savePendingVerify(savedOrderDraft);
+            void reconcilePurchase(savedOrderDraft);
             return;
           }
           void verifyPurchase(draft);
         },
-        modal: { ondismiss: () => setBusyCourseId(null) },
+        modal: {
+          ondismiss: () => {
+            if (!callbackReceived) void reconcilePurchase(savedOrderDraft);
+          },
+        },
       });
       checkout.open();
     } catch (error: any) {
+      if (recoverableDraft) {
+        await reconcilePurchase(recoverableDraft);
+        return;
+      }
       setBusyCourseId(null);
       setStatus(localizeMarketplaceError(error?.message, language, 'Checkout could not be started. Please retry.', 'Checkout शुरू नहीं हो सका। फिर प्रयास करें।'));
     }
@@ -540,15 +530,25 @@ export default function StudentMarketplacePage() {
           </div>
         </section>
       )}
-      {pendingVerifies.map(draft => (
-        <section className={styles.verifyCard} key={draft.localOrderId} aria-label={tx("Retry payment verification", "भुगतान की पुष्टि फिर करें")}>
-          <div><strong>{tx('Payment verification pending — course #{id}', 'भुगतान की पुष्टि बाकी — कोर्स #{id}', {id:draft.courseId})}</strong>
-            <p>{tx('This saved order can be reconciled independently. Other courses remain available to purchase.', 'इस सुरक्षित order की अलग से जाँच हो सकती है। अन्य कोर्स खरीदने के लिए उपलब्ध हैं।')}</p></div>
-          <button type="button" disabled={verifying} onClick={() => void reconcilePurchase(draft)}>
-            {verifying ? tx('Verifying…', 'जाँच हो रही है…') : tx('Retry verification', 'फिर सत्यापित करें')}
-          </button>
-        </section>
-      ))}
+      {pendingVerifies.map(draft => {
+        const hasPaymentCallback = Boolean(draft.paymentId && draft.signature);
+        const course = offers.find(item => Number(item.course_id) === draft.courseId);
+        const courseLabel = course?.title || course?.course_name || tx('course #{id}', 'कोर्स #{id}', {id:draft.courseId});
+        return (
+          <section className={styles.verifyCard} key={draft.localOrderId}
+            aria-label={hasPaymentCallback ? tx("Verify returned payment", "प्राप्त भुगतान सत्यापित करें") : tx("Check interrupted checkout", "रुके हुए checkout की स्थिति जाँचें")}>
+            <div><strong>{hasPaymentCallback
+              ? tx('Payment confirmation needs verification — {course}', 'भुगतान की पुष्टि जाँचना बाकी — {course}', {course:courseLabel})
+              : tx('Checkout interrupted — check payment status for {course}', '{course} का checkout रुका — भुगतान की स्थिति जाँचें', {course:courseLabel})}</strong>
+              <p>{hasPaymentCallback
+                ? tx('We received payment details but have not confirmed course access yet. Check this saved order; do not pay again.', 'भुगतान का विवरण मिला है, लेकिन कोर्स की पहुँच की पुष्टि बाकी है। इसी सुरक्षित order की जाँच करें; दोबारा भुगतान न करें।')
+                : tx('This order was saved before checkout finished. We will check the provider before allowing another payment.', 'Checkout पूरा होने से पहले यह order सुरक्षित हुआ था। नया भुगतान शुरू करने से पहले provider से इसकी स्थिति जाँची जाएगी।')}</p></div>
+            <button type="button" disabled={verifying} onClick={() => void reconcilePurchase(draft)}>
+              {verifying ? tx('Checking…', 'जाँच हो रही है…') : hasPaymentCallback ? tx('Verify payment', 'भुगतान सत्यापित करें') : tx('Check payment status', 'भुगतान की स्थिति जाँचें')}
+            </button>
+          </section>
+        );
+      })}
 
       {loading && <div className={styles.stateCard} role="status">{tx('Loading course offers…', 'कोर्स ऑफर लोड हो रहे हैं…')}</div>}
       {!loading && loadError && (

@@ -36,6 +36,7 @@ const parentMarketplacePage = read('../app/parent/courses/page.tsx');
 const marketplaceCourseCard = read('../app/components/MarketplaceCourseCard.tsx');
 const marketplaceCourseCardCss = read('../app/components/MarketplaceCourseCard.module.css');
 const marketplaceI18n = read('../app/components/marketplaceI18n.ts');
+const razorpayCheckout = read('../app/components/razorpayCheckout.ts');
 const marketplaceTimestamp = read('../app/components/formatUserTimestamp.ts');
 const guardianCourseProgramsApi = read('../../../services/api/src/main/java/com/quantaedge/api/GuardianController.java');
 const certificateApi = read('../../../services/api/src/main/java/com/quantaedge/api/CertificateController.java');
@@ -1245,6 +1246,21 @@ assert.ok(
   /if \(orderStatus === 'RECONCILIATION_REQUIRED'\) \{[\s\S]*?setBusyCourseId\(null\);\s*return;\s*\}/.test(studentMarketplacePage) &&
   /if \(orderStatus === 'RECONCILIATION_REQUIRED'\) \{[\s\S]*?setBusy\(''\);\s*return;\s*\}/.test(parentMarketplacePage),
   'Student and parent checkout busy states must reset when reconciliation is required so the saved-order retry remains usable.');
+assert.ok(
+  studentMarketplacePage.includes("import { ensureRazorpayCheckout } from '../../components/razorpayCheckout'") &&
+  parentMarketplacePage.includes("import { ensureRazorpayCheckout } from '../../components/razorpayCheckout'") &&
+  razorpayCheckout.includes("script.dataset.qeRazorpayState !== 'loading'") &&
+  razorpayCheckout.includes("activeScript.remove()") &&
+  razorpayCheckout.includes("window.setTimeout") &&
+  /modal:\s*\{\s*ondismiss:\s*\(\)\s*=>\s*\{\s*if\s*\(!callbackReceived\)\s*void reconcilePurchase\(savedOrderDraft\);/.test(studentMarketplacePage) &&
+  /modal:\s*\{\s*ondismiss:\s*\(\)\s*=>\s*\{\s*if\s*\(!callbackReceived\)\s*void reconcilePayment\(savedOrderDraft\);/.test(parentMarketplacePage) &&
+  studentMarketplacePage.includes('await reconcilePurchase(recoverableDraft)') &&
+  parentMarketplacePage.includes('await reconcilePayment(recoverableDraft)') &&
+  androidApp.includes('retryPendingCoursePayment("STUDENT")') &&
+  androidApp.includes('retryPendingCoursePayment("PARENT")'),
+  'Student and Parent web checkout must reconcile exact orders after dismissal/SDK failure, retry the shared loader safely, and Android must reconcile saved orders after the payment sheet closes.'
+);
+
 assert.ok(learningMetricsService.includes('result.put("diagnosticStats"') &&
   learningMetricsService.includes('result.put("diagnosticSubjects"') &&
   recommendationApi.includes('diagnostic_result.percent') &&
