@@ -146,6 +146,18 @@ class TextbookFullPipelineContinuationTests(unittest.TestCase):
         self.assertEqual("NOOP_SKIPPED_SOURCE", result["action"])
         action.assert_not_called()
 
+    def test_skipped_optional_workflow_is_ignored_before_reading_control_state(self):
+        with patch.object(continuation, "read_control") as read_state:
+            result = continuation.process_event(
+                self.repo,
+                repository="Manav326/QuantaEdge",
+                workflow_name=continuation.MIRROR_WORKFLOW,
+                conclusion="skipped",
+                token="test-token",
+            )
+        self.assertEqual("NOOP_SKIPPED_SOURCE", result["action"])
+        read_state.assert_not_called()
+
     def test_failed_workflow_still_marks_the_pipeline_failed(self):
         result, action = self.run_event(
             continuation.MIRROR_WORKFLOW, conclusion="failure"

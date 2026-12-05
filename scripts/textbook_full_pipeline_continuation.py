@@ -147,20 +147,20 @@ def process_event(
     reconcile_generation: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Make a deterministic continuation decision; inference itself stays in child workflows."""
-    state = read_control(repo.resolve())
-    if state["status"] != "RUNNING":
-        return {"action": "NOOP", "reason": f"Global control state is {state['status']}."}
-
     known = {MIRROR_WORKFLOW, COORDINATOR_WORKFLOW, GENERATION_WORKFLOW, CACHE_WORKFLOW, V3_INPUTS_WORKFLOW}
     if workflow_name not in known:
         return {"action": "NOOP", "reason": f"Workflow {workflow_name!r} is not a continuation source."}
     if conclusion == "skipped":
-        # Conditional workflow_run children may skip when their parent produced no
-        # matching artifact. A skip is not evidence that a pipeline stage failed.
+        # A skipped optional child can arrive before the first Start creates the
+        # control file. Ignore it without reading or mutating the safe default state.
         return {
             "action": "NOOP_SKIPPED_SOURCE",
             "reason": f"{workflow_name} was skipped; no stage progress or failure is inferred.",
         }
+
+    state = read_control(repo.resolve())
+    if state["status"] != "RUNNING":
+        return {"action": "NOOP", "reason": f"Global control state is {state['status']}."}
     if conclusion != "success":
         updated = run_control_action(
             repo.resolve(), "fail",
