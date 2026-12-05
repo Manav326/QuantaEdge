@@ -29,6 +29,7 @@ jobs:
       people: ${{ steps.detect.outputs.people }}
       content: ${{ steps.detect.outputs.content }}
       android: ${{ steps.detect.outputs.android }}
+      images: ${{ steps.detect.outputs.images }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,6 +40,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Test production image release-evidence wiring
+        run: node --test scripts/check_production_image_evidence_contract.test.mjs
 
       - name: Test UI route inventory generator
         run: node --test scripts/inventory_ui_routes.test.mjs
@@ -184,6 +188,7 @@ jobs:
           echo "people=$people" >> "$GITHUB_OUTPUT"
           echo "content=$content" >> "$GITHUB_OUTPUT"
           echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "images=$all" >> "$GITHUB_OUTPUT"
 
   build-android-apk:
     name: Build Android APK
