@@ -253,7 +253,7 @@ def _import_late_main_data(repo: Path, branch: str) -> str:
                     check=False,
                 )
                 if pushed.returncode == 0:
-                    _git(repo, "fetch", "--no-tags", "origin", branch)
+                    _git(repo, "fetch", "--no-tags", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
                     return f"refs/remotes/origin/{branch}"
 
                 detail = (pushed.stderr or pushed.stdout or "unknown Git push error").strip()
@@ -286,7 +286,7 @@ def _seed_state_from_latest_main(repo: Path, branch: str) -> str:
 
         pushed = _git(repo, "push", "origin", f"{main_ref}:refs/heads/{branch}", check=False)
         if pushed.returncode == 0:
-            _git(repo, "fetch", "--no-tags", "origin", branch)
+            _git(repo, "fetch", "--no-tags", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
             break
 
         detail = (pushed.stderr or pushed.stdout or "unknown Git push error").strip()
@@ -457,7 +457,7 @@ def commit_state(
                 )):
                     raise RuntimeError(f"Could not push textbook state to {branch}: {detail}")
 
-                _git(worktree, "fetch", "--no-tags", "origin", branch)
+                _git(worktree, "fetch", "--no-tags", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
                 # Recheck the exact target paths after the push race and before rebase.
                 # Git may auto-merge disjoint JSON-line edits in the same file; that
                 # is still a shared checkpoint and must be resolved by the owner.
