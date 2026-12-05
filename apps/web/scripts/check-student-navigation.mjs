@@ -37,6 +37,8 @@ const marketplaceCourseCard = read('../app/components/MarketplaceCourseCard.tsx'
 const marketplaceCourseCardCss = read('../app/components/MarketplaceCourseCard.module.css');
 const marketplaceI18n = read('../app/components/marketplaceI18n.ts');
 const razorpayCheckout = read('../app/components/razorpayCheckout.ts');
+const studentMarketplaceCss = read('../app/student/marketplace/marketplace.module.css');
+const globalStyles = read('../app/globals.css');
 const marketplaceTimestamp = read('../app/components/formatUserTimestamp.ts');
 const guardianCourseProgramsApi = read('../../../services/api/src/main/java/com/quantaedge/api/GuardianController.java');
 const certificateApi = read('../../../services/api/src/main/java/com/quantaedge/api/CertificateController.java');
@@ -208,6 +210,18 @@ assert.ok(parentMarketplacePage.includes("'/api/v1/marketplace/family/orders/' +
   parentMarketplacePage.includes('window.sessionStorage.setItem(PENDING_VERIFY_STORAGE_KEY, JSON.stringify(next))') &&
   parentMarketplacePage.indexOf('savePendingVerify(savedOrderDraft)') < parentMarketplacePage.indexOf('await ensureRazorpayCheckout('),
   'Parent web checkout must persist each order before loading the shared Razorpay SDK and retain its recovery draft.');
+assert.ok(
+  studentMarketplacePage.includes("name: String(order.name || brand?.displayName || 'QuantaEdge')") &&
+  parentMarketplacePage.includes("name: String(body.name || brand?.displayName || 'QuantaEdge')") &&
+  studentMarketplacePage.includes('disabled={busyCourseId !== null || billingAddressesLoading}') &&
+  parentMarketplacePage.includes('(!isFree && billingAddressesLoading)') &&
+  parentMarketplacePage.includes("isFree ? void addFreeCourse(course.course_id, 'SELF') : void requestPaidCheckout(course.course_id, 'SELF')") &&
+  parentMarketplacePage.includes("isFree ? void addFreeCourse(course.course_id, 'CHILD', selectedChild) : void requestPaidCheckout(course.course_id, 'CHILD', selectedChild)") &&
+  studentMarketplaceCss.includes('position: sticky;') &&
+  globalStyles.includes('.parent-courses-page__alert {\\n  position: sticky;'),
+  'Paid checkout must use the server-provided institution name, wait for billing-address readiness without blocking free enrollment, and keep feedback visible while scrolling.'
+);
+
 assert.ok(marketplacePage.includes('pendingVerifies.map') &&
   marketplacePage.includes('const [pendingVerifies, setPendingVerifies]') &&
   !marketplacePage.includes('pendingVerify !== null') &&

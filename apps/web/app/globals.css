@@ -2474,3 +2474,11 @@ html[data-qe-appearance="light"] select:not([data-qe-invoice-document] *):not([d
 html[data-qe-appearance="dark"] select:not([data-qe-invoice-document] *):not([data-qe-authored-notification] *) {
   background-color: var(--qe-color-surface-elevated, #243247) !important;
 }
+
+
+/* Keep family checkout feedback visible while the parent scrolls course offers. */
+.parent-courses-page__alert {
+  position: sticky;
+  top: 8px;
+  z-index: 50;
+}

@@ -278,3 +278,11 @@ html[data-qe-appearance="dark"] .requestOther, html[data-qe-appearance="dark"] .
   .primaryButton, .secondaryButton, .iconButton, .courseCard { transition: none; }
   .courseCard:hover { transform: none; }
 }
+
+
+/* Keep checkout feedback in view while learners browse a long course list. */
+.status {
+  position: sticky;
+  top: 8px;
+  z-index: 50;
+}

@@ -81,7 +81,7 @@ function parsePendingVerifyDrafts(raw: string | null): VerifyDraft[] {
     return [];
   }
 }
-type CheckoutResponse = { orderId: string; localOrderId: number; amount: number; currency: string; keyId: string; description?: string; listedPricePaise?: number; discountPaise?: number; discountCode?: string | null; status?: string; entitled?: boolean; courseId?: number; providerOrderId?: string; message?: string; financeReconciliationRequired?: boolean; canRetryCheckout?: boolean; automaticReconciliationAttempted?: boolean; errorCategory?: string };
+type CheckoutResponse = { orderId: string; localOrderId: number; amount: number; currency: string; keyId: string; description?: string; name?: string; listedPricePaise?: number; discountPaise?: number; discountCode?: string | null; status?: string; entitled?: boolean; courseId?: number; providerOrderId?: string; message?: string; financeReconciliationRequired?: boolean; canRetryCheckout?: boolean; automaticReconciliationAttempted?: boolean; errorCategory?: string };
 
 async function readJson(response: Response, fallbackMessage = 'The request could not be completed.'): Promise<any> {
   const body = await response.json().catch(() => ({}));
@@ -380,7 +380,7 @@ export default function StudentMarketplacePage() {
         key: order.keyId,
         amount: Number(order.amount),
         currency: order.currency,
-        name: brand?.displayName || 'QuantaEdge',
+        name: String(order.name || brand?.displayName || 'QuantaEdge'),
         description: order.description || 'Course access',
         order_id: order.orderId,
         theme: { color: tenantPrimaryColor(brand) },
@@ -615,8 +615,8 @@ export default function StudentMarketplacePage() {
                       {busyCourseId === offer.course_id ? tx('Adding…', 'जोड़ा जा रहा है…') : tx('Add free course', 'निःशुल्क कोर्स जोड़ें')}
                     </button>
                   ) : (
-                    <button className={styles.primaryButton} type="button" disabled={busyCourseId !== null} onClick={() => requestCheckout(offer.course_id)}>
-                      {busyCourseId === offer.course_id ? tx('Opening checkout…', 'Checkout खुल रहा है…') : tx('Buy course', 'कोर्स खरीदें')}
+                    <button className={styles.primaryButton} type="button" disabled={busyCourseId !== null || billingAddressesLoading} onClick={() => requestCheckout(offer.course_id)}>
+                      {busyCourseId === offer.course_id ? tx('Opening checkout…', 'Checkout खुल रहा है…') : billingAddressesLoading ? tx('Checking billing details…', 'बिलिंग विवरण जाँचे जा रहे हैं…') : tx('Buy course', 'कोर्स खरीदें')}
                     </button>
                   )}
                 </div>

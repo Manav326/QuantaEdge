@@ -366,7 +366,7 @@ export default function ParentCoursesPage() {
         key: body.keyId,
         amount: Number(body.amount),
         currency: body.currency,
-        name: brand?.displayName || 'QuantaEdge',
+        name: String(body.name || brand?.displayName || 'QuantaEdge'),
         description: body.description || 'Course access',
         order_id: body.orderId,
         theme: { color: tenantPrimaryColor(brand) },
@@ -633,11 +633,13 @@ export default function ParentCoursesPage() {
               >
                 <div className="parent-courses-page__buy-actions">
                   <button className="button button-dark button-small" type="button"
-                    disabled={busy !== '' || ownedByParent}
+                    disabled={busy !== '' || ownedByParent || (!isFree && billingAddressesLoading)}
                     onClick={() => isFree ? void addFreeCourse(course.course_id, 'SELF') : void requestPaidCheckout(course.course_id, 'SELF')}>
                     {busy === 'checkout-' + course.course_id + '-SELF-self' || busy === 'free-' + course.course_id + '-SELF-self'
                       ? (english ? 'Working…' : 'प्रक्रिया जारी…')
-                      : ownedByParent
+                      : !isFree && billingAddressesLoading
+                        ? (english ? 'Checking billing details…' : 'बिलिंग विवरण जाँचे जा रहे हैं…')
+                        : ownedByParent
                         ? (english ? 'Already in your courses' : 'आपके कोर्स में पहले से है')
                         : <LocaleText hinglish="अपने लिए" english="Buy for me" />}
                   </button>
@@ -652,11 +654,13 @@ export default function ParentCoursesPage() {
                     </select>
                   </label>
                   <button className="button button-light button-small" type="button"
-                    disabled={busy !== '' || ownedByParent || !selectedChild || selectedChildAlreadyOwns}
+                    disabled={busy !== '' || ownedByParent || (!isFree && billingAddressesLoading) || !selectedChild || selectedChildAlreadyOwns}
                     onClick={() => isFree ? void addFreeCourse(course.course_id, 'CHILD', selectedChild) : void requestPaidCheckout(course.course_id, 'CHILD', selectedChild)}>
                     {busy === 'checkout-' + course.course_id + '-CHILD-' + selectedChild || busy === 'free-' + course.course_id + '-CHILD-' + selectedChild
                       ? (english ? 'Working…' : 'प्रक्रिया जारी…')
-                      : selectedChildAlreadyOwns
+                      : !isFree && billingAddressesLoading
+                        ? (english ? 'Checking billing details…' : 'बिलिंग विवरण जाँचे जा रहे हैं…')
+                        : selectedChildAlreadyOwns
                         ? (english ? 'Already has access' : 'पहले से पहुँच है')
                         : <LocaleText hinglish="बच्चे के लिए जोड़ें" english={isFree ? 'Add for child' : 'Buy for child'} />}
                   </button>
