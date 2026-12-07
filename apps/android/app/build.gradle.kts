@@ -171,6 +171,18 @@ android {
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }
 
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "com.razorpay" &&
+            requested.name == "standard-core" &&
+            (requested.version == "latest.integration" || requested.version.isNullOrBlank())
+        ) {
+            useVersion("1.7.23")
+            because("Pin Razorpay transitive standard-core instead of querying latest.integration metadata on every CI build")
+        }
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation(platform("com.google.firebase:firebase-bom:35.0.2"))
