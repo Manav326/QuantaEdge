@@ -211,7 +211,7 @@ jobs:
           # Install only current SDK packages needed by this compileSdk 36 project.
           packages: "platform-tools platforms;android-36 build-tools;36.0.0"
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.11.1"
       - name: Configure stable signing for the installable APK
@@ -561,7 +561,7 @@ jobs:
         with:
           packages: "platform-tools platforms;android-36 build-tools;36.0.0"
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.11.1"
       - name: Verify Android SDK tooling
