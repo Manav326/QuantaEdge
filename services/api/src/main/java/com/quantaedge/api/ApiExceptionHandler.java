@@ -11,10 +11,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -33,6 +38,23 @@ public class ApiExceptionHandler {
     if(message==null || message.isBlank()) message=ex.getStatusCode().toString();
     return ResponseEntity.status(ex.getStatusCode())
         .body(Map.of("error","HTTP_"+ex.getStatusCode().value(),"message",message));
+  }
+
+  @ExceptionHandler({
+    NoResourceFoundException.class,
+    NoHandlerFoundException.class,
+    HttpRequestMethodNotSupportedException.class,
+    HttpMediaTypeNotSupportedException.class,
+    ErrorResponseException.class
+  })
+  public ResponseEntity<Map<String,String>> springMvcErrorResponse(Exception ex) {
+    ErrorResponse err = (ErrorResponse) ex;
+    int statusCode = err.getStatusCode().value();
+    String message = err.getBody() != null && err.getBody().getDetail() != null
+        ? err.getBody().getDetail()
+        : err.getStatusCode().toString();
+    return ResponseEntity.status(err.getStatusCode())
+        .body(Map.of("error","HTTP_"+statusCode,"message",message));
   }
 
   @ExceptionHandler(LessonNotFoundException.class)
@@ -102,17 +124,9 @@ public class ApiExceptionHandler {
   }
 
   @ExceptionHandler(Exception.class)
-  public ResponseEntity<Map<String,String>> unexpected(Exception ex) {
-    if (ex instanceof ErrorResponse err) {
-      int statusCode = err.getStatusCode().value();
-      String message = err.getBody() != null && err.getBody().getDetail() != null
-          ? err.getBody().getDetail()
-          : err.getStatusCode().toString();
-      return ResponseEntity.status(err.getStatusCode())
-          .body(Map.of("error","HTTP_"+statusCode,"message",message));
-    }
+  @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+  public Map<String,String> unexpected(Exception ex) {
     LOGGER.error("Unhandled server error", ex);
-    return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-        .body(Map.of("error","INTERNAL_SERVER_ERROR","message","An unexpected server error occurred."));
+    return Map.of("error","INTERNAL_SERVER_ERROR","message","An unexpected server error occurred.");
   }
 }
