@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/root/.m2 \
       --destination ./src/main/resources/structured-lessons \
     && mvn -B -ntp -q -DskipTests package
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 # Hindi and English OCR language packs are used only when an admin explicitly requests OCR review.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl fontconfig fonts-noto-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin \
