@@ -31,7 +31,7 @@ jobs:
       images: ${{ steps.detect.outputs.images }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 2
 
@@ -198,7 +198,7 @@ jobs:
       name: ${{ github.event_name == 'pull_request' && 'ci' || 'production' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -307,7 +307,7 @@ jobs:
     if: needs.changes.outputs.content == 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -349,7 +349,7 @@ jobs:
       APP_DEMO_SEED: "false"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
@@ -385,7 +385,7 @@ jobs:
     if: needs.changes.outputs.api == 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
       - name: Log in to GHCR
@@ -426,7 +426,7 @@ jobs:
     if: needs.changes.outputs.web == 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Verify structured lesson UI contract
         run: node scripts/check-structured-lesson-ui-contract.mjs
       - name: Verify student navigation contract
@@ -469,7 +469,7 @@ jobs:
     if: needs.changes.outputs.web == 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -512,7 +512,7 @@ jobs:
     if: needs.changes.outputs.admin == 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -550,7 +550,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -645,7 +645,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -660,7 +660,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.admin == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -675,7 +675,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.people == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -694,7 +694,7 @@ jobs:
     if: needs.changes.outputs.admin == 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
       - name: Log in to GHCR
@@ -732,7 +732,7 @@ jobs:
     if: needs.changes.outputs.people == 'true'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Node.js for UI contract checks
         uses: actions/setup-node@v4
         with:
@@ -809,7 +809,7 @@ jobs:
       ((needs.changes.outputs.android == 'true' && needs.android-assessment-emulator.result == 'success') || (needs.changes.outputs.android != 'true' && needs.android-assessment-emulator.result == 'skipped'))
     steps:
       - name: Checkout exact tested main commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0

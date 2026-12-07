@@ -189,7 +189,7 @@ jobs:
       layer45_matrix: ${{ steps.plan.outputs.layer45_matrix }}
       layer68_matrix: ${{ steps.plan.outputs.layer68_matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - uses: actions/setup-python@v5
@@ -280,7 +280,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - uses: actions/setup-python@v5
@@ -327,7 +327,7 @@ jobs:
       matrix:
         class_no: ["7", "8"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - uses: actions/setup-python@v5
@@ -386,7 +386,7 @@ jobs:
       group: textbook-layer45-pair-${{ matrix.book_pair_id || matrix.book_slug }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - name: Pull required LFS extraction and visual checkpoints
@@ -482,7 +482,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.preflight.outputs.layer68_matrix).include }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - name: Pull required LFS textbook pipeline checkpoints
@@ -551,7 +551,7 @@ jobs:
     if: needs.preflight.outputs.run_ai_dataset == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - run: git lfs pull --include="data/ai-training/**,data/textbook-extractions/**"
@@ -574,7 +574,7 @@ jobs:
     if: needs.preflight.outputs.run_audit == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: true
       - uses: actions/setup-python@v5
@@ -606,7 +606,7 @@ jobs:
     if: always() && needs.preflight.outputs.run_progress == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: false
       - run: git lfs pull --include="data/textbook-extractions/**,data/textbook-visuals/**,data/textbook-visual-candidates-v3/**,data/textbook-content-pipeline/**"
