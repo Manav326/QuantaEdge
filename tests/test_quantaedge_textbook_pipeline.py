@@ -61,7 +61,7 @@ class PipelineTests(unittest.TestCase):
   with patch("scripts.quantaedge_textbook_pipeline.build_coverage_ledger",return_value={"ledger_status":"COMPLETE","summary":{"corrections_applied":1}}) as build:
    self.assertEqual(0,rebuild_corrections(args))
   self.assertEqual(2,build.call_count)
-  self.assertEqual({str(path) for path in paths[:2]},{str(call.kwargs["corrections_path"]) for call in build.call_args_list})
+  self.assertEqual({str(path.resolve()) for path in paths[:2]},{str(call.kwargs["corrections_path"].resolve()) for call in build.call_args_list})
 
  def test_manual_correction_rebuild_without_overlays_is_a_safe_noop(self):
   args=argparse.Namespace(repo_root=self.root,event=None,class_no="all",book_pair_id="all")

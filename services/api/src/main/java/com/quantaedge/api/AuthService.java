@@ -82,6 +82,10 @@ public class AuthService {
   private final JdbcTemplate jdbc;
   private final SecureRandom random = new SecureRandom();
   private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(12);
+  private final java.net.http.HttpClient otpHttpClient =
+      java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+  private final tools.jackson.databind.ObjectMapper otpJsonMapper =
+      new tools.jackson.databind.ObjectMapper();
   private final boolean demoSeed;
   private final int sessionHours;
   private final boolean secureCookies;
@@ -317,13 +321,13 @@ public class AuthService {
       if(providerUrl==null || providerUrl.isBlank() || providerToken==null || providerToken.isBlank())
         throw new IllegalStateException("OTP provider is not configured");
       try {
-        var client=java.net.http.HttpClient.newHttpClient();
-        var payload="{\"to\":\"" + normalized + "\",\"otp\":\"" + otp + "\",\"purpose\":\"" + purpose + "\"}";
+        var payload=otpJsonMapper.writeValueAsString(Map.of("to", normalized, "otp", otp, "purpose", purpose));
         var request=java.net.http.HttpRequest.newBuilder(java.net.URI.create(providerUrl))
+            .timeout(Duration.ofSeconds(10))
             .header("Authorization","Bearer "+providerToken)
             .header("Content-Type","application/json")
             .POST(java.net.http.HttpRequest.BodyPublishers.ofString(payload)).build();
-        var response=client.send(request,java.net.http.HttpResponse.BodyHandlers.discarding());
+        var response=otpHttpClient.send(request,java.net.http.HttpResponse.BodyHandlers.discarding());
         if(response.statusCode()/100!=2) throw new IllegalStateException("OTP provider rejected request");
       } catch(Exception ex) { throw new IllegalStateException("Unable to deliver OTP"); }
     }
@@ -361,22 +365,22 @@ public class AuthService {
     return deliverOtp(normalized,"LEARNER_TRANSITION",studentId);
   }
 
-  @Transactional
+  @Transactional(noRollbackFor = {IllegalArgumentException.class, SecurityException.class})
   public AuthContext verifyOtp(String mobile,String otp,String purpose,String displayName) {
     return verifyOtp(mobile, otp, purpose, displayName, false, null);
   }
 
-  @Transactional
+  @Transactional(noRollbackFor = {IllegalArgumentException.class, SecurityException.class})
   public AuthContext verifyOtp(String mobile,String otp,String purpose,String displayName,boolean firstAccess) {
     return verifyOtp(mobile, otp, purpose, displayName, firstAccess, null);
   }
 
-  @Transactional
+  @Transactional(noRollbackFor = {IllegalArgumentException.class, SecurityException.class})
   public AuthContext verifyOtp(String mobile,String otp,String purpose,String displayName,boolean firstAccess,String newPassword) {
     return verifyOtp(mobile,otp,purpose,displayName,firstAccess,newPassword,null);
   }
 
-  @Transactional
+  @Transactional(noRollbackFor = {IllegalArgumentException.class, SecurityException.class})
   public AuthContext verifyOtp(String mobile,String otp,String purpose,String displayName,boolean firstAccess,
       String newPassword,Long institutionId) {
     String normalized=normalizeMobile(mobile);
@@ -393,7 +397,7 @@ public class AuthService {
       select id,code_hash,attempts,expires_at,purpose,student_id,institution_id
       from otp_challenge
       where mobile_e164=? and purpose=? and consumed_at is null
-      order by requested_at desc limit 1
+      order by requested_at desc limit 1 for update
       """,normalized,purpose);
     if(rows.isEmpty()) throw new IllegalArgumentException("OTP not found or expired");
     var row=rows.getFirst();
@@ -455,7 +459,9 @@ public class AuthService {
       } else {
         throw new SecurityException("This mobile is not assigned to an active staff account.");
       }
-      jdbc.update("update otp_challenge set consumed_at=now() where id=?", row.get("id"));
+      if (jdbc.update("update otp_challenge set consumed_at=now() where id=? and consumed_at is null", row.get("id")) != 1) {
+        throw new IllegalStateException("OTP was already used. Request a new code.");
+      }
       return contextForStaff(staffId);
     }
 
@@ -477,7 +483,9 @@ public class AuthService {
           passwordEncoder.encode(newPassword), accountId);
       if(changed!=1) throw new SecurityException("Active account not found.");
       jdbc.update("update auth_session set revoked_at=now() where user_id=? and revoked_at is null", accountId);
-      jdbc.update("update otp_challenge set consumed_at=now() where id=?",row.get("id"));
+      if (jdbc.update("update otp_challenge set consumed_at=now() where id=? and consumed_at is null",row.get("id")) != 1) {
+        throw new IllegalStateException("OTP was already used. Request a new code.");
+      }
       if ("PARENT".equals(accountRole)) return contextForUser(accountId);
       List<Map<String,Object>> profileRows=jdbc.queryForList(
           "select id from student where user_account_id=? and active=true and environment='PRODUCTION'",accountId);
@@ -499,7 +507,9 @@ public class AuthService {
       }
       long userId=((Number)accounts.getFirst().get("id")).longValue();
       String role=String.valueOf(accounts.getFirst().get("role"));
-      jdbc.update("update otp_challenge set consumed_at=now() where id=?",row.get("id"));
+      if (jdbc.update("update otp_challenge set consumed_at=now() where id=? and consumed_at is null",row.get("id")) != 1) {
+        throw new IllegalStateException("OTP was already used. Request a new code.");
+      }
       if ("PARENT".equals(role)) return contextForUser(userId);
       List<Map<String,Object>> profiles=jdbc.queryForList(
           "select id from student where user_account_id=? and active=true and environment='PRODUCTION'",userId);
@@ -527,7 +537,9 @@ public class AuthService {
         ) values (?,?, '6','Bihar Board','hi','PRODUCTION',true,?)
         returning id
         """,Long.class,UUID.randomUUID(),displayName.trim(),newUserId);
-      jdbc.update("update otp_challenge set consumed_at=now() where id=?",row.get("id"));
+      if (jdbc.update("update otp_challenge set consumed_at=now() where id=? and consumed_at is null",row.get("id")) != 1) {
+        throw new IllegalStateException("OTP was already used. Request a new code.");
+      }
       return contextForStudent(null,newStudentId);
     }
 
@@ -541,7 +553,9 @@ public class AuthService {
       insert into user_account(public_id,mobile_e164,display_name,role,password_hash,mobile_verified_at)
       values (?,?,?,?,?,now()) returning id
       """,Long.class,UUID.randomUUID(),normalized,displayName,"PARENT",registrationPasswordHash);
-    jdbc.update("update otp_challenge set consumed_at=now() where id=?",row.get("id"));
+    if (jdbc.update("update otp_challenge set consumed_at=now() where id=? and consumed_at is null",row.get("id")) != 1) {
+      throw new IllegalStateException("OTP was already used. Request a new code.");
+    }
     return contextForUser(userId);
   }
 
@@ -600,7 +614,9 @@ public class AuthService {
       """,studentId);
     jdbc.update("update student_login_credential set active=false,updated_at=now() where student_id=?",studentId);
     jdbc.update("update auth_session set revoked_at=now() where student_id=? and revoked_at is null",studentId);
-    jdbc.update("update otp_challenge set consumed_at=now() where id=?",otpId);
+    if (jdbc.update("update otp_challenge set consumed_at=now() where id=? and consumed_at is null",otpId) != 1) {
+      throw new IllegalStateException("OTP was already used. Request a new code.");
+    }
     jdbc.update("""
       insert into account_lifecycle_audit(event_type,student_id,user_id,actor_student_id,old_role,new_role,details)
       values ('STUDENT_BECAME_INDEPENDENT',?,?,?,'STUDENT','LEARNER',
@@ -784,7 +800,7 @@ public class AuthService {
             select 1
             from institution_course_assignment assignment
             join institution_course_release release
-              on release.id=assignment.course_release_id and release.program_id=p.id
+              on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id, p.id)
             join institution_tenant tenant_scope
               on tenant_scope.id=assignment.institution_id and tenant_scope.status='ACTIVE'
             where assignment.institution_id=ce.institution_id and assignment.status='ASSIGNED'
@@ -797,13 +813,14 @@ public class AuthService {
         join student_program_enrollment e on e.student_id=st.id
           and e.institution_id=m.institution_id
           and e.status in ('ACTIVE','PAUSED')
+          and qe_course_enrollment_access_allowed(e.id)
         join curriculum_program p on p.id=e.program_id and p.status='ACTIVE' and p.code<>'GENERAL'
         where st.user_account_id=? and st.active=true and st.environment='PRODUCTION'
           and exists(
             select 1
             from institution_course_assignment assignment
             join institution_course_release release
-              on release.id=assignment.course_release_id and release.program_id=p.id
+              on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id, p.id)
             join institution_tenant tenant_scope
               on tenant_scope.id=assignment.institution_id and tenant_scope.status='ACTIVE'
             where assignment.institution_id=m.institution_id and assignment.status='ASSIGNED'
@@ -822,7 +839,7 @@ public class AuthService {
             select 1
             from institution_course_assignment assignment
             join institution_course_release release
-              on release.id=assignment.course_release_id and release.program_id=p.id
+              on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id, p.id)
             where assignment.institution_id=m.institution_id and assignment.status='ASSIGNED'
           )
       )

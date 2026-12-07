@@ -59,11 +59,10 @@ public class LearningController {
       join institution_course_assignment assignment
         on assignment.institution_id=? and assignment.status='ASSIGNED'
       join institution_course_release release
-        on release.id=assignment.course_release_id and release.program_id=p.id
+        on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id,p.id)
       join student_program_enrollment spe
-        on spe.program_id=p.id and spe.student_id=? and spe.institution_id=? and spe.status='ACTIVE'
-          and spe.course_access_blocked=false
-          and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
+        on qe_same_logical_course(spe.program_id,p.id)
+          and spe.student_id=? and spe.institution_id=? and spe.status='ACTIVE'
           and spe.course_access_blocked=false
           and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
       where p.id=? and p.status='ACTIVE' and p.code<>'GENERAL'
@@ -564,12 +563,12 @@ public class LearningController {
       join curriculum_program_subject cps on cps.program_id=?
         and cps.subject_id=s.id and cps.class_id=s.class_id
       join curriculum_program p on p.id=cps.program_id and p.status='ACTIVE' and p.code<>'GENERAL'
-      join student_program_enrollment spe on spe.program_id=p.id
+      join student_program_enrollment spe on qe_same_logical_course(spe.program_id,p.id)
         and spe.student_id=? and spe.institution_id=? and spe.status='ACTIVE'
           and spe.course_access_blocked=false
           and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
       join institution_course_assignment assignment on assignment.institution_id=? and assignment.status='ASSIGNED'
-      join institution_course_release release on release.id=assignment.course_release_id and release.program_id=p.id
+      join institution_course_release release on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id,p.id)
       where l.id=? and l.active=true and l.status='PUBLISHED'
         and ch.active=true and ch.content_status='PUBLISHED'
         and c.active=true and s.active=true
@@ -595,14 +594,14 @@ public class LearningController {
           and (
             exists(
               select 1 from institution_course_entitlement e
-              where e.institution_id=m.institution_id and e.program_id=?
+              where e.institution_id=m.institution_id and qe_same_logical_course(e.program_id,?)
                 and e.status='ACTIVE' and e.valid_from<=now()
                 and (e.valid_until is null or e.valid_until>now())
             )
             or exists(
               select 1 from course_purchase cp
               where cp.institution_id=m.institution_id and cp.student_id=m.student_id
-                and cp.course_id=?
+                and qe_same_logical_course(cp.course_id,?)
             )
             or exists(
               select 1
@@ -611,9 +610,9 @@ public class LearningController {
                 on assignment.institution_id=spe.institution_id
                and assignment.status='ASSIGNED'
               join institution_course_release release
-                on release.id=assignment.course_release_id and release.program_id=spe.program_id
+                on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id,spe.program_id)
               where spe.institution_id=m.institution_id and spe.student_id=m.student_id
-                and spe.program_id=? and spe.status='ACTIVE'
+                and qe_same_logical_course(spe.program_id,?) and spe.status='ACTIVE'
             )
           )
       )

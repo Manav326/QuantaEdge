@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
@@ -93,6 +94,8 @@ class AuthServiceTest {
         "purpose", "STAFF_LOGIN");
     when(jdbc.queryForList(contains("from otp_challenge"), any(Object[].class)))
         .thenReturn(List.of(otpRow));
+    lenient().when(jdbc.update(contains("update otp_challenge set consumed_at=now()"), any(Object.class)))
+        .thenReturn(1);
     when(jdbc.queryForList("select id, active, last_login_at from staff_account where mobile_e164=?", mobile))
         .thenReturn(List.of());
     when(jdbc.queryForObject(contains("insert into staff_account(public_id,mobile_e164,display_name,role,active)"), eq(Long.class), any(Object[].class)))
@@ -124,6 +127,8 @@ class AuthServiceTest {
 
     when(jdbc.queryForList(contains("from otp_challenge"), any(Object[].class)))
         .thenReturn(List.of(otpRow));
+    lenient().when(jdbc.update(contains("update otp_challenge set consumed_at=now()"), any(Object.class)))
+        .thenReturn(1);
     when(jdbc.queryForList(
         "select id,role from user_account where mobile_e164=? and role in ('PARENT','LEARNER') and active=true", mobile))
         .thenReturn(List.of(Map.of("id", userId, "role", "PARENT")));
@@ -526,6 +531,32 @@ class AuthServiceTest {
         .thenReturn(false);
 
     assertFalse(auth.hasParentPersonalLearningAccess(501L, 32L));
+  }
+
+  @Test
+  void verifyOtpRetainsAttemptIncrementOnIncorrectOtpAndLocksRow() throws Exception {
+    AuthService auth = new AuthService(jdbc, true, 168, false, 60, "");
+    Map<String,Object> otpRow = Map.of(
+        "id", 91L,
+        "code_hash", hash("123456"),
+        "attempts", 0,
+        "expires_at", Timestamp.from(Instant.now().plusSeconds(120)),
+        "purpose", "LOGIN");
+    when(jdbc.queryForList(contains("from otp_challenge"), any(Object[].class)))
+        .thenReturn(List.of(otpRow));
+
+    assertThrows(IllegalArgumentException.class,
+        () -> auth.verifyOtp("7070107483", "000000", "LOGIN", null));
+
+    verify(jdbc).queryForList(contains("for update"), any(Object[].class));
+    verify(jdbc).update("update otp_challenge set attempts=attempts+1 where id=?", 91L);
+
+    var tx = AuthService.class.getMethod("verifyOtp", String.class, String.class, String.class,
+        String.class, boolean.class, String.class, Long.class)
+        .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+    assertNotNull(tx);
+    assertTrue(List.of(tx.noRollbackFor()).contains(IllegalArgumentException.class));
+    assertTrue(List.of(tx.noRollbackFor()).contains(SecurityException.class));
   }
 
 }

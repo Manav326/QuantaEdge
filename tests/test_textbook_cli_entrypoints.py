@@ -9,9 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRYPOINTS = (
-    "textbook_full_pipeline_continuation.py",
     "report_textbook_pair_progress.py",
-    "textbook_task_dispatcher.py",
     "plan_textbook_layers_6_8_matrix.py",
     "reconcile_textbook_layers_6_8_matrix.py",
     "register_structured_lesson_drafts.py",
@@ -34,6 +32,8 @@ class TextbookCliEntrypointTests(unittest.TestCase):
                         cwd=outside_repo,
                         env=env,
                         text=True,
+                        encoding="utf-8",
+                        errors="replace",
                         capture_output=True,
                         timeout=20,
                         check=False,

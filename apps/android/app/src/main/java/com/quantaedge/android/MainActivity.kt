@@ -21,6 +21,8 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Razorpa
     private var pendingCourseOrderId: String? = null
     private var pendingCourseResult: ((CourseCheckoutResult) -> Unit)? = null
 
+    private fun checkoutPrefs() = applicationContext.getSharedPreferences("qe_pending_checkout", MODE_PRIVATE)
+
     override fun launchCourseCheckout(order: JSONObject, onResult: (CourseCheckoutResult) -> Unit) {
         val orderId = order.optString("orderId").trim()
         val localOrderId = order.optLong("localOrderId", 0L)
@@ -57,39 +59,59 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Razorpa
             }
             pendingCourseOrderId = orderId
             pendingCourseResult = onResult
+            checkoutPrefs().edit().putString("pendingOrderId", orderId).apply()
             Checkout.preload(applicationContext)
             checkout.open(this, options)
         } catch (_: Exception) {
             pendingCourseOrderId = null
             pendingCourseResult = null
+            checkoutPrefs().edit().remove("pendingOrderId").apply()
             onResult(CourseCheckoutResult(userMessage = "The payment window could not be opened. Please retry."))
         }
     }
 
     override fun onPaymentSuccess(razorpayPaymentId: String?, paymentData: PaymentData?) {
-        val expectedOrderId = pendingCourseOrderId
+        val expectedOrderId = pendingCourseOrderId ?: checkoutPrefs().getString("pendingOrderId", null)
         val callback = pendingCourseResult
         pendingCourseOrderId = null
         pendingCourseResult = null
-        if (callback == null) return
+        checkoutPrefs().edit().remove("pendingOrderId").apply()
         val returnedOrderId = paymentData?.orderId.orEmpty()
-        if (expectedOrderId.isNullOrBlank() || returnedOrderId != expectedOrderId) {
-            callback(CourseCheckoutResult(userMessage = "The payment confirmation did not match this course order. Please contact support if money was deducted."))
-            return
+        val result = if (expectedOrderId.isNullOrBlank() || returnedOrderId != expectedOrderId) {
+            CourseCheckoutResult(userMessage = "The payment confirmation did not match this course order. Please contact support if money was deducted.")
+        } else {
+            CourseCheckoutResult(
+                paymentId = razorpayPaymentId,
+                orderId = returnedOrderId,
+                signature = paymentData?.signature
+            )
         }
-        callback(CourseCheckoutResult(
-            paymentId = razorpayPaymentId,
-            orderId = returnedOrderId,
-            signature = paymentData?.signature
-        ))
+        if (callback != null) {
+            callback(result)
+        } else {
+            // Activity was recreated during Razorpay UI; persist result for reconciliation.
+            checkoutPrefs().edit()
+                .putString("reconcileOrderId", result.orderId)
+                .putString("reconcilePaymentId", result.paymentId)
+                .putString("reconcileSignature", result.signature)
+                .putString("reconcileMessage", result.userMessage)
+                .apply()
+        }
     }
 
     override fun onPaymentError(code: Int, description: String?, paymentData: PaymentData?) {
         val callback = pendingCourseResult
         pendingCourseOrderId = null
         pendingCourseResult = null
+        checkoutPrefs().edit().remove("pendingOrderId").apply()
         callback?.invoke(CourseCheckoutResult(userMessage = "The payment window closed or payment failed. Checking the saved order before another payment."))
     }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingCourseOrderId?.let { outState.putString("pendingCourseOrderId", it) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -98,6 +120,8 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener, Razorpa
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingCourseOrderId = savedInstanceState?.getString("pendingCourseOrderId")
+            ?: checkoutPrefs().getString("pendingOrderId", null)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         incomingLaunchIntent.value = intent
         ApiClient.initialize(applicationContext)

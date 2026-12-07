@@ -1882,7 +1882,8 @@ public class AdminContentController {
     return url.contains("/apps/web/public/content/visual-assets/")
         ||url.contains("/content/visual-assets/")
         ||url.contains("/data/textbook-visual-candidates-v3/")
-        ||url.contains("raw.githubusercontent.com/manav326/quantaedge/main/data/textbook-visuals/");
+        ||url.contains("raw.githubusercontent.com/manav326/quantaedge/main/data/textbook-visuals/")
+        ||url.contains("media.githubusercontent.com/media/manav326/quantaedge/main/data/textbook-visuals/");
   }
 
   private boolean updateQuestions(long lessonId, Object value, AuthContext context) {

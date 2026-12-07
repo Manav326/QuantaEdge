@@ -116,7 +116,9 @@ export default function AdminSessionBoundary({ children }: { children: React.Rea
     // route-change check runs; APIs continue enforcing the actual staff permissions.
     const check = async () => {
       try {
-        const response = await withSessionTimeout(apiFetch('/api/v1/auth/me', { cache: 'no-store' }));
+        const response = await withSessionTimeout(
+          apiFetch('/api/v1/auth/me', { cache: 'no-store' }, { notificationMode: 'caller' })
+        );
         if (!alive) return;
         if (!response.ok) {
           if (isLogin) setReady(true); else navigateWithFallback(router, '/login');

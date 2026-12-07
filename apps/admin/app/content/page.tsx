@@ -15,7 +15,9 @@ type VisualCandidate={candidate_id:string;candidate_kind:string;source_book_id:s
 type VisualCatalog={schema_version:string;book_slug:string;source:{book_id:string;title:string;class:string;subject:string;language:string;edition:string;pdf_sha256:string;page_count:number};summary:{candidate_count:number;publication_allowed:boolean;review_required:boolean};visual_kinds:{id:string;label:string;description?:string}[];candidates:VisualCandidate[]};
 type VisualCatalogIndex={schema_version:string;catalogs:Array<{book_slug:string;catalog_path:string;source_book_id:string;title:string;class:string;subject:string;language:string;edition:string;source_pdf_sha256:string;page_count:number;candidate_count:number;publication_allowed:boolean;review_required:boolean}>};
 type VisualSourceMatch={class:string;subject:string};
-const RAW_REPO_CONTENT_PREFIX='https://raw.githubusercontent.com/Manav326/QuantaEdge/main/';
+const RAW_REPO_CONTENT_PREFIX =
+  process.env.NEXT_PUBLIC_VISUAL_REPO_CONTENT_PREFIX ||
+  'https://media.githubusercontent.com/media/Manav326/QuantaEdge/main/';
 const LEGACY_REVIEW_ASSET_PREFIX=RAW_REPO_CONTENT_PREFIX+'apps/web/public/content/visual-assets/';
 const REVIEW_ASSET_PREFIX=RAW_REPO_CONTENT_PREFIX+'data/textbook-visual-candidates-v3/';
 function normalizeReviewAssetUrl(url:string|undefined):string|undefined {

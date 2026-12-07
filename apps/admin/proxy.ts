@@ -25,5 +25,27 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/', '/login', '/session', '/content/:path*', '/employees/:path*', '/parents/:path*', '/students/:path*', '/legacy-content/:path*'],
+  matcher: [
+    '/',
+    '/login',
+    '/session',
+    '/account-lifecycle/:path*',
+    '/assessments/:path*',
+    '/certificates/:path*',
+    '/classes/:path*',
+    '/content/:path*',
+    '/employees/:path*',
+    '/institution-operations/:path*',
+    '/learning-resources/:path*',
+    '/legacy-content/:path*',
+    '/marketplace/:path*',
+    '/notifications/:path*',
+    '/parents/:path*',
+    '/questions/:path*',
+    '/resources/:path*',
+    '/source-ingestion/:path*',
+    '/structured-lesson-preview/:path*',
+    '/students/:path*',
+    '/translations/:path*',
+  ],
 };

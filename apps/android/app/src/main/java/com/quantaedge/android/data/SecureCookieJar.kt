@@ -41,19 +41,12 @@ class SecureCookieJar(context: Context) : CookieJar {
             }
             workspaceForCookies(cookies)?.let { activeWorkspace = it }
             persistCookies(all)
-            persistRecoverySnapshot(all, activeWorkspace)
+            persistWorkspaceMetadata(activeWorkspace)
         }
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> = synchronized(lock) {
-        val encrypted = readEncryptedCookies()
-        val all = if (encrypted.isNotEmpty()) {
-            encrypted
-        } else {
-            readRecoveryCookies().also { restored ->
-                if (restored.isNotEmpty()) persistCookies(restored)
-            }
-        }
+        val all = readEncryptedCookies()
         all.filter { it.expiresAt > System.currentTimeMillis() && it.matches(url) }
     }
 
@@ -68,22 +61,18 @@ class SecureCookieJar(context: Context) : CookieJar {
 
     fun setWorkspace(workspace: String) {
         synchronized(lock) {
-            normalizeWorkspace(workspace)?.let { activeWorkspace = it }
+            normalizeWorkspace(workspace)?.let {
+                activeWorkspace = it
+                persistWorkspaceMetadata(it)
+            }
         }
     }
 
-    /** Migrate existing installs into the narrowly allow-listed backup snapshot. */
+    /** Scrub any legacy unencrypted recovery cookie payload from shared preferences. */
     fun synchronizeRecoverySnapshot() {
         synchronized(lock) {
-            val all = currentCookies()
-            val workspace = normalizeWorkspace(recoveryPreferences.getString(KEY_WORKSPACE, null))
-                ?: workspaceForCookies(all)
-                ?: activeWorkspace
-            if (all.any { it.expiresAt > System.currentTimeMillis() && it.name in recoveryCookieNames(workspace) }) {
-                activeWorkspace = workspace
-                persistRecoverySnapshot(all, workspace)
-            } else if (all.isNotEmpty() && all.none { it.expiresAt > System.currentTimeMillis() }) {
-                recoveryPreferences.edit().clear().commit()
+            if (recoveryPreferences.contains(KEY_RECOVERY_COOKIES)) {
+                recoveryPreferences.edit().remove(KEY_RECOVERY_COOKIES).apply()
                 backupManager.dataChanged()
             }
         }
@@ -96,10 +85,7 @@ class SecureCookieJar(context: Context) : CookieJar {
         activeWorkspace = "STUDENT"
     }
 
-    private fun currentCookies(): List<Cookie> {
-        val encrypted = readEncryptedCookies()
-        return if (encrypted.isNotEmpty()) encrypted else readRecoveryCookies()
-    }
+    private fun currentCookies(): List<Cookie> = readEncryptedCookies()
 
     private fun readEncryptedCookies(): List<Cookie> {
         val stored = preferences.getString(KEY_ENCRYPTED, null) ?: return emptyList()
@@ -143,27 +129,12 @@ class SecureCookieJar(context: Context) : CookieJar {
         preferences.edit().putString(KEY_ENCRYPTED, Base64.encodeToString(encrypted, Base64.NO_WRAP)).apply()
     }
 
-    private fun persistRecoverySnapshot(cookies: List<Cookie>, workspace: String) {
-        val allowedNames = recoveryCookieNames(workspace)
-        val selected = cookies.filter {
-            it.name in allowedNames && it.expiresAt > System.currentTimeMillis()
-        }
-        // The access cookie expires quickly; the unexpired refresh cookie alone can recover a
-        // session by refreshing /auth/me after reinstall. Never delete it just because access expired.
-        val hasRefresh = selected.any { it.name in setOf("QE_PARENT_REFRESH", "QE_STUDENT_REFRESH") }
-        if (!hasRefresh) {
-            recoveryPreferences.edit().clear().commit()
-            backupManager.dataChanged()
-            return
-        }
-        val recoveryPayload = cookieArray(selected).toString()
-        val changed = recoveryPreferences.getString(KEY_WORKSPACE, null) != workspace ||
-            recoveryPreferences.getString(KEY_RECOVERY_COOKIES, null) != recoveryPayload
+    private fun persistWorkspaceMetadata(workspace: String) {
+        // Store only the active workspace name (never session or refresh cookie tokens).
         recoveryPreferences.edit()
+            .remove(KEY_RECOVERY_COOKIES)
             .putString(KEY_WORKSPACE, workspace)
-            .putString(KEY_RECOVERY_COOKIES, recoveryPayload)
             .apply()
-        if (changed) backupManager.dataChanged()
     }
 
     private fun cookieArray(cookies: List<Cookie>): JSONArray {

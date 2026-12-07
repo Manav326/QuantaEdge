@@ -4,7 +4,7 @@ Native Kotlin + Jetpack Compose client for the existing QuantaEdge API. It reuse
 
 ## Local build
 
-Requirements: Android SDK (API 35), JDK 17, Gradle 8.11.1, and Android platform/build tools.
+Requirements: Android SDK (API 36), JDK 17, Gradle 8.11.1, and Android platform/build tools.
 
 From the repository root:
 

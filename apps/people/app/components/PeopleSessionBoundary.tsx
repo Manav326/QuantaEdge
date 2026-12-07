@@ -129,7 +129,9 @@ export default function PeopleSessionBoundary({ children }: { children: React.Re
     // without unmounting the navigation/header while APIs enforce authorization.
     const check = async () => {
       try {
-        const response = await withSessionTimeout(apiFetch('/api/v1/auth/me', { cache: 'no-store' }));
+        const response = await withSessionTimeout(
+          apiFetch('/api/v1/auth/me', { cache: 'no-store' }, { notificationMode: 'caller' })
+        );
         if (!alive) return;
         if (!response.ok) {
           if (isLogin) setReady(true);

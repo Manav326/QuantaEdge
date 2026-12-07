@@ -64,6 +64,14 @@ services:
       APP_RAZORPAY_KEY_ID: ${APP_RAZORPAY_KEY_ID:-}
       APP_RAZORPAY_KEY_SECRET: ${APP_RAZORPAY_KEY_SECRET:-}
       APP_RAZORPAY_BASE_URL: ${APP_RAZORPAY_BASE_URL:-https://api.razorpay.com/v1}
+      APP_RAZORPAY_WEBHOOK_SECRET: ${APP_RAZORPAY_WEBHOOK_SECRET:-}
+      APP_RAZORPAY_WEBHOOK_SECRET_PREVIOUS: ${APP_RAZORPAY_WEBHOOK_SECRET_PREVIOUS:-}
+      # Separate server-side credentials for RazorpayX payouts; beneficiary account numbers are never stored by QuantaEdge.
+      APP_RAZORPAYX_KEY_ID: ${APP_RAZORPAYX_KEY_ID:-}
+      APP_RAZORPAYX_KEY_SECRET: ${APP_RAZORPAYX_KEY_SECRET:-}
+      APP_RAZORPAYX_ACCOUNT_NUMBER: ${APP_RAZORPAYX_ACCOUNT_NUMBER:-}
+      APP_RAZORPAYX_BASE_URL: ${APP_RAZORPAYX_BASE_URL:-https://api.razorpay.com/v1}
+      APP_RAZORPAYX_WEBHOOK_SECRET: ${APP_RAZORPAYX_WEBHOOK_SECRET:-}
       APP_AUTH_OTP_COOLDOWN_SECONDS: ${APP_AUTH_OTP_COOLDOWN_SECONDS:-60}
       APP_AUTH_ALLOW_REPEATED_DEMO_OTP: "false"
       APP_OTP_PROVIDER_URL: ${APP_OTP_PROVIDER_URL:-}
@@ -88,7 +96,7 @@ services:
       - quantaedge_media:/var/lib/quantaedge/media
       - ${QUANTAEDGE_TEXTBOOK_CACHE_DIR:-/opt/quantaedge/source-pdfs/registry-cache}:/var/lib/quantaedge/textbook-cache:ro
     ports:
-      - "${API_PORT:-8080}:8080"
+      - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8080}:8080"
     restart: unless-stopped
     depends_on:
       postgres:
@@ -106,7 +114,7 @@ services:
     environment:
       BACKEND_INTERNAL_URL: http://api:8080
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     networks:
       default: {}
       cloudflare-edge:
@@ -114,14 +122,15 @@ services:
           - quantaedge-web
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   admin:
     image: ghcr.io/${QUANTAEDGE_GHCR_OWNER}/quantaedge-admin:${QUANTAEDGE_IMAGE_TAG}
     environment:
-      NEXT_PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL}
+      BACKEND_INTERNAL_URL: http://api:8080
     ports:
-      - "${ADMIN_PORT:-3001}:3000"
+      - "${ADMIN_BIND_ADDRESS:-127.0.0.1}:${ADMIN_PORT:-3001}:3000"
     networks:
       default: {}
       cloudflare-edge:
@@ -129,14 +138,15 @@ services:
           - quantaedge-admin
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   people:
     image: ghcr.io/${QUANTAEDGE_GHCR_OWNER}/quantaedge-people:${QUANTAEDGE_IMAGE_TAG}
     environment:
       BACKEND_INTERNAL_URL: http://api:8080
     ports:
-      - "${PEOPLE_PORT:-3002}:3000"
+      - "${PEOPLE_BIND_ADDRESS:-127.0.0.1}:${PEOPLE_PORT:-3002}:3000"
     networks:
       default: {}
       cloudflare-edge:
@@ -144,7 +154,8 @@ services:
           - quantaedge-people
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   quantaedge_postgres:

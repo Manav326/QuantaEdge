@@ -1899,10 +1899,10 @@ public class AssessmentController {
     // Starting/resuming attempts and saving answers have separate server-side access gates.
     Long active=jdbc.queryForObject("""
       select count(*) from student_program_enrollment spe
-      join curriculum_program p on p.id=spe.program_id and p.status='ACTIVE' and p.code<>'GENERAL'
+      join curriculum_program p on qe_same_logical_course(spe.program_id,p.id) and p.status='ACTIVE' and p.code<>'GENERAL'
       join institution_course_assignment a on a.institution_id=spe.institution_id and a.status='ASSIGNED'
-      join institution_course_release r on r.id=a.course_release_id and r.program_id=p.id
-      where spe.student_id=? and spe.institution_id=? and spe.program_id=? and spe.status='ACTIVE'
+      join institution_course_release r on r.id=a.course_release_id and qe_same_logical_course(r.program_id,p.id)
+      where spe.student_id=? and spe.institution_id=? and p.id=? and spe.status='ACTIVE'
       """,Long.class,context.studentId(),institutionId,courseId);
     if(active==null || active==0) throw new SecurityException("Active enrolment in this course is required.");
     int rowLimit=Math.max(1,Math.min(limit==null?24:limit,60));
@@ -1915,7 +1915,7 @@ public class AssessmentController {
               on course_assignment.institution_id=(select institution_id from tenant_scope)
               and course_assignment.status='ASSIGNED'
             join institution_course_release course_release on course_release.id=course_assignment.course_release_id
-              and course_release.program_id=selected_course.id
+              and qe_same_logical_course(course_release.program_id,selected_course.id)
             where cps.program_id=? and cps.subject_id=s.id and cps.class_id=s.class_id
               and (s.program_id=cps.program_id
                 or (s.program_id is null and selected_course.class_id=s.class_id)))
@@ -1925,7 +1925,7 @@ public class AssessmentController {
         and exists(select 1 from student_program_enrollment selected_enrollment
           where selected_enrollment.student_id=st.id
             and selected_enrollment.institution_id=(select institution_id from tenant_scope)
-            and selected_enrollment.program_id=? and selected_enrollment.status='ACTIVE')
+            and qe_same_logical_course(selected_enrollment.program_id,?) and selected_enrollment.status='ACTIVE')
         """;
     String sql= ("""
       with tenant_scope as (select ?::bigint as institution_id)

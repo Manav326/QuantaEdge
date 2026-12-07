@@ -412,4 +412,24 @@ class AuthFilterTest {
     org.mockito.Mockito.verify(jdbc, org.mockito.Mockito.never()).queryForObject(
         contains("gs.active=true"), eq(Boolean.class), any(Object[].class));
   }
+
+  @Test
+  void learnerLoginAndTransitionOtpAreAllowedForStudentWorkspace() throws Exception {
+    AuthService auth = mock(AuthService.class);
+    StaffAuditService audit = mock(StaffAuditService.class);
+    AuthFilter filter = new AuthFilter(auth, audit);
+
+    for (String path : List.of("/api/v1/auth/learner-login", "/api/v1/auth/learner-transition/request-otp")) {
+      MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+      request.addHeader(AuthService.WORKSPACE_HEADER, "STUDENT");
+      request.addHeader("Origin", "http://localhost:3000");
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      MockFilterChain chain = new MockFilterChain();
+
+      filter.doFilter(request, response, chain);
+
+      assertEquals(200, response.getStatus());
+      assertEquals(request, chain.getRequest());
+    }
+  }
 }

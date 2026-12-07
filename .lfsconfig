@@ -1,0 +1,2 @@
+[lfs]
+	fetchexclude = data/textbook-visual-candidates-v3/**,data/textbook-visuals/**,data/textbook-extractions/**,data/textbook-content-pipeline/**,data/ai-training/datasets/*.jsonl,data/TRE-Papres/sources/**,data/TRE-4_PYQ.zip,*.zip

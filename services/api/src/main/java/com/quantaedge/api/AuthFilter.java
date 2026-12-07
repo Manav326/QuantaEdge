@@ -11,12 +11,15 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class AuthFilter extends OncePerRequestFilter {
   private static final Logger LOGGER = LoggerFactory.getLogger(AuthFilter.class);
   private static final long MAX_BRANDING_ASSET_REQUEST_BYTES = 2_250_000L;
@@ -89,7 +92,9 @@ public class AuthFilter extends OncePerRequestFilter {
     if (uri.equals("/api/v1/auth/parent-login")) {
       return "PARENT".equals(workspace) || "LEARNING".equals(workspace);
     }
-    if (uri.equals("/api/v1/auth/student-login")) {
+    if (uri.equals("/api/v1/auth/student-login")
+        || uri.equals("/api/v1/auth/learner-login")
+        || uri.equals("/api/v1/auth/learner-transition/request-otp")) {
       return "STUDENT".equals(workspace) || "LEARNING".equals(workspace);
     }
     if (uri.equals("/api/v1/auth/preview-login")) {

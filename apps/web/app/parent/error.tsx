@@ -21,7 +21,7 @@ export default function ParentRouteError({
       <p>The parent page hit an unexpected error. Retry the page; if it repeats, the message below identifies where to investigate.</p>
       <div className="parent-error-detail">
         <strong>Error details</strong>
-        <code>{error?.message||'No error message was provided.'}</code>
+        <code>{process.env.NODE_ENV === 'development' ? (error?.message || 'Unexpected error') : 'Please try reloading this page.'}</code>
         {error?.digest&&<small>Reference: {error.digest}</small>}
       </div>
       <div className="parent-recovery-actions">

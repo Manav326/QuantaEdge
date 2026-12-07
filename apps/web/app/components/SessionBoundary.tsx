@@ -233,7 +233,7 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
       try {
         const parentResponse = await apiFetch('/api/v1/auth/me', {
           headers: { 'X-QE-Workspace': 'PARENT' }, cache: 'no-store',
-        });
+        }, { notificationMode: 'caller' });
         if (!parentResponse.ok) return false;
         const parentSession = await parentResponse.json() as Session;
         if (roleHome(parentSession) !== '/parent') return false;
@@ -263,17 +263,17 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
         setReady(true);
         return;
       }
-      setReady(false);
+      setReady(pathname === '/');
       try {
         const response = await withSessionTimeout((async () => {
-          let current = await apiFetch('/api/v1/auth/me', { cache: 'no-store' });
+          let current = await apiFetch('/api/v1/auth/me', { cache: 'no-store' }, { notificationMode: 'caller' });
           // On the home or Parent login entry, check Student as well so a logged-in
           // student cannot use browser Back to remain on a public login page.
           // /login/student stays Student-only: a Parent cookie must not hijack that entry.
           if (!current.ok && (pathname === '/' || pathname === '/login')) {
             const studentResponse = await apiFetch('/api/v1/auth/me', {
               headers: { 'X-QE-Workspace': 'STUDENT' }, cache: 'no-store',
-            });
+            }, { notificationMode: 'caller' });
             if (studentResponse.ok) current = studentResponse;
           }
           return current;
@@ -356,7 +356,7 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
     const heartbeat = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       if (Date.now() - lastActivity > 5 * 60 * 1000) return;
-      void apiFetch('/api/v1/auth/me', { cache: 'no-store' }).catch(() => undefined);
+      void apiFetch('/api/v1/auth/me', { cache: 'no-store' }, { notificationMode: 'caller' }).catch(() => undefined);
     }, 2 * 60 * 1000);
     return () => {
       window.clearInterval(heartbeat);
@@ -372,6 +372,6 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
     return () => window.removeEventListener('qe:session-expired', onSessionExpired);
   }, [isProtected, pathname]);
 
-  if (requiresCheck && !ready) return <main className="qe-session-gate" aria-live="polite"><section><div className="qe-session-language"><LanguageSwitcher /></div><QuantaEdgeBrand href={null} variant="compact" className="qe-session-brand" /><span className="eyebrow">{brand?.displayName || (institutionContextRequested ? 'Learning space' : 'QUANTAEDGE')}</span><h1><UiText message="legacy.web.checking.your.workspace.6565b2ad" /></h1><p><UiText message="legacy.web.your.account.and.saved.session.are.bei.cbd53243" /></p></section></main>;
+  if (requiresCheck && pathname !== '/' && !ready) return <main className="qe-session-gate" aria-live="polite"><section><div className="qe-session-language"><LanguageSwitcher /></div><QuantaEdgeBrand href={null} variant="compact" className="qe-session-brand" /><span className="eyebrow">{brand?.displayName || (institutionContextRequested ? 'Learning space' : 'QUANTAEDGE')}</span><h1><UiText message="legacy.web.checking.your.workspace.6565b2ad" /></h1><p><UiText message="legacy.web.your.account.and.saved.session.are.bei.cbd53243" /></p></section></main>;
   return <>{children}</>;
 }

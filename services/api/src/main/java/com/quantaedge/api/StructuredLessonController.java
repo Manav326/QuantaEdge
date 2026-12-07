@@ -326,11 +326,11 @@ public class StructuredLessonController {
         join institution_tenant t on t.id=m.institution_id and t.status='ACTIVE'
         join curriculum_program p on p.id=? and p.status='ACTIVE' and p.code<>'GENERAL'
         join student_program_enrollment e on e.student_id=st.id and e.institution_id=m.institution_id
-          and e.program_id=p.id and e.status='ACTIVE'
+          and qe_same_logical_course(e.program_id,p.id) and e.status='ACTIVE'
           and e.course_access_blocked=false
           and (e.course_expires_at is null or e.course_expires_at>statement_timestamp())
         join institution_course_assignment a on a.institution_id=m.institution_id and a.status='ASSIGNED'
-        join institution_course_release r on r.id=a.course_release_id and r.program_id=p.id
+        join institution_course_release r on r.id=a.course_release_id and qe_same_logical_course(r.program_id,p.id)
         where st.id=? and st.active=true
       )
       """,Boolean.class,institutionId,courseId,studentId);
@@ -381,15 +381,15 @@ public class StructuredLessonController {
       from student st
       join institution_membership m on m.student_id=st.id and m.institution_id=? and m.status='ACTIVE'
       join institution_tenant tenant on tenant.id=m.institution_id and tenant.status='ACTIVE'
+      join curriculum_program p on p.id=? and p.status='ACTIVE'
       join student_program_enrollment spe on spe.student_id=st.id and spe.institution_id=m.institution_id
-        and spe.program_id=? and spe.status='ACTIVE'
+        and qe_same_logical_course(spe.program_id,p.id) and spe.status='ACTIVE'
          and spe.course_access_blocked=false
          and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
-      join curriculum_program p on p.id=spe.program_id and p.status='ACTIVE'
       join institution_course_assignment assignment on assignment.institution_id=m.institution_id
         and assignment.status='ASSIGNED'
       join institution_course_release release on release.id=assignment.course_release_id
-        and release.program_id=p.id
+        and qe_same_logical_course(release.program_id,p.id)
       join curriculum_program_subject ps on ps.program_id=p.id
       join curriculum_subject s on s.id=ps.subject_id and s.class_id=ps.class_id and s.active=true
         and (s.program_id=ps.program_id or (s.program_id is null and p.class_id=s.class_id and ps.class_id=s.class_id))

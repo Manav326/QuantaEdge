@@ -111,13 +111,14 @@ object ApiClient {
                 if (responseCount(response) >= 2) return@Authenticator null
                 synchronized(refreshLock) {
                     val currentClient = client ?: return@synchronized null
-                    val refreshRequest = Request.Builder()
+                    val refreshBuilder = Request.Builder()
                         .url(absoluteUrl("/api/v1/auth/refresh"))
                         .post("{}".toRequestBody(jsonType))
                         .header("Accept", "application/json")
                         .header("X-QE-Workspace", currentWorkspace())
                         .header("X-QE-Client", "ANDROID")
-                        .build()
+                    currentInstitutionCode()?.let { refreshBuilder.header("X-QE-Institution-Code", it) }
+                    val refreshRequest = refreshBuilder.build()
                     val refreshed = currentClient.newCall(refreshRequest).execute().use { it.isSuccessful }
                     if (refreshed) response.request.newBuilder().removeHeader("Cookie").build() else null
                 }
@@ -138,6 +139,8 @@ object ApiClient {
             !normalized.endsWith("/auth/parent-login") &&
             !normalized.endsWith("/auth/student-login") &&
             !normalized.endsWith("/auth/learner-login") &&
+            !normalized.endsWith("/auth/account-login") &&
+            !normalized.endsWith("/auth/google") &&
             !normalized.endsWith("/auth/preview-login") &&
             !normalized.endsWith("/auth/logout")
     }

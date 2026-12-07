@@ -519,14 +519,14 @@ public class LearningStateService {
       join student st on st.id=? and st.active=true
       join institution_membership m on m.student_id=st.id and m.institution_id=? and m.status='ACTIVE'
       join institution_tenant t on t.id=m.institution_id and t.status='ACTIVE'
+      join curriculum_program p on p.id=? and p.status='ACTIVE' and p.code<>'GENERAL'
       join student_program_enrollment spe on spe.student_id=st.id and spe.institution_id=m.institution_id
-        and spe.program_id=? and spe.status='ACTIVE'
+        and qe_same_logical_course(spe.program_id,p.id) and spe.status='ACTIVE'
           and spe.course_access_blocked=false
           and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
-      join curriculum_program p on p.id=spe.program_id and p.status='ACTIVE' and p.code<>'GENERAL'
       join institution_course_assignment assignment on assignment.institution_id=m.institution_id
         and assignment.status='ASSIGNED'
-      join institution_course_release release on release.id=assignment.course_release_id and release.program_id=p.id
+      join institution_course_release release on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id,p.id)
       join curriculum_program_subject cps on cps.program_id=p.id and cps.subject_id=s.id and cps.class_id=s.class_id
       where l.id=? and l.active=true and l.status='PUBLISHED'
         and ch.active=true and ch.content_status='PUBLISHED' and s.active=true
@@ -617,14 +617,14 @@ public class LearningStateService {
       join student st on st.id=? and st.active=true
       join institution_membership m on m.student_id=st.id and m.institution_id=? and m.status='ACTIVE'
       join institution_tenant t on t.id=m.institution_id and t.status='ACTIVE'
+      join curriculum_program p on p.id=? and p.status='ACTIVE' and p.code<>'GENERAL'
       join student_program_enrollment spe on spe.student_id=st.id and spe.institution_id=m.institution_id
-        and spe.program_id=? and spe.status='ACTIVE'
+        and qe_same_logical_course(spe.program_id,p.id) and spe.status='ACTIVE'
           and spe.course_access_blocked=false
           and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
-      join curriculum_program p on p.id=spe.program_id and p.status='ACTIVE' and p.code<>'GENERAL'
       join institution_course_assignment assignment on assignment.institution_id=m.institution_id
         and assignment.status='ASSIGNED'
-      join institution_course_release release on release.id=assignment.course_release_id and release.program_id=p.id
+      join institution_course_release release on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id,p.id)
       join curriculum_program_subject cps on cps.program_id=p.id and cps.subject_id=s.id and cps.class_id=s.class_id
       where q.id=? and q.lesson_id=? and q.active=true and q.review_status in ('APPROVED','PUBLISHED')
         and l.active=true and l.status='PUBLISHED' and ch.active=true and ch.content_status='PUBLISHED'
@@ -716,16 +716,16 @@ public class LearningStateService {
         select 1 from institution_membership m
         join institution_tenant t on t.id=m.institution_id and t.status='ACTIVE'
         join institution_course_assignment a on a.institution_id=m.institution_id and a.status='ASSIGNED'
-        join institution_course_release r on r.id=a.course_release_id and r.program_id=?
+        join institution_course_release r on r.id=a.course_release_id and qe_same_logical_course(r.program_id,?)
           and r.release_state='SHAREABLE' and r.legacy_migration=false
           and a.assignment_source in ('ORIGIN','HRMS')
         where m.student_id=? and m.institution_id=? and m.status='ACTIVE'
       )
       and (
         exists(select 1 from student_program_enrollment e where e.student_id=? and e.institution_id=?
-          and e.program_id=? and e.status in ('ACTIVE','PAUSED'))
-        or exists(select 1 from course_purchase cp where cp.student_id=? and cp.institution_id=? and cp.course_id=?)
-        or exists(select 1 from course_entitlement ce where ce.institution_id=? and ce.course_id=?
+          and qe_same_logical_course(e.program_id,?) and e.status in ('ACTIVE','PAUSED'))
+        or exists(select 1 from course_purchase cp where cp.student_id=? and cp.institution_id=? and qe_same_logical_course(cp.course_id,?))
+        or exists(select 1 from course_entitlement ce where ce.institution_id=? and qe_same_logical_course(ce.course_id,?)
           and (ce.holder_student_id=? or ce.holder_user_id=(select user_account_id from student where id=?)))
       )
       """,Boolean.class,programId,studentId,institutionId,
