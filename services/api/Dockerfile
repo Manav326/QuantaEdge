@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM maven:3.9.12-eclipse-temurin-21 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 # The build-only publication gate filters draft content before it enters the JAR.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 fontconfig fonts-noto-core \
