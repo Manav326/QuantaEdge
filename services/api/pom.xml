@@ -20,7 +20,7 @@
     <!-- This module still uses Jackson 2 com.fasterxml.jackson.databind APIs alongside Boot 4's Jackson 3 starter. -->
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-jackson2</artifactId></dependency>
     <dependency><groupId>org.apache.pdfbox</groupId><artifactId>pdfbox</artifactId><version>3.0.8</version></dependency>
-    <dependency><groupId>com.google.zxing</groupId><artifactId>core</artifactId><version>3.5.3</version></dependency>
+    <dependency><groupId>com.google.zxing</groupId><artifactId>core</artifactId><version>3.5.4</version></dependency>
     <dependency><groupId>com.google.zxing</groupId><artifactId>javase</artifactId><version>3.5.3</version></dependency>
     <!-- Verify real Google Identity Services ID tokens against Google signing keys and configured audience. -->
     <dependency><groupId>com.google.api-client</groupId><artifactId>google-api-client</artifactId><version>2.9.1</version></dependency>
