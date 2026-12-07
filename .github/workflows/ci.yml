@@ -83,7 +83,7 @@ jobs:
         run: node scripts/validate_qa_registers.mjs --root .
 
       - name: Upload contextual UI copy quality report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-copy-quality-audit
           path: ${{ runner.temp }}/ui-copy-quality-audit.json
@@ -91,7 +91,7 @@ jobs:
           retention-days: 14
 
       - name: Upload UI localization route inventory
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-localization-route-inventory
           path: ${{ runner.temp }}/ui-localization-route-inventory.json
@@ -282,7 +282,7 @@ jobs:
             --no-daemon --build-cache
       - name: Upload stable installable APK
         if: steps.signing.outputs.configured == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: quantaedge-android-apk-stable
           path: apps/android/app/build/outputs/apk/local/app-local.apk
@@ -497,7 +497,7 @@ jobs:
           npx --yes --package=playwright@1.56.1 -c 'PLAYWRIGHT_MODULE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")" node tests/assessment-journey.browser.mjs'
       - name: Upload assessment browser screenshots and execution summary
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: quantaedge-assessment-browser-qa
           path: ${{ runner.temp }}/assessment-browser/
@@ -535,7 +535,7 @@ jobs:
           npx --yes --package=playwright@1.56.1 -c 'PLAYWRIGHT_MODULE_DIR="$(dirname "$(readlink -f "$(command -v playwright)")")" node tests/assessment-course-journey.browser.mjs'
       - name: Upload Admin assessment browser screenshots and execution summary
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: quantaedge-assessment-admin-browser-qa
           path: ${{ runner.temp }}/assessment-admin-browser/
@@ -621,7 +621,7 @@ jobs:
           script: bash apps/android/scripts/assessment-emulator-ci.sh
       - name: Upload Android assessment instrumentation reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: quantaedge-android-assessment-instrumentation
           path: |
@@ -632,7 +632,7 @@ jobs:
           retention-days: 14
       - name: Upload Android debug APK
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: quantaedge-android-assessment-debug-apk
           path: apps/android/app/build/outputs/apk/debug/*.apk
@@ -961,7 +961,7 @@ jobs:
           PY
 
       - name: Upload exact-commit production release evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: production-release-evidence
           path: ${{ runner.temp }}/production-release-evidence/production-release-evidence.json

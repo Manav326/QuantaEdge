@@ -362,7 +362,7 @@ jobs:
               --registry-index "$registry_dir/index.json" --extraction-dir "$extracted_dir" \
               --class-no "$CLASS_NO" --language "$medium"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && (inputs.class_no == 'all' || inputs.class_no == matrix.class_no)
         with:
           name: textbook-extraction-class-${{ matrix.class_no }}-${{ github.run_id }}
@@ -462,7 +462,7 @@ jobs:
           elif [ "$ANALYSIS_MODE" = "rebuild_corrections" ]; then
             python scripts/quantaedge_textbook_pipeline.py rebuild-corrections --repo-root "$GITHUB_WORKSPACE"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: textbook-layers15-${{ matrix.book_pair_id || matrix.book_slug }}-${{ github.run_id }}
@@ -536,7 +536,7 @@ jobs:
             python scripts/quantaedge_layers_6_8.py "${args[@]}"
           fi
           python scripts/validate_structured_lesson_artifacts.py --repo-root . --index data/structured-lessons/class-6/science/production-index.v1.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: textbook-layers68-${{ matrix.source_book_id }}-${{ github.run_id }}
@@ -563,7 +563,7 @@ jobs:
         run: |
           python scripts/ai_training_offline_seed.py --output-dir data/ai-training/datasets --target 1200
           python scripts/ai_training_dataset.py validate --dataset-dir data/ai-training/datasets
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ai-training-dataset-${{ github.run_id }}
           path: data/ai-training/datasets/
@@ -594,7 +594,7 @@ jobs:
             --output audit-reports/content-package-completeness.json
           python scripts/inspect_tre_source_archive.py --archive data/TRE-4_PYQ.zip --output-dir audit-reports/tre-source-inventory
           python -m unittest tests/test_textbook_visual_end_to_end_contract.py tests/test_import_tre4_course.py -v
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: textbook-pipeline-audit-${{ github.run_id }}
@@ -617,7 +617,7 @@ jobs:
         run: |
           mkdir -p progress-report
           python scripts/report_textbook_pair_progress.py --repo-root . --json-out progress-report/progress.json --markdown-out progress-report/progress.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: textbook-progress-report-${{ github.run_id }}
           path: progress-report/

@@ -101,7 +101,7 @@ jobs:
             --no-daemon --build-cache
 
       - name: Upload Play Store release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: quantaedge-play-store-release-${{ inputs.version_name }}
           path: |
