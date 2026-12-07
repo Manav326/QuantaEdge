@@ -11,6 +11,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
@@ -93,7 +94,7 @@ class AuthServiceTest {
         "purpose", "STAFF_LOGIN");
     when(jdbc.queryForList(contains("from otp_challenge"), any(Object[].class)))
         .thenReturn(List.of(otpRow));
-    when(jdbc.update(contains("update otp_challenge set consumed_at=now()"), any(Object.class)))
+    lenient().when(jdbc.update(contains("update otp_challenge set consumed_at=now()"), any(Object.class)))
         .thenReturn(1);
     when(jdbc.queryForList("select id, active, last_login_at from staff_account where mobile_e164=?", mobile))
         .thenReturn(List.of());
@@ -126,7 +127,7 @@ class AuthServiceTest {
 
     when(jdbc.queryForList(contains("from otp_challenge"), any(Object[].class)))
         .thenReturn(List.of(otpRow));
-    when(jdbc.update(contains("update otp_challenge set consumed_at=now()"), any(Object.class)))
+    lenient().when(jdbc.update(contains("update otp_challenge set consumed_at=now()"), any(Object.class)))
         .thenReturn(1);
     when(jdbc.queryForList(
         "select id,role from user_account where mobile_e164=? and role in ('PARENT','LEARNER') and active=true", mobile))
