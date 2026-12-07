@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: quantaedge-ci-${{ github.ref }}
@@ -171,11 +170,11 @@ jobs:
           android=false
           all=false
           printf '%s\n' "$files"
-          if printf '%s\n' "$files" | grep -qE '^services/api/'; then api=true; fi
+          if printf '%s\n' "$files" | grep -qE '^services/api/|^data/structured-lessons/|^scripts/package_published_structured_lessons\.py$'; then api=true; fi
           if printf '%s\n' "$files" | grep -qE '^apps/web/'; then web=true; fi
           if printf '%s\n' "$files" | grep -qE '^apps/admin/'; then admin=true; fi
           if printf '%s\n' "$files" | grep -qE '^apps/people/'; then people=true; fi
-          if printf '%s\n' "$files" | grep -qE '^scripts/|^tests/test_.*\.py$|^\.github/workflows/'; then content=true; fi
+          if printf '%s\n' "$files" | grep -qE '^scripts/|^tests/test_.*\.py$|^\.github/workflows/|^data/structured-lessons/|^localization/|^schemas/'; then content=true; fi
           if printf '%s\n' "$files" | grep -qE '^apps/android/|^android/|^gradle/|^build\.gradle(\.kts)?$|^settings\.gradle(\.kts)?$|^gradle\.properties$|^gradlew(\.bat)?$'; then android=true; fi
           if printf '%s\n' "$files" | grep -qE '^docker-compose(\.prod)?\.yml$'; then all=true; fi
           # Production deploys a single SHA tag for API, web, and admin. Publish all
@@ -206,7 +205,7 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           # The action's legacy default requests the removed SDK package "tools".
           # Install only current SDK packages needed by this compileSdk 36 project.
@@ -314,11 +313,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install textbook PDF test dependency
-        run: python -m pip install --disable-pip-version-check "PyMuPDF>=1.24,<2" "Pillow>=10,<13"
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Validate reviewed-content import safeguards
         run: python -m unittest discover -s tests -p "test_*.py" -v
-      - name: Dry-run TRE-4 extraction, source identity, and database-import plan
-        run: python scripts/import_tre4_course.py --archive data/TRE-4_PYQ.zip
       - name: Validate canonical structured lessons against runtime and DB keys
         run: |
           python scripts/validate_structured_lesson_artifacts.py \
@@ -379,6 +376,9 @@ jobs:
   build-api:
     name: Build API image
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     environment:
       name: ${{ github.event_name == 'pull_request' && 'ci' || 'production' }}
     needs: [changes, validate-api]
@@ -417,9 +417,12 @@ jobs:
   build-web:
     name: Build web image
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     environment:
       name: ${{ github.event_name == 'pull_request' && 'ci' || 'production' }}
-    needs: changes
+    needs: [changes, validate-web]
     if: needs.changes.outputs.web == 'true'
     steps:
       - name: Checkout
@@ -636,10 +639,58 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  validate-web:
+    name: Typecheck and lint web
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - working-directory: apps/web
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-package-lock --no-audit --no-fund; fi
+          npx tsc --noEmit
+
+  validate-admin:
+    name: Typecheck and lint admin
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.admin == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - working-directory: apps/admin
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-package-lock --no-audit --no-fund; fi
+          npx tsc --noEmit
+
+  validate-people:
+    name: Typecheck and lint people
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.people == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - working-directory: apps/people
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-package-lock --no-audit --no-fund; fi
+          npx tsc --noEmit
+
   build-admin:
     name: Build admin image
     runs-on: ubuntu-latest
-    needs: changes
+    permissions:
+      contents: read
+      packages: write
+    needs: [changes, validate-admin]
     if: needs.changes.outputs.admin == 'true'
     steps:
       - name: Checkout
@@ -674,7 +725,10 @@ jobs:
   build-people:
     name: Build People Operations image
     runs-on: ubuntu-latest
-    needs: changes
+    permissions:
+      contents: read
+      packages: write
+    needs: [changes, validate-people]
     if: needs.changes.outputs.people == 'true'
     steps:
       - name: Checkout
@@ -717,11 +771,17 @@ jobs:
   production-release-evidence:
     name: Record exact tested commit and verified image source
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     needs:
       - changes
       - build-android-apk
       - validate-content-import
       - validate-api
+      - validate-web
+      - validate-admin
+      - validate-people
       - build-api
       - build-web
       - build-admin
@@ -737,6 +797,9 @@ jobs:
       (needs.build-android-apk.result == 'success' || needs.build-android-apk.result == 'skipped') &&
       (needs.validate-content-import.result == 'success' || needs.validate-content-import.result == 'skipped') &&
       (needs.validate-api.result == 'success' || needs.validate-api.result == 'skipped') &&
+      (needs.validate-web.result == 'success' || needs.validate-web.result == 'skipped') &&
+      (needs.validate-admin.result == 'success' || needs.validate-admin.result == 'skipped') &&
+      (needs.validate-people.result == 'success' || needs.validate-people.result == 'skipped') &&
       (needs.build-api.result == 'success' || needs.build-api.result == 'skipped') &&
       (needs.build-web.result == 'success' || needs.build-web.result == 'skipped') &&
       (needs.build-admin.result == 'success' || needs.build-admin.result == 'skipped') &&

@@ -23,12 +23,19 @@ RUN --mount=type=cache,target=/root/.m2 \
 FROM eclipse-temurin:21-jre
 # Hindi and English OCR language packs are used only when an admin explicitly requests OCR review.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fontconfig fonts-noto-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin \
+    && apt-get install -y --no-install-recommends curl fontconfig fonts-noto-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin \
     && fc-cache -f \
     && fc-match --format='%{family}\n' 'Noto Sans Devanagari' | grep -qi 'Noto Sans Devanagari' \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 quantaedge \
+    && useradd --system --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin quantaedge \
+    && mkdir -p /app /var/lib/quantaedge/media/certificates /var/lib/quantaedge/textbook-cache \
+    && chown -R quantaedge:quantaedge /app /var/lib/quantaedge
 WORKDIR /app
 # Google OAuth audience is injected at runtime by Compose, not baked into published images.
-COPY --from=build /app/target/quantaedge-api-0.1.0-SNAPSHOT.jar app.jar
+COPY --from=build --chown=quantaedge:quantaedge /app/target/quantaedge-api-0.1.0-SNAPSHOT.jar app.jar
+USER quantaedge
 EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=5 \
+  CMD curl -fsS http://127.0.0.1:8080/actuator/health || exit 1
 ENTRYPOINT ["java","-jar","/app/app.jar"]

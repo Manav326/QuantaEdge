@@ -261,11 +261,34 @@ jobs:
                 raise SystemExit("Refusing deploy: release evidence does not match source/image.")
             PY
 
+            PREVIOUS_IMAGE_TAG=""
+            if [ -f /opt/quantaedge/.last-good-image-tag ]; then
+              PREVIOUS_IMAGE_TAG="$(cat /opt/quantaedge/.last-good-image-tag)"
+            fi
             export QUANTAEDGE_IMAGE_TAG="sha-$IMAGE_SOURCE_SHA"
             export QUANTAEDGE_GHCR_OWNER="$(printf '%s' "$QUANTAEDGE_GHCR_OWNER" | tr '[:upper:]' '[:lower:]')"
             echo "$QUANTAEDGE_GHCR_TOKEN" | docker login ghcr.io -u "$QUANTAEDGE_GHCR_OWNER" --password-stdin
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d --remove-orphans
+
+            healthy=false
+            for _ in $(seq 1 30); do
+              if docker compose -f docker-compose.prod.yml exec -T api curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null 2>&1; then
+                healthy=true
+                break
+              fi
+              sleep 3
+            done
+            if [ "$healthy" != "true" ]; then
+              echo "Deployment failed API healthcheck." >&2
+              if [ -n "$PREVIOUS_IMAGE_TAG" ] && [ "$PREVIOUS_IMAGE_TAG" != "$QUANTAEDGE_IMAGE_TAG" ]; then
+                echo "Rolling back to $PREVIOUS_IMAGE_TAG..." >&2
+                export QUANTAEDGE_IMAGE_TAG="$PREVIOUS_IMAGE_TAG"
+                docker compose -f docker-compose.prod.yml up -d --remove-orphans || true
+              fi
+              exit 1
+            fi
+            printf '%s\n' "$QUANTAEDGE_IMAGE_TAG" > /opt/quantaedge/.last-good-image-tag
             docker image prune -f
             docker compose -f docker-compose.prod.yml ps
             echo "Deployed source $DEPLOY_TARGET_SHA using image source $IMAGE_SOURCE_SHA (CI run $CI_EVIDENCE_RUN_ID)."

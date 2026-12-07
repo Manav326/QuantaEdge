@@ -1,0 +1,620 @@
+name: Textbook Content Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Pipeline stage to execute
+        required: true
+        type: choice
+        default: progress_report
+        options:
+          - progress_report
+          - audit
+          - cache
+          - extract
+          - layers_1_5
+          - layers_6_8
+          - ai_dataset
+          - all
+      class_no:
+        description: Class scope (6-8 for full pipeline; 6-12 for cache)
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - "6"
+          - "7"
+          - "8"
+          - "9"
+          - "10"
+          - "11"
+          - "12"
+      language:
+        description: Medium scope
+        required: true
+        type: choice
+        default: both
+        options:
+          - both
+          - hindi
+          - english
+      analysis_mode:
+        description: Layers 1-5 execution mode
+        required: true
+        type: choice
+        default: prepare_only
+        options:
+          - prepare_only
+          - analyze_all
+          - resume_preparation
+          - resume_layers_4_5
+          - rebuild_corrections
+      generation_mode:
+        description: Layers 6-8 execution mode
+        required: true
+        type: choice
+        default: run
+        options:
+          - run
+          - resume
+          - benchmark
+          - refresh_benchmark
+      book_pair_id:
+        description: Optional bilingual pair ID (or 'all') for Layers 1-5
+        required: false
+        type: string
+        default: all
+      source_book_id:
+        description: Optional source book ID (or 'all') for Layers 6-8
+        required: false
+        type: string
+        default: all
+      vision_model:
+        description: Ollama vision model for Layer 4
+        required: false
+        type: string
+        default: qwen2.5vl:3b
+      generation_model:
+        description: Ollama generation model for Layers 6-8
+        required: false
+        type: string
+        default: qwen3.5:4b
+      checkpoint_batch_size:
+        description: Visual analysis batch size
+        required: false
+        type: string
+        default: "10"
+      max_parallel:
+        description: Maximum concurrent pair/book workers
+        required: false
+        type: choice
+        default: "2"
+        options:
+          - "1"
+          - "2"
+          - "4"
+          - "8"
+      max_model_calls:
+        description: Maximum Ollama generation calls per book in Layers 6-8
+        required: false
+        type: string
+        default: "6"
+      checkpoint_every:
+        description: Checkpoint cadence for Layers 6-8 (1-5)
+        required: false
+        type: string
+        default: "2"
+      cache_refresh:
+        description: Force refresh textbook PDFs into GHCR cache
+        required: false
+        type: boolean
+        default: false
+      cache_repair_queue:
+        description: Run targeted 5-book repair queue from data/textbook-cache/repair-queue.json
+        required: false
+        type: boolean
+        default: false
+      confirm_expensive_processing:
+        description: Required acknowledgement for cache/extract/generation stages
+        required: false
+        type: boolean
+        default: false
+      allow_experimental_model:
+        description: Required acknowledgement for local model inference (drafts remain review-only)
+        required: false
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      stage:
+        required: false
+        type: string
+        default: progress_report
+      class_no:
+        required: false
+        type: string
+        default: all
+      language:
+        required: false
+        type: string
+        default: both
+      analysis_mode:
+        required: false
+        type: string
+        default: prepare_only
+      generation_mode:
+        required: false
+        type: string
+        default: run
+      book_pair_id:
+        required: false
+        type: string
+        default: all
+      source_book_id:
+        required: false
+        type: string
+        default: all
+      confirm_expensive_processing:
+        required: false
+        type: boolean
+        default: false
+      allow_experimental_model:
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: textbook-pipeline-${{ inputs.stage }}-${{ inputs.class_no }}-${{ inputs.book_pair_id }}
+  cancel-in-progress: ${{ inputs.stage == 'progress_report' || inputs.stage == 'audit' }}
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      run_cache: ${{ steps.plan.outputs.run_cache }}
+      run_extract: ${{ steps.plan.outputs.run_extract }}
+      run_layers_1_5: ${{ steps.plan.outputs.run_layers_1_5 }}
+      run_layers_6_8: ${{ steps.plan.outputs.run_layers_6_8 }}
+      run_ai_dataset: ${{ steps.plan.outputs.run_ai_dataset }}
+      run_audit: ${{ steps.plan.outputs.run_audit }}
+      run_progress: ${{ steps.plan.outputs.run_progress }}
+      layer45_matrix: ${{ steps.plan.outputs.layer45_matrix }}
+      layer68_matrix: ${{ steps.plan.outputs.layer68_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python pipeline dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: Validate stage safety gates and plan matrices
+        id: plan
+        env:
+          STAGE: ${{ inputs.stage }}
+          CLASS_NO: ${{ inputs.class_no }}
+          BOOK_PAIR_ID: ${{ inputs.book_pair_id }}
+          SOURCE_BOOK_ID: ${{ inputs.source_book_id }}
+          ANALYSIS_MODE: ${{ inputs.analysis_mode }}
+          GENERATION_MODE: ${{ inputs.generation_mode }}
+          CONFIRM_EXPENSIVE: ${{ inputs.confirm_expensive_processing }}
+          ALLOW_EXPERIMENTAL: ${{ inputs.allow_experimental_model }}
+        run: |
+          set -euo pipefail
+          case "$STAGE" in
+            cache|extract|layers_1_5|layers_6_8|ai_dataset|all)
+              if [ "$CONFIRM_EXPENSIVE" != "true" ]; then
+                echo "::error::Stage '$STAGE' requires confirm_expensive_processing=true." >&2
+                exit 2
+              fi
+              ;;
+          esac
+          if { [ "$STAGE" = "layers_1_5" ] && { [ "$ANALYSIS_MODE" = "analyze_all" ] || [ "$ANALYSIS_MODE" = "resume_layers_4_5" ]; }; } \
+             || { [ "$STAGE" = "layers_6_8" ] && { [ "$GENERATION_MODE" = "run" ] || [ "$GENERATION_MODE" = "resume" ]; }; } \
+             || [ "$STAGE" = "all" ]; then
+            if [ "$ALLOW_EXPERIMENTAL" != "true" ]; then
+              echo "::error::Model inference requires allow_experimental_model=true (outputs stay review-only)." >&2
+              exit 2
+            fi
+          fi
+
+          run_cache=false; run_extract=false; run_l15=false; run_l68=false
+          run_ai=false; run_audit=false; run_progress=false
+          case "$STAGE" in
+            cache) run_cache=true ;;
+            extract) run_extract=true ;;
+            layers_1_5) run_l15=true; run_progress=true ;;
+            layers_6_8) run_l68=true; run_progress=true ;;
+            ai_dataset) run_ai=true ;;
+            audit) run_audit=true ;;
+            progress_report) run_progress=true ;;
+            all) run_cache=true; run_extract=true; run_l15=true; run_l68=true; run_progress=true ;;
+            *) echo "Unknown stage: $STAGE" >&2; exit 2 ;;
+          esac
+
+          {
+            echo "run_cache=$run_cache"
+            echo "run_extract=$run_extract"
+            echo "run_layers_1_5=$run_l15"
+            echo "run_layers_6_8=$run_l68"
+            echo "run_ai_dataset=$run_ai"
+            echo "run_audit=$run_audit"
+            echo "run_progress=$run_progress"
+          } >> "$GITHUB_OUTPUT"
+
+          l45_class="$CLASS_NO"
+          if [ "$l45_class" != "6" ] && [ "$l45_class" != "7" ] && [ "$l45_class" != "8" ]; then l45_class="all"; fi
+          l45_json=$(python scripts/plan_textbook_layer45_matrix.py --event-name workflow_dispatch --class-no "$l45_class" --analysis-mode "$ANALYSIS_MODE" --book-pair-id "$BOOK_PAIR_ID")
+          echo "layer45_matrix=$l45_json" >> "$GITHUB_OUTPUT"
+
+          l68_json=$(python scripts/plan_textbook_layers_6_8_matrix.py --class-no "$l45_class" --source-book-id "$SOURCE_BOOK_ID")
+          echo "layer68_matrix=$l68_json" >> "$GITHUB_OUTPUT"
+      - name: Run pipeline contract unit tests
+        run: |
+          python -m unittest \
+            tests/test_textbook_registry.py \
+            tests/test_extract_textbook_text.py \
+            tests/test_validate_textbook_extraction_artifacts.py \
+            tests/test_quantaedge_textbook_pipeline.py \
+            tests/test_quantaedge_layers_6_8.py \
+            tests/test_ai_training_dataset.py \
+            tests/test_validate_structured_lesson_artifacts.py \
+            tests/test_pipeline_data_locations.py -v
+
+  cache:
+    needs: preflight
+    if: needs.preflight.outputs.run_cache == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish or repair textbook GHCR source cache
+        env:
+          INPUT_CLASS_NO: ${{ inputs.class_no }}
+          INPUT_LANGUAGE: ${{ inputs.language }}
+          INPUT_REFRESH: ${{ inputs.cache_refresh }}
+          INPUT_REPAIR_QUEUE: ${{ inputs.cache_repair_queue }}
+        run: |
+          set -euo pipefail
+          owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          image_prefix="ghcr.io/$owner/quantaedge-textbooks"
+          if [ "$INPUT_REPAIR_QUEUE" = "true" ]; then
+            repair_queue="data/textbook-cache/repair-queue.json"
+            jq -e '.enabled == true and (.books | length == 5)' "$repair_queue" >/dev/null
+            while IFS=$'\t' read -r grade medium code title; do
+              [ -n "$code" ] || continue
+              python scripts/textbook_registry.py publish \
+                --class-wise --language "$medium" --class-no "$grade" --book-code "$code" \
+                --refresh --download-workers 1 --push-batch-size 1 --image-prefix "$image_prefix"
+            done < <(jq -r '.books[] | [.class_no, .language, .book_code, .title] | @tsv' "$repair_queue")
+          else
+            args=(python scripts/textbook_registry.py publish --class-wise --language "$INPUT_LANGUAGE" --image-prefix "$image_prefix")
+            if [ "$INPUT_CLASS_NO" != "all" ]; then args+=(--class-no "$INPUT_CLASS_NO"); fi
+            if [ "$INPUT_REFRESH" = "true" ]; then args+=(--refresh); fi
+            "${args[@]}"
+          fi
+
+  extract:
+    needs: [preflight, cache]
+    if: always() && needs.preflight.outputs.run_extract == 'true' && (needs.cache.result == 'success' || needs.cache.result == 'skipped')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        class_no: ["7", "8"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull GHCR textbook cache and extract whole-book pages
+        if: inputs.class_no == 'all' || inputs.class_no == matrix.class_no
+        env:
+          CLASS_NO: ${{ matrix.class_no }}
+        run: |
+          set -euo pipefail
+          owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          mkdir -p pilot-output/reports
+          for medium in hindi english; do
+            image="ghcr.io/$owner/quantaedge-textbooks-class-$CLASS_NO-$medium:latest"
+            registry_dir="pilot-output/cache/class-$CLASS_NO/$medium"
+            prepared_dir="pilot-output/prepared/class-$CLASS_NO/$medium"
+            extracted_dir="pilot-output/extracted/class-$CLASS_NO/$medium"
+            python scripts/textbook_registry.py pull --image "$image" --output-dir "$registry_dir"
+            python scripts/textbook_registry.py prepare-library --registry-dir "$registry_dir" --output-dir "$prepared_dir" --extraction-only
+            python scripts/extract_textbook_text.py \
+              --bundle-dir "$prepared_dir/bundles" --pdf-dir "$prepared_dir/pdfs" \
+              --output-dir "$extracted_dir" --class-no "$CLASS_NO" --language "$medium" \
+              --subject Mathematics --subject Maths --subject Science --scope SUBJECT_BOOK
+            python scripts/validate_textbook_extraction_artifacts.py \
+              --registry-index "$registry_dir/index.json" --extraction-dir "$extracted_dir" \
+              --class-no "$CLASS_NO" --language "$medium"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && (inputs.class_no == 'all' || inputs.class_no == matrix.class_no)
+        with:
+          name: textbook-extraction-class-${{ matrix.class_no }}-${{ github.run_id }}
+          path: pilot-output/extracted/
+          if-no-files-found: warn
+          retention-days: 30
+
+  layers_1_5:
+    needs: [preflight, extract]
+    if: always() && needs.preflight.outputs.run_layers_1_5 == 'true' && (needs.extract.result == 'success' || needs.extract.result == 'skipped') && length(fromJSON(needs.preflight.outputs.layer45_matrix).include) > 0
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}
+      matrix:
+        include: ${{ fromJSON(needs.preflight.outputs.layer45_matrix).include }}
+    concurrency:
+      group: textbook-layer45-pair-${{ matrix.book_pair_id || matrix.book_slug }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - name: Pull required LFS extraction and visual checkpoints
+        run: |
+          git lfs pull --include="data/textbook-extractions/**,data/textbook-visuals/**,data/textbook-visual-candidates-v3/**,data/textbook-content-pipeline/**"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Run Layers 1-5 visual preparation & optional analysis
+        env:
+          CLASS_NO: ${{ matrix.class_no }}
+          BOOK_IDS_CSV: ${{ matrix.book_ids_csv || '' }}
+          SOURCE_SLUGS_CSV: ${{ matrix.source_slugs_csv || '' }}
+          BOOK_PAIR_ID: ${{ matrix.book_pair_id || '' }}
+          BOOK_LABEL: ${{ matrix.book_label || '' }}
+          ANALYSIS_MODE: ${{ inputs.analysis_mode }}
+          VISION_MODEL: ${{ inputs.vision_model }}
+          CHECKPOINT_BATCH_SIZE: ${{ inputs.checkpoint_batch_size }}
+        run: |
+          set -euo pipefail
+          owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          package="ghcr.io/$owner/quantaedge-textbook-visuals"
+          work="$RUNNER_TEMP/visual-work"
+          mkdir -p "$work"
+          python - "$CLASS_NO" "$BOOK_PAIR_ID" "$work/selected-sources.json" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          from scripts.select_textbook_source_pair import build_selection
+          class_no, pair_id, out_path = sys.argv[1:]
+          selection = build_selection(
+              Path.cwd(),
+              class_no=int(class_no),
+              book_pair_id=pair_id,
+              book_ids_csv=os.environ.get("BOOK_IDS_CSV", ""),
+              source_slugs_csv=os.environ.get("SOURCE_SLUGS_CSV", ""),
+          )
+          Path(out_path).write_text(json.dumps(selection, indent=2), encoding="utf-8")
+          PY
+          if [ "$ANALYSIS_MODE" != "resume_layers_4_5" ] && [ "$ANALYSIS_MODE" != "rebuild_corrections" ]; then
+            python scripts/prepare_visual_candidate_batch.py \
+              --selection "$work/selected-sources.json" \
+              --source-root "$work" \
+              --output-root "$RUNNER_TEMP/visual-candidates-v3" \
+              --repo-root "$GITHUB_WORKSPACE" \
+              --package "$package" \
+              --mode "$ANALYSIS_MODE"
+          fi
+          if [ "$ANALYSIS_MODE" = "analyze_all" ] || [ "$ANALYSIS_MODE" = "resume_layers_4_5" ]; then
+            docker pull ollama/ollama:latest
+            docker run -d --name quantaedge-ollama -p 11434:11434 ollama/ollama:latest
+            trap 'docker rm -f quantaedge-ollama >/dev/null 2>&1 || true' EXIT
+            for _ in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then break; fi
+              sleep 2
+            done
+            docker exec quantaedge-ollama ollama pull "$VISION_MODEL"
+            python scripts/quantaedge_textbook_pipeline.py run \
+              --selection "$work/selected-sources.json" \
+              --source-root "$work" \
+              --repo-root "$GITHUB_WORKSPACE" \
+              --package "$package" \
+              --run-id "$GITHUB_RUN_ID" \
+              --model "$VISION_MODEL" \
+              --batch-size "$CHECKPOINT_BATCH_SIZE" \
+              --max-batches-per-run 12 \
+              --request-timeout 300 || [ $? -eq 10 ]
+          elif [ "$ANALYSIS_MODE" = "rebuild_corrections" ]; then
+            python scripts/quantaedge_textbook_pipeline.py rebuild-corrections --repo-root "$GITHUB_WORKSPACE"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: textbook-layers15-${{ matrix.book_pair_id || matrix.book_slug }}-${{ github.run_id }}
+          path: |
+            data/textbook-visuals/
+            data/textbook-content-pipeline/
+          if-no-files-found: warn
+          retention-days: 30
+
+  layers_6_8:
+    needs: [preflight, layers_1_5]
+    if: always() && needs.preflight.outputs.run_layers_6_8 == 'true' && (needs.layers_1_5.result == 'success' || needs.layers_1_5.result == 'skipped') && length(fromJSON(needs.preflight.outputs.layer68_matrix).include) > 0
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.max_parallel || '2') }}
+      matrix:
+        include: ${{ fromJSON(needs.preflight.outputs.layer68_matrix).include }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - name: Pull required LFS textbook pipeline checkpoints
+        run: |
+          git lfs pull --include="data/textbook-extractions/**,data/textbook-visuals/**,data/textbook-visual-candidates-v3/**,data/textbook-content-pipeline/**"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Run Layers 6-8 benchmark or draft lesson generation
+        env:
+          MODE: ${{ inputs.generation_mode }}
+          CLASS_NO: ${{ matrix.class_no }}
+          SOURCE_BOOK_ID: ${{ matrix.source_book_id }}
+          MODEL: ${{ inputs.generation_model }}
+          MAX_MODEL_CALLS: ${{ inputs.max_model_calls }}
+          CHECKPOINT_EVERY: ${{ inputs.checkpoint_every }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" = "benchmark" ]; then
+            docker pull ollama/ollama:latest
+            docker run -d --name quantaedge-ollama -p 11434:11434 ollama/ollama:latest
+            trap 'docker rm -f quantaedge-ollama >/dev/null 2>&1 || true' EXIT
+            for _ in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then break; fi
+              sleep 2
+            done
+            docker exec quantaedge-ollama ollama pull "$MODEL"
+            python scripts/quantaedge_layers_6_8.py benchmark \
+              --repo-root "$GITHUB_WORKSPACE" --class-no "$CLASS_NO" \
+              --source-book-id "$SOURCE_BOOK_ID" --endpoint http://127.0.0.1:11434 --model "$MODEL"
+          elif [ "$MODE" = "refresh_benchmark" ]; then
+            python scripts/quantaedge_layers_6_8.py refresh-benchmark \
+              --repo-root "$GITHUB_WORKSPACE" --class-no "$CLASS_NO" --source-book-id "$SOURCE_BOOK_ID"
+          else
+            docker pull ollama/ollama:latest
+            docker run -d --name quantaedge-ollama -p 11434:11434 ollama/ollama:latest
+            trap 'docker rm -f quantaedge-ollama >/dev/null 2>&1 || true' EXIT
+            for _ in $(seq 1 60); do
+              if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then break; fi
+              sleep 2
+            done
+            docker exec quantaedge-ollama ollama pull "$MODEL"
+            args=(run --repo-root "$GITHUB_WORKSPACE" --class-no "$CLASS_NO"
+              --source-book-id "$SOURCE_BOOK_ID" --endpoint http://127.0.0.1:11434
+              --model "$MODEL" --max-model-calls "$MAX_MODEL_CALLS"
+              --checkpoint-every "$CHECKPOINT_EVERY" --request-timeout 180
+              --benchmark-report data/textbook-content-pipeline/model-benchmarks/class-6-ncert-curiosity.v1.json
+              --allow-experimental-model)
+            if [ "$MODE" = "resume" ]; then args+=(--require-existing-checkpoint); fi
+            python scripts/quantaedge_layers_6_8.py "${args[@]}"
+          fi
+          python scripts/validate_structured_lesson_artifacts.py --repo-root . --index data/structured-lessons/class-6/science/production-index.v1.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: textbook-layers68-${{ matrix.source_book_id }}-${{ github.run_id }}
+          path: |
+            data/structured-lessons/
+            data/textbook-content-pipeline/
+          if-no-files-found: warn
+          retention-days: 30
+
+  ai_dataset:
+    needs: preflight
+    if: needs.preflight.outputs.run_ai_dataset == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - run: git lfs pull --include="data/ai-training/**,data/textbook-extractions/**"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Generate and validate offline AI training dataset
+        run: |
+          python scripts/ai_training_offline_seed.py --output-dir data/ai-training/datasets --target 1200
+          python scripts/ai_training_dataset.py validate --dataset-dir data/ai-training/datasets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-training-dataset-${{ github.run_id }}
+          path: data/ai-training/datasets/
+          retention-days: 30
+
+  audit:
+    needs: preflight
+    if: needs.preflight.outputs.run_audit == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-hin
+          pip install -r requirements.txt
+      - name: Run full curriculum, visual, dataset, package, and TRE audits
+        run: |
+          mkdir -p audit-reports
+          python scripts/audit_curriculum_pipeline.py --skip-registry --strict --report audit-reports/curriculum-audit.json
+          python scripts/audit_ai_training_dataset.py --dataset-dir data/ai-training/datasets --output-dir audit-reports/ai-training
+          python scripts/audit_content_package_completeness.py \
+            --package QuantaEdge_Class6_QuantaEdge_Premium_Hindi_Package.zip \
+            --package quantaedge-class6-hindi-pilot-input.zip \
+            --output audit-reports/content-package-completeness.json
+          python scripts/inspect_tre_source_archive.py --archive data/TRE-4_PYQ.zip --output-dir audit-reports/tre-source-inventory
+          python -m unittest tests/test_textbook_visual_end_to_end_contract.py tests/test_import_tre4_course.py -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: textbook-pipeline-audit-${{ github.run_id }}
+          path: audit-reports/
+          retention-days: 30
+
+  progress_report:
+    needs: [preflight, cache, extract, layers_1_5, layers_6_8]
+    if: always() && needs.preflight.outputs.run_progress == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - run: git lfs pull --include="data/textbook-extractions/**,data/textbook-visuals/**,data/textbook-visual-candidates-v3/**,data/textbook-content-pipeline/**"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate textbook pipeline progress report
+        run: |
+          mkdir -p progress-report
+          python scripts/report_textbook_pair_progress.py --repo-root . --json-out progress-report/progress.json --markdown-out progress-report/progress.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: textbook-progress-report-${{ github.run_id }}
+          path: progress-report/
+          retention-days: 30

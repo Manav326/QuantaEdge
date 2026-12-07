@@ -36,7 +36,7 @@ class AndroidCiPathFilterTests(unittest.TestCase):
         for path in (
             "scripts/quantaedge_textbook_pipeline.py",
             "tests/test_textbook_pair_workflow_integration.py",
-            ".github/workflows/textbook-visual-candidates-v3.yml",
+            ".github/workflows/textbook-pipeline.yml",
         ):
             with self.subTest(path=path):
                 self.assertIsNone(pattern.search(path))

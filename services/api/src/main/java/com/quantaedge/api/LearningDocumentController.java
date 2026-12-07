@@ -553,9 +553,9 @@ public class LearningDocumentController {
         enrolledProgram = jdbc.queryForList("""
           select p.id
           from curriculum_program p
-          join student_program_enrollment spe on spe.student_id=? and spe.institution_id=? and spe.program_id=p.id and spe.status='ACTIVE'
+          join student_program_enrollment spe on spe.student_id=? and spe.institution_id=? and qe_same_logical_course(spe.program_id,p.id) and spe.status='ACTIVE'
           join institution_course_assignment assignment on assignment.institution_id=spe.institution_id and assignment.status='ASSIGNED'
-          join institution_course_release release on release.id=assignment.course_release_id and release.program_id=p.id
+          join institution_course_release release on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id,p.id)
           join institution_tenant tenant_scope on tenant_scope.id=spe.institution_id and tenant_scope.status='ACTIVE'
           where p.id=? and p.status='ACTIVE' and p.code<>'GENERAL'
           """, context.studentId(),institutionId,courseId);
@@ -563,9 +563,9 @@ public class LearningDocumentController {
         enrolledProgram = jdbc.queryForList("""
           select p.id
           from curriculum_program p
-          join student_program_enrollment spe on spe.student_id=? and spe.institution_id=? and spe.program_id=p.id and spe.status='ACTIVE'
+          join student_program_enrollment spe on spe.student_id=? and spe.institution_id=? and qe_same_logical_course(spe.program_id,p.id) and spe.status='ACTIVE'
           join institution_course_assignment assignment on assignment.institution_id=spe.institution_id and assignment.status='ASSIGNED'
-          join institution_course_release release on release.id=assignment.course_release_id and release.program_id=p.id
+          join institution_course_release release on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id,p.id)
           join institution_tenant tenant_scope on tenant_scope.id=spe.institution_id and tenant_scope.status='ACTIVE'
           where upper(p.code)=upper(?) and p.status='ACTIVE' and p.code<>'GENERAL'
           order by p.id
@@ -583,11 +583,11 @@ public class LearningDocumentController {
       exists(select 1 from curriculum_program_subject cps
         join curriculum_program scope_program on scope_program.id=cps.program_id and scope_program.status='ACTIVE'
         join student_program_enrollment spe on spe.student_id=st.id
-          and spe.institution_id=m.institution_id and spe.program_id=scope_program.id and spe.status='ACTIVE'
+          and spe.institution_id=m.institution_id and qe_same_logical_course(spe.program_id,scope_program.id) and spe.status='ACTIVE'
         join institution_course_assignment course_assignment
           on course_assignment.institution_id=m.institution_id and course_assignment.status='ASSIGNED'
         join institution_course_release course_release on course_release.id=course_assignment.course_release_id
-          and course_release.program_id=scope_program.id
+          and qe_same_logical_course(course_release.program_id,scope_program.id)
         where cps.program_id=? and cps.subject_id=s.id and cps.class_id=s.class_id
           and (s.program_id=cps.program_id or (s.program_id is null and scope_program.class_id=s.class_id and cps.class_id=s.class_id)))
       """;
@@ -822,13 +822,13 @@ public class LearningDocumentController {
           join curriculum_program_subject cps on cps.program_id=ep.id and cps.subject_id=s.id
             and cps.class_id=s.class_id
           join student_program_enrollment spe on spe.student_id=st.id
-            and spe.institution_id=m.institution_id and spe.program_id=ep.id and spe.status='ACTIVE'
+            and spe.institution_id=m.institution_id and qe_same_logical_course(spe.program_id,ep.id) and spe.status='ACTIVE'
              and spe.course_access_blocked=false
              and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
           join institution_course_assignment course_assignment
             on course_assignment.institution_id=m.institution_id and course_assignment.status='ASSIGNED'
           join institution_course_release course_release on course_release.id=course_assignment.course_release_id
-            and course_release.program_id=ep.id
+            and qe_same_logical_course(course_release.program_id,ep.id)
           where ep.id=? and ep.status='ACTIVE' and ep.code<>'GENERAL'
             and (s.program_id=ep.id or (s.program_id is null and ep.class_id=s.class_id))
         )

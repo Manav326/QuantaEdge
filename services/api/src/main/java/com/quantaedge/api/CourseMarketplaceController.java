@@ -125,7 +125,7 @@ public class CourseMarketplaceController {
         left join lateral (
           select r.status,r.requested_at
           from parent_course_purchase_request r
-          where r.student_id=? and r.institution_id=o.institution_id and r.course_id=p.id
+          where r.student_id=? and r.institution_id=o.institution_id and qe_same_logical_course(r.course_id,p.id)
           order by r.requested_at desc,r.id desc limit 1
         ) parent_request on true
         where o.institution_id=? and o.status='PUBLISHED'
@@ -430,7 +430,8 @@ public class CourseMarketplaceController {
       jdbc.update("""
         update parent_course_purchase_request
         set status='PURCHASED',resolved_at=now(),resolved_by_user_id=?,updated_at=now()
-        where guardian_user_id=? and student_id=? and institution_id=? and course_id=? and status='PENDING'
+        where guardian_user_id=? and student_id=? and institution_id=?
+          and qe_same_logical_course(course_id,?) and status='PENDING'
         """, context.userId(), context.userId(), studentId, institutionId, courseId);
     }
     return Map.of("enrolled", true, "studentId", studentId, "courseId", courseId,
@@ -458,7 +459,7 @@ public class CourseMarketplaceController {
       where ce.holder_user_id=? and ce.institution_id=? and ce.transfer_count=0
         and p.status='ACTIVE' and p.code<>'GENERAL'
         and exists(select 1 from institution_course_assignment a
-          join institution_course_release r on r.id=a.course_release_id and r.program_id=ce.course_id
+          join institution_course_release r on r.id=a.course_release_id and qe_same_logical_course(r.program_id,ce.course_id)
           where a.institution_id=ce.institution_id and a.status='ASSIGNED')
       order by ce.created_at desc,ce.id desc
       """, context.userId(), institutionId);
@@ -518,7 +519,7 @@ public class CourseMarketplaceController {
       join institution_tenant t on t.id=ce.institution_id and t.status='ACTIVE'
       where ce.id=? and ce.institution_id=? and ce.holder_user_id=? and ce.transfer_count=0
         and exists(select 1 from institution_course_assignment a
-          join institution_course_release r on r.id=a.course_release_id and r.program_id=ce.course_id
+          join institution_course_release r on r.id=a.course_release_id and qe_same_logical_course(r.program_id,ce.course_id)
           where a.institution_id=ce.institution_id and a.status='ASSIGNED')
       for update of ce
       """, entitlementId, institutionId, parentId);
@@ -572,9 +573,34 @@ public class CourseMarketplaceController {
       jdbc.update("""
         update student_program_enrollment
         set status='ENDED',ended_at=now(),updated_at=now()
-        where student_id=? and institution_id=? and program_id=? and status in ('ACTIVE','PAUSED')
+        where student_id=? and institution_id=? and qe_same_logical_course(program_id,?) and status in ('ACTIVE','PAUSED')
+        """, currentStudentId, institutionId, courseId);
+      jdbc.update("""
+        update student_track_enrollment ste
+        set status='ENDED',updated_at=now()
+        where ste.student_id=? and ste.institution_id=? and ste.status='ACTIVE'
+          and exists(
+            select 1 from curriculum_program_subject ps
+            where qe_same_logical_course(ps.program_id,?) and ps.subject_id=ste.subject_id
+          )
+          and not exists(
+            select 1 from student_program_enrollment active_e
+            join curriculum_program_subject active_ps on active_ps.program_id=active_e.program_id
+            where active_e.student_id=ste.student_id and active_e.institution_id=ste.institution_id
+              and active_e.status in ('ACTIVE','PAUSED') and active_ps.subject_id=ste.subject_id
+          )
         """, currentStudentId, institutionId, courseId);
     }
+    List<Long> latestAssignedVersions = jdbc.queryForList("""
+      select p.id
+      from curriculum_program p
+      join institution_course_assignment a on a.institution_id=? and a.status='ASSIGNED'
+      join institution_course_release r on r.id=a.course_release_id and r.program_id=p.id
+      where p.status='ACTIVE' and p.code<>'GENERAL' and qe_same_logical_course(p.id,?)
+      order by p.content_version_no desc nulls last, p.id desc
+      limit 1
+      """, Long.class, institutionId, courseId);
+    long targetCourseId = latestAssignedVersions.isEmpty() ? courseId : latestAssignedVersions.getFirst();
     // Purchase/transfer activates access to this course without changing other enrollments.
     jdbc.update("""
       insert into student_program_enrollment(
@@ -584,7 +610,7 @@ public class CourseMarketplaceController {
         status='ACTIVE',enrolled_at=case when student_program_enrollment.status='ACTIVE'
           then student_program_enrollment.enrolled_at else now() end,
         ended_at=null,updated_at=now()
-      """, targetStudentId, courseId, institutionId);
+      """, targetStudentId, targetCourseId, institutionId);
     jdbc.update("""
       insert into student_track_enrollment(student_id,subject_id,institution_id,status)
       select ?,s.id,?,'ACTIVE'
@@ -594,7 +620,7 @@ public class CourseMarketplaceController {
         and (s.program_id=ps.program_id or (s.program_id is null and course_scope_program.class_id=s.class_id and ps.class_id=s.class_id))
       where ps.program_id=?
       on conflict(institution_id,student_id,subject_id) do update set status='ACTIVE',updated_at=now()
-      """, targetStudentId, institutionId, courseId);
+      """, targetStudentId, institutionId, targetCourseId);
     jdbc.update("""
       insert into course_entitlement_transfer_audit(
         institution_id,entitlement_id,course_id,from_user_id,to_student_id,transfer_number
@@ -623,6 +649,7 @@ public class CourseMarketplaceController {
 
   /** Parents can buy for their own learning profile or directly for a linked child. */
   @PostMapping("/family/courses/{courseId}/orders")
+  @Transactional
   public Map<String, Object> createFamilyOrder(
       @PathVariable long courseId,
       @RequestHeader(value = "Idempotency-Key", required = false) String suppliedIdempotencyKey,
@@ -800,7 +827,7 @@ public class CourseMarketplaceController {
     if (hasAccessInInstitution(targetStudentId, courseId, institutionId)) {
       throw new IllegalArgumentException("The selected learner already has access to this course.");
     }
-    if (purchaserUserId != null) {
+    if (purchaserUserId != null && !"CHILD".equals(recipientType)) {
       Boolean alreadyOwnedByParent = jdbc.queryForObject("""
         select exists(select 1 from course_entitlement entitlement
           where entitlement.holder_user_id=? and entitlement.institution_id=?
@@ -844,9 +871,11 @@ public class CourseMarketplaceController {
           revenue_share_policy_snapshot::text as revenue_share_policy_snapshot_json,
           buyer_snapshot::text as buyer_snapshot_json
         from course_payment_order
-        where student_id=? and institution_id=? and course_id=? and client_request_key=?
+        where student_id=? and institution_id=?
+          and (course_identity_id=? or (course_identity_id is null and qe_same_logical_course(course_id,?)))
+          and client_request_key=?
           and purchaser_user_id is not distinct from ?
-        """, targetStudentId, institutionId, courseId, idempotencyKey, purchaserUserId);
+        """, targetStudentId, institutionId, courseIdentityId, courseId, idempotencyKey, purchaserUserId);
     if (!keyedOrders.isEmpty()) {
       Map<String, Object> previous = keyedOrders.getFirst();
       String previousStatus = String.valueOf(previous.get("status"));
@@ -896,6 +925,15 @@ public class CourseMarketplaceController {
         throw new IllegalArgumentException("This checkout request has already ended. Start a new checkout from the marketplace.");
       }
     }
+
+    jdbc.update("""
+      update course_payment_order
+      set status='EXPIRED',failure_code='CHECKOUT_PREPARATION_TIMEOUT',updated_at=now()
+      where student_id=? and institution_id=?
+        and (course_identity_id=? or (course_identity_id is null and qe_same_logical_course(course_id,?)))
+        and status='CREATING' and provider_order_id is null
+        and created_at < now() - interval '2 minutes'
+      """, targetStudentId, institutionId, courseIdentityId, courseId);
 
     List<Map<String, Object>> open = openOrders(targetStudentId, institutionId, courseIdentityId, courseId);
     if (open.size() > 1) {
@@ -2727,18 +2765,6 @@ public class CourseMarketplaceController {
         )
         """, Boolean.class, studentId, institutionId, courseId, studentId, institutionId, courseId,
         institutionId, courseId, studentId, studentId);
-    return Boolean.TRUE.equals(value);
-  }
-
-  private boolean hasAccess(long studentId, long courseId) {
-    Boolean value = jdbc.queryForObject("""
-        select exists(
-          select 1 from student_program_enrollment e
-          where e.student_id=? and e.program_id=? and e.status in ('ACTIVE','PAUSED')
-          union all
-          select 1 from course_purchase p where p.student_id=? and p.course_id=?
-        )
-        """, Boolean.class, studentId, courseId, studentId, courseId);
     return Boolean.TRUE.equals(value);
   }
 

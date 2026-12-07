@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/curriculum")
 public class CurriculumAuditController {
   private final JdbcTemplate jdbc;
+  private final AuthorizationService authorization;
 
   private static final Map<String, Integer> EXPECTED = Map.of(
       "6/maths", 15, "6/science", 18,
@@ -24,12 +26,15 @@ public class CurriculumAuditController {
       "MCQ", "TRUE_FALSE", "INPUT", "MATCH", "ORDER", "ASSERTION_REASON",
       "CASE_BASED", "SHORT_ANSWER", "LONG_ANSWER", "NUMERICAL", "DIAGRAM", "MAP", "SOURCE_BASED");
 
-  public CurriculumAuditController(JdbcTemplate jdbc) {
+  public CurriculumAuditController(JdbcTemplate jdbc, AuthorizationService authorization) {
     this.jdbc = jdbc;
+    this.authorization = authorization;
   }
 
   @GetMapping("/audit")
-  public Map<String, Object> audit() {
+  public Map<String, Object> audit(
+      @RequestAttribute(value = "authContext", required = false) AuthContext context) {
+    authorization.requirePermission(context, "CONTENT_VIEW");
     var result = new LinkedHashMap<String, Object>();
     result.put("actual", jdbc.queryForList("""
       select c.code||'/'||s.code as curriculum, count(*) as chapters
@@ -51,12 +56,18 @@ public class CurriculumAuditController {
         and ch.active=true and ch.content_status='PUBLISHED'
       order by c.sort_order,s.sort_order,coalesce(ch.teaching_order,ch.sort_order),ch.id
       """));
-    result.put("strict", strictAudit());
+    result.put("strict", computeStrictAudit());
     return result;
   }
 
   @GetMapping("/audit/strict")
-  public Map<String, Object> strictAudit() {
+  public Map<String, Object> strictAudit(
+      @RequestAttribute(value = "authContext", required = false) AuthContext context) {
+    authorization.requirePermission(context, "CONTENT_VIEW");
+    return computeStrictAudit();
+  }
+
+  private Map<String, Object> computeStrictAudit() {
     var chapters = jdbc.queryForList("""
       select ch.id, c.code as class_code, s.code as subject_code,
              ch.code, ch.display_name, ch.teaching_order, ch.textbook_chapter_no

@@ -56,7 +56,8 @@ public class StudentProgramController {
               where access_enrollment.institution_id=? and access_enrollment.student_id=st.id
                 and qe_same_logical_course(access_enrollment.program_id,p.id) and access_enrollment.status in ('ACTIVE','PAUSED'))
             or exists(select 1 from course_purchase access_purchase
-              where access_purchase.institution_id=? and access_purchase.student_id=st.id and access_purchase.course_id=p.id)
+              where access_purchase.institution_id=? and access_purchase.student_id=st.id
+                and qe_same_logical_course(access_purchase.course_id,p.id))
             or exists(select 1 from course_entitlement access_entitlement
               where access_entitlement.institution_id=? and qe_same_logical_course(access_entitlement.course_id,p.id)
                 and (access_entitlement.holder_student_id=st.id or access_entitlement.holder_user_id=st.user_account_id))

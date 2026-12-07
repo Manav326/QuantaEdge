@@ -585,7 +585,8 @@ public class CourseOrderFinancialService {
     jdbc.update("""
       update parent_course_purchase_request
       set status='PURCHASED',resolved_at=now(),resolved_by_user_id=?,updated_at=now()
-      where guardian_user_id=? and student_id=? and institution_id=? and course_id=? and status='PENDING'
+      where guardian_user_id=? and student_id=? and institution_id=?
+        and qe_same_logical_course(course_id,?) and status='PENDING'
       """,purchaserUserId,purchaserUserId,targetStudentId,institutionId,courseId);
   }
 

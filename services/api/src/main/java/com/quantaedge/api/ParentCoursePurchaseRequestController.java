@@ -120,16 +120,25 @@ public class ParentCoursePurchaseRequestController {
     String latestRequestedAt = null;
     for (Map<String,Object> guardian : guardians) {
       long guardianId = ((Number) guardian.get("guardian_user_id")).longValue();
-      Map<String,Object> savedRequest = jdbc.queryForMap("""
-        insert into parent_course_purchase_request(
-          guardian_user_id,student_id,course_id,institution_id,institution_offer_id,
-          status,requested_at,created_at,updated_at
-        ) values(?,?,?,?,?,'PENDING',now(),now(),now())
-        on conflict (guardian_user_id,student_id,institution_id,course_id)
-          where status='PENDING' and institution_id is not null
-        do update set institution_offer_id=excluded.institution_offer_id,updated_at=now()
+      List<Map<String,Object>> existingPending = jdbc.queryForList("""
+        update parent_course_purchase_request
+        set course_id=?,institution_offer_id=?,updated_at=now()
+        where guardian_user_id=? and student_id=? and institution_id=?
+          and qe_same_logical_course(course_id,?) and status='PENDING'
         returning id,status,requested_at
-        """, guardianId, studentId, courseId, institutionId, institutionOfferId);
+        """, courseId, institutionOfferId, guardianId, studentId, institutionId, courseId);
+      Map<String,Object> savedRequest = !existingPending.isEmpty()
+          ? existingPending.getFirst()
+          : jdbc.queryForMap("""
+            insert into parent_course_purchase_request(
+              guardian_user_id,student_id,course_id,institution_id,institution_offer_id,
+              status,requested_at,created_at,updated_at
+            ) values(?,?,?,?,?,'PENDING',now(),now(),now())
+            on conflict (guardian_user_id,student_id,institution_id,course_id)
+              where status='PENDING' and institution_id is not null
+            do update set institution_offer_id=excluded.institution_offer_id,updated_at=now()
+            returning id,status,requested_at
+            """, guardianId, studentId, courseId, institutionId, institutionOfferId);
       Long requestId = ((Number) savedRequest.get("id")).longValue();
       requestIds.add(requestId);
       Object requestedAt = savedRequest.get("requested_at");

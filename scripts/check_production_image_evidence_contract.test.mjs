@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const workflowPath = new URL('../.github/workflows/ci.yml', import.meta.url);
-const workflow = readFileSync(fileURLToPath(workflowPath), 'utf8');
+const workflow = readFileSync(fileURLToPath(workflowPath), 'utf8').replace(/\r\n/g, '\n');
 const changesJob = workflow.match(/\n  changes:\n[\s\S]*?\n  build-android-apk:/)?.[0] ?? '';
 const releaseJob = workflow.match(/\n  production-release-evidence:\n[\s\S]*$/)?.[0] ?? '';
 
@@ -40,7 +40,7 @@ test('deployment selects the tested SHA when this run rebuilt images', () => {
   const deployWorkflow = readFileSync(
     fileURLToPath(new URL('../.github/workflows/deploy.yml', import.meta.url)),
     'utf8'
-  );
+  ).replace(/\r\n/g, '\n');
   assert.match(
     deployWorkflow,
     /images_built_this_run="\$\(python - "\$evidence" <<'PY'[\s\S]*?value=evidence\.get\("images_built_this_run"\)[\s\S]*?print\("true" if value else "false"\)/,

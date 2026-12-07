@@ -41,4 +41,22 @@ class ApiExceptionHandlerTest {
     assertEquals("INSTITUTION_UNAVAILABLE", response.getBody().get("error"));
     assertEquals("The selected institution is unavailable.", response.getBody().get("message"));
   }
+
+  @Test
+  void databaseAndUnexpectedFailuresReturnStructuredSafeErrors() {
+    var handler = new ApiExceptionHandler();
+
+    var duplicate = handler.duplicateKey(new org.springframework.dao.DuplicateKeyException("uq_test"));
+    assertEquals("CONFLICT", duplicate.get("error"));
+
+    var integrity = handler.dataIntegrity(new org.springframework.dao.DataIntegrityViolationException("fk_test"));
+    assertEquals("DATA_INTEGRITY_VIOLATION", integrity.get("error"));
+
+    var notFound = handler.notFound(new org.springframework.dao.EmptyResultDataAccessException(1));
+    assertEquals("NOT_FOUND", notFound.get("error"));
+
+    var unexpected = handler.unexpected(new RuntimeException("sensitive internal sql detail"));
+    assertEquals("INTERNAL_SERVER_ERROR", unexpected.get("error"));
+    assertEquals("An unexpected server error occurred.", unexpected.get("message"));
+  }
 }

@@ -57,12 +57,12 @@ public class PracticeController {
       join institution_membership m on m.student_id=st.id and m.institution_id=? and m.status='ACTIVE'
       join institution_tenant t on t.id=m.institution_id and t.status='ACTIVE'
       join student_program_enrollment spe on spe.student_id=st.id and spe.institution_id=m.institution_id
-        and spe.program_id=p.id and spe.status='ACTIVE'
+        and qe_same_logical_course(spe.program_id,p.id) and spe.status='ACTIVE'
           and spe.course_access_blocked=false
           and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
       join institution_course_assignment assignment on assignment.institution_id=m.institution_id
         and assignment.status='ASSIGNED'
-      join institution_course_release release on release.id=assignment.course_release_id and release.program_id=p.id
+      join institution_course_release release on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id,p.id)
       join curriculum_program_subject cps on cps.program_id=p.id
       join curriculum_subject s on s.id=cps.subject_id and s.class_id=cps.class_id and s.active=true
       join curriculum_class c on c.id=s.class_id and c.active=true
@@ -128,12 +128,12 @@ public class PracticeController {
       join institution_membership m on m.student_id=st.id and m.institution_id=? and m.status='ACTIVE'
       join institution_tenant t on t.id=m.institution_id and t.status='ACTIVE'
       join student_program_enrollment spe on spe.student_id=st.id and spe.institution_id=m.institution_id
-        and spe.program_id=p.id and spe.status='ACTIVE'
+        and qe_same_logical_course(spe.program_id,p.id) and spe.status='ACTIVE'
           and spe.course_access_blocked=false
           and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
       join institution_course_assignment assignment on assignment.institution_id=m.institution_id
         and assignment.status='ASSIGNED'
-      join institution_course_release release on release.id=assignment.course_release_id and release.program_id=p.id
+      join institution_course_release release on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id,p.id)
       join curriculum_program_subject cps on cps.program_id=p.id and cps.subject_id=s.id and cps.class_id=s.class_id
       where l.id=? and l.active=true and l.status='PUBLISHED'
         and ch.active=true and ch.content_status='PUBLISHED' and s.active=true and c.active=true
@@ -315,12 +315,12 @@ public class PracticeController {
         and m.status='ACTIVE'
       join institution_tenant t on t.id=m.institution_id and t.status='ACTIVE'
       join student_program_enrollment spe on spe.student_id=st.id and spe.institution_id=m.institution_id
-        and spe.program_id=p.id and spe.status='ACTIVE'
+        and qe_same_logical_course(spe.program_id,p.id) and spe.status='ACTIVE'
           and spe.course_access_blocked=false
           and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
       join institution_course_assignment assignment on assignment.institution_id=m.institution_id
         and assignment.status='ASSIGNED'
-      join institution_course_release release on release.id=assignment.course_release_id and release.program_id=p.id
+      join institution_course_release release on release.id=assignment.course_release_id and qe_same_logical_course(release.program_id,p.id)
       join curriculum_program_subject cps on cps.program_id=p.id and cps.subject_id=s.id and cps.class_id=s.class_id
       where ch.id=? and q.active=true and q.review_status in ('APPROVED','PUBLISHED')
         and (s.program_id=p.id or (s.program_id is null and p.class_id=s.class_id))
@@ -529,11 +529,11 @@ public class PracticeController {
         join institution_tenant t on t.id=m.institution_id and t.status='ACTIVE'
         join curriculum_program p on p.id=? and p.status='ACTIVE' and p.code<>'GENERAL'
         join student_program_enrollment spe on spe.student_id=st.id and spe.institution_id=m.institution_id
-          and spe.program_id=p.id and spe.status='ACTIVE'
+          and qe_same_logical_course(spe.program_id,p.id) and spe.status='ACTIVE'
           and spe.course_access_blocked=false
           and (spe.course_expires_at is null or spe.course_expires_at>statement_timestamp())
         join institution_course_assignment a on a.institution_id=m.institution_id and a.status='ASSIGNED'
-        join institution_course_release r on r.id=a.course_release_id and r.program_id=p.id
+        join institution_course_release r on r.id=a.course_release_id and qe_same_logical_course(r.program_id,p.id)
         where st.id=? and st.active=true
       )
       """,Boolean.class,institutionId,courseId,studentId);
