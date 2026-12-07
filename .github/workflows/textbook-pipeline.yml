@@ -184,6 +184,8 @@ jobs:
       run_ai_dataset: ${{ steps.plan.outputs.run_ai_dataset }}
       run_audit: ${{ steps.plan.outputs.run_audit }}
       run_progress: ${{ steps.plan.outputs.run_progress }}
+      has_layer45: ${{ steps.plan.outputs.has_layer45 }}
+      has_layer68: ${{ steps.plan.outputs.has_layer68 }}
       layer45_matrix: ${{ steps.plan.outputs.layer45_matrix }}
       layer68_matrix: ${{ steps.plan.outputs.layer68_matrix }}
     steps:
@@ -253,9 +255,11 @@ jobs:
           if [ "$l45_class" != "6" ] && [ "$l45_class" != "7" ] && [ "$l45_class" != "8" ]; then l45_class="all"; fi
           l45_json=$(python scripts/plan_textbook_layer45_matrix.py --event-name workflow_dispatch --class-no "$l45_class" --analysis-mode "$ANALYSIS_MODE" --book-pair-id "$BOOK_PAIR_ID")
           echo "layer45_matrix=$l45_json" >> "$GITHUB_OUTPUT"
+          python -c 'import json, os, sys; d = json.loads(sys.argv[1]); open(os.environ["GITHUB_OUTPUT"], "a").write("has_layer45=" + ("true" if d.get("include") else "false") + "\n")' "$l45_json"
 
           l68_json=$(python scripts/plan_textbook_layers_6_8_matrix.py --class-no "$l45_class" --source-book-id "$SOURCE_BOOK_ID")
           echo "layer68_matrix=$l68_json" >> "$GITHUB_OUTPUT"
+          python -c 'import json, os, sys; d = json.loads(sys.argv[1]); open(os.environ["GITHUB_OUTPUT"], "a").write("has_layer68=" + ("true" if d.get("include") else "false") + "\n")' "$l68_json"
       - name: Run pipeline contract unit tests
         run: |
           python -m unittest \
@@ -368,7 +372,7 @@ jobs:
 
   layers_1_5:
     needs: [preflight, extract]
-    if: always() && needs.preflight.outputs.run_layers_1_5 == 'true' && (needs.extract.result == 'success' || needs.extract.result == 'skipped') && length(fromJSON(needs.preflight.outputs.layer45_matrix).include) > 0
+    if: always() && needs.preflight.outputs.run_layers_1_5 == 'true' && needs.preflight.outputs.has_layer45 == 'true' && (needs.extract.result == 'success' || needs.extract.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -470,7 +474,7 @@ jobs:
 
   layers_6_8:
     needs: [preflight, layers_1_5]
-    if: always() && needs.preflight.outputs.run_layers_6_8 == 'true' && (needs.layers_1_5.result == 'success' || needs.layers_1_5.result == 'skipped') && length(fromJSON(needs.preflight.outputs.layer68_matrix).include) > 0
+    if: always() && needs.preflight.outputs.run_layers_6_8 == 'true' && needs.preflight.outputs.has_layer68 == 'true' && (needs.layers_1_5.result == 'success' || needs.layers_1_5.result == 'skipped')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

@@ -10,6 +10,7 @@ import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -32,6 +33,16 @@ public class ApiExceptionHandler {
     if(message==null || message.isBlank()) message=ex.getStatusCode().toString();
     return ResponseEntity.status(ex.getStatusCode())
         .body(Map.of("error","HTTP_"+ex.getStatusCode().value(),"message",message));
+  }
+
+  @ExceptionHandler(ErrorResponse.class)
+  public ResponseEntity<Map<String,String>> springMvcErrorResponse(ErrorResponse ex) {
+    int statusCode = ex.getStatusCode().value();
+    String message = ex.getBody() != null && ex.getBody().getDetail() != null
+        ? ex.getBody().getDetail()
+        : ex.getStatusCode().toString();
+    return ResponseEntity.status(ex.getStatusCode())
+        .body(Map.of("error","HTTP_"+statusCode,"message",message));
   }
 
   @ExceptionHandler(LessonNotFoundException.class)

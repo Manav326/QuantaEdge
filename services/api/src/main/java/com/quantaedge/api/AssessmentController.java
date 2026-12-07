@@ -1898,12 +1898,11 @@ public class AssessmentController {
     // Catalogue/result metadata remains readable after expiry or manual blocking.
     // Starting/resuming attempts and saving answers have separate server-side access gates.
     Long active=jdbc.queryForObject("""
-      select count(*) from curriculum_program p
-      join student_program_enrollment spe on spe.student_id=? and spe.institution_id=?
-        and qe_same_logical_course(spe.program_id,p.id) and spe.status='ACTIVE'
+      select count(*) from student_program_enrollment spe
+      join curriculum_program p on qe_same_logical_course(spe.program_id,p.id) and p.status='ACTIVE' and p.code<>'GENERAL'
       join institution_course_assignment a on a.institution_id=spe.institution_id and a.status='ASSIGNED'
       join institution_course_release r on r.id=a.course_release_id and qe_same_logical_course(r.program_id,p.id)
-      where p.id=? and p.status='ACTIVE' and p.code<>'GENERAL'
+      where spe.student_id=? and spe.institution_id=? and p.id=? and spe.status='ACTIVE'
       """,Long.class,context.studentId(),institutionId,courseId);
     if(active==null || active==0) throw new SecurityException("Active enrolment in this course is required.");
     int rowLimit=Math.max(1,Math.min(limit==null?24:limit,60));

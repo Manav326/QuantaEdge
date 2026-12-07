@@ -232,8 +232,8 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
       if (!parentLearningRoute) return false;
       try {
         const parentResponse = await apiFetch('/api/v1/auth/me', {
-          headers: { 'X-QE-Workspace': 'PARENT' }, cache: 'no-store', notificationMode: 'caller',
-        });
+          headers: { 'X-QE-Workspace': 'PARENT' }, cache: 'no-store',
+        }, { notificationMode: 'caller' });
         if (!parentResponse.ok) return false;
         const parentSession = await parentResponse.json() as Session;
         if (roleHome(parentSession) !== '/parent') return false;
@@ -266,14 +266,14 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
       setReady(pathname === '/');
       try {
         const response = await withSessionTimeout((async () => {
-          let current = await apiFetch('/api/v1/auth/me', { cache: 'no-store', notificationMode: 'caller' });
+          let current = await apiFetch('/api/v1/auth/me', { cache: 'no-store' }, { notificationMode: 'caller' });
           // On the home or Parent login entry, check Student as well so a logged-in
           // student cannot use browser Back to remain on a public login page.
           // /login/student stays Student-only: a Parent cookie must not hijack that entry.
           if (!current.ok && (pathname === '/' || pathname === '/login')) {
             const studentResponse = await apiFetch('/api/v1/auth/me', {
-              headers: { 'X-QE-Workspace': 'STUDENT' }, cache: 'no-store', notificationMode: 'caller',
-            });
+              headers: { 'X-QE-Workspace': 'STUDENT' }, cache: 'no-store',
+            }, { notificationMode: 'caller' });
             if (studentResponse.ok) current = studentResponse;
           }
           return current;
@@ -356,7 +356,7 @@ export default function SessionBoundary({ children }: { children: React.ReactNod
     const heartbeat = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       if (Date.now() - lastActivity > 5 * 60 * 1000) return;
-      void apiFetch('/api/v1/auth/me', { cache: 'no-store', notificationMode: 'caller' }).catch(() => undefined);
+      void apiFetch('/api/v1/auth/me', { cache: 'no-store' }, { notificationMode: 'caller' }).catch(() => undefined);
     }, 2 * 60 * 1000);
     return () => {
       window.clearInterval(heartbeat);

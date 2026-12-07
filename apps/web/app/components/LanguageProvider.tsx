@@ -151,8 +151,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
         requests.push((async () => {
           try {
             const response = await apiFetch('/api/v1/account/me/profile', {
-              cache: 'no-store', credentials: 'same-origin', notificationMode: 'caller',
-            });
+              cache: 'no-store', credentials: 'same-origin',
+            }, { notificationMode: 'caller' });
             const profile = response.ok ? await response.json() : null;
             const accountLocale = resolveUiLocale(profile?.preferredLocale ?? profile?.preferred_locale);
             let localLocaleIsSet = false;
@@ -169,8 +169,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
         requests.push((async () => {
           try {
             const response = await apiFetch('/api/v1/students/me/profile', {
-              cache: 'no-store', credentials: 'same-origin', notificationMode: 'caller',
-            });
+              cache: 'no-store', credentials: 'same-origin',
+            }, { notificationMode: 'caller' });
             const profile = response.ok ? await response.json() : null;
             if (active && profile) {
               const savedLanguage = normalizedLanguage(profile.learningLanguage ?? profile.learning_language ?? profile.language);

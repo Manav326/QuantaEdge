@@ -117,7 +117,7 @@ export default function AdminSessionBoundary({ children }: { children: React.Rea
     const check = async () => {
       try {
         const response = await withSessionTimeout(
-          apiFetch('/api/v1/auth/me', { cache: 'no-store', notificationMode: 'caller' })
+          apiFetch('/api/v1/auth/me', { cache: 'no-store' }, { notificationMode: 'caller' })
         );
         if (!alive) return;
         if (!response.ok) {

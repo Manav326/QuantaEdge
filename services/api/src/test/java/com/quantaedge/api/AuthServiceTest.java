@@ -169,8 +169,6 @@ class AuthServiceTest {
     AuthService auth = new AuthService(jdbc, true, 168, false, 60, "");
     when(jdbc.queryForList(contains("from otp_challenge"), any(Object[].class)))
         .thenReturn(List.of(otpRow));
-    when(jdbc.update(contains("update otp_challenge set consumed_at=now()"), any(Object.class)))
-        .thenReturn(1);
     when(jdbc.queryForList(
         "select id,role from user_account where mobile_e164=? and role in ('PARENT','LEARNER') and active=true", mobile))
         .thenReturn(List.of());
