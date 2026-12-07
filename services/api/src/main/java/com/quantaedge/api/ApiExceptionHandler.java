@@ -35,16 +35,6 @@ public class ApiExceptionHandler {
         .body(Map.of("error","HTTP_"+ex.getStatusCode().value(),"message",message));
   }
 
-  @ExceptionHandler(ErrorResponse.class)
-  public ResponseEntity<Map<String,String>> springMvcErrorResponse(ErrorResponse ex) {
-    int statusCode = ex.getStatusCode().value();
-    String message = ex.getBody() != null && ex.getBody().getDetail() != null
-        ? ex.getBody().getDetail()
-        : ex.getStatusCode().toString();
-    return ResponseEntity.status(ex.getStatusCode())
-        .body(Map.of("error","HTTP_"+statusCode,"message",message));
-  }
-
   @ExceptionHandler(LessonNotFoundException.class)
   @ResponseStatus(HttpStatus.NOT_FOUND)
   public Map<String,String> lessonNotFound(LessonNotFoundException ex){return Map.of("error","LESSON_NOT_FOUND","message",ex.getMessage());}
@@ -112,9 +102,17 @@ public class ApiExceptionHandler {
   }
 
   @ExceptionHandler(Exception.class)
-  @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
-  public Map<String,String> unexpected(Exception ex) {
+  public ResponseEntity<Map<String,String>> unexpected(Exception ex) {
+    if (ex instanceof ErrorResponse err) {
+      int statusCode = err.getStatusCode().value();
+      String message = err.getBody() != null && err.getBody().getDetail() != null
+          ? err.getBody().getDetail()
+          : err.getStatusCode().toString();
+      return ResponseEntity.status(err.getStatusCode())
+          .body(Map.of("error","HTTP_"+statusCode,"message",message));
+    }
     LOGGER.error("Unhandled server error", ex);
-    return Map.of("error","INTERNAL_SERVER_ERROR","message","An unexpected server error occurred.");
+    return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+        .body(Map.of("error","INTERNAL_SERVER_ERROR","message","An unexpected server error occurred."));
   }
 }
